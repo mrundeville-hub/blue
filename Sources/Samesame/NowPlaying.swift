@@ -57,7 +57,7 @@ extension Browser {
 struct NowPlaying: View {
     @Environment(Browser.self) private var browser
     @State private var picked: Tab.ID?
-    @AppStorage(Prefs.mediaPlayer) private var shown = true
+    @AppStorage(Prefs.mediaPlayer) private var shown = false
 
     var body: some View {
         let playing = shown ? browser.playingAway : []

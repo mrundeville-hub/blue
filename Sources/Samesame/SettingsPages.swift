@@ -366,7 +366,7 @@ struct TabsSettings: View {
     @AppStorage(Prefs.peekKey) private var peek = "shift"
     @AppStorage(Prefs.agentTabMinutes) private var agentTabs = 60
     @AppStorage("autoPiP") private var autoPiP = true
-    @AppStorage(Prefs.mediaPlayer) private var player = true
+    @AppStorage(Prefs.mediaPlayer) private var player = false
     @AppStorage(Prefs.energySaver) private var saver = "off"
     @State private var awake = UserDefaults.standard.stringArray(forKey: Prefs.keepAwake) ?? []
     @State private var newHost = ""
