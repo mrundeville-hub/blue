@@ -9,7 +9,6 @@ import WebKit
     #expect(Peer.name(["/x/Blue.app/Contents/MacOS/blue", "/bin/zsh", "/Users/a/.local/share/claude/versions/2.1.352", orca, ""]) == "Claude in Orca")
     #expect(Peer.name(["/x/Blue.app/Contents/MacOS/blue", "/bin/zsh", "/usr/bin/login", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"]) == "Terminal")
     #expect(Peer.name(["/x/Blue.app/Contents/MacOS/blue", "/Applications/Claude.app/Contents/MacOS/Claude"]) == "Claude")
-    #expect(Peer.name(["/x/IKB.app/Contents/MacOS/ikb", "/Applications/Claude.app/Contents/MacOS/Claude"]) == "Claude") // one started before the new name
     #expect(Peer.name(["/x/blue", "/a/node_modules/claude-helper-mcp/dist/index.js", "/bin/zsh"]) == "claude-helper-mcp") // not Claude
     let term = "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"
     #expect(Peer.files(["/x/blue", "/bin/zsh", term]) == "" && Peer.files(["/x/blue", "/u/claude/versions/2.1.352", term]) == Peer.files(["/x/blue", "/u/claude/versions/2.1.400", term]))

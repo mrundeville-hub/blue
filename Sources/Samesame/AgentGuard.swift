@@ -40,7 +40,7 @@ struct Peer: Sendable, Equatable {
         return Peer(name: name(paths), short: title(paths), path: files, team: !files.isEmpty && it?.binary == true ? team(of: it!.pid) : "", file: it?.path ?? "")
     }
 
-    private static let shells: Set = ["blue", "ikb", "sh", "zsh", "bash", "fish", "dash", "login", "env", "sudo", "tmux", "script", "node", "python", "python3", "bun", "deno", "npx", "npm", "npm-cli.js", "npx-cli.js", "uv", "make", "caffeinate", "perl", "ruby", "php", "osascript"]
+    private static let shells: Set = ["blue", "sh", "zsh", "bash", "fish", "dash", "login", "env", "sudo", "tmux", "script", "node", "python", "python3", "bun", "deno", "npx", "npm", "npm-cli.js", "npx-cli.js", "uv", "make", "caffeinate", "perl", "ruby", "php", "osascript"]
     private static let known = ["claude": "Claude", "codex": "Codex", "codex-acp": "Codex", "commandcode": "Command Code", "command-code": "Command Code", "gemini": "Gemini", "gemini-cli": "Gemini", "cursor-agent": "Cursor"]
 
     /// What a file is called by people: "…/claude/versions/2.1.352" is claude, "…/foo-mcp/dist/index.js" is foo-mcp.
@@ -50,7 +50,7 @@ struct Peer: Sendable, Equatable {
     }
 
     /// Paths from the caller up to the app it runs in.
-    private static func app(_ chain: [String]) -> String? { chain.first { $0.contains(".app/") && !$0.hasSuffix("/MacOS/blue") && !$0.hasSuffix("/MacOS/ikb") }?.components(separatedBy: ".app/").first }
+    private static func app(_ chain: [String]) -> String? { chain.first { $0.contains(".app/") && !$0.hasSuffix("/MacOS/blue") }?.components(separatedBy: ".app/").first }
     private static func own(_ chain: [String]) -> String? { chain.first { !$0.contains(".app/") && !called($0).isEmpty && !shells.contains(called($0)) } }
 
     private static func title(_ chain: [String]) -> String {

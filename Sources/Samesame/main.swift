@@ -10,6 +10,6 @@ if let first = args.first, CLI.isCommand(first) {
     CLI.run(["task"] + args) // `blue "summarize my unread mail"`
 } else if let id = Bundle.main.bundleIdentifier, let running = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current && !$0.isTerminated }) {
     running.activate() // two browsers on the same tabs and history would overwrite each other
-} else if !Updates.takeName() {
+} else {
     SamesameApp.main()
 }

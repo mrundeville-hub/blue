@@ -122,33 +122,6 @@ final class Updates {
         try? p.run()
     }
 
-    /// Blue was IKB up to 0.2.16, and an update keeps the place of the old copy: at its first start the new one moves to its own
-    /// name and opens from there. ponytail: a link that start was for is lost, once.
-    static func takeName() -> Bool {
-        guard let app = installed, app.lastPathComponent == "IKB.app" else { return false }
-        let login = LoginItem.on
-        if login { _ = LoginItem.set(false) }
-        let new = rename(app)
-        if login { UserDefaults.standard.set(true, forKey: loginKey) } // macOS remembers the path: asked for again from the new one
-        if let new { openAfterQuit(new) }
-        return new != nil
-    }
-    private static let loginKey = "openAtLoginAgain"
-    static func restoreLogin() {
-        guard UserDefaults.standard.bool(forKey: loginKey) else { return }
-        UserDefaults.standard.removeObject(forKey: loginKey)
-        _ = LoginItem.set(true)
-    }
-
-    /// The old name stays as a hidden link: agents, the terminal and the Dock know the app by it.
-    nonisolated static func rename(_ app: URL) -> URL? {
-        let new = app.deletingLastPathComponent().appending(path: "Blue.app"), fm = FileManager.default
-        guard !fm.fileExists(atPath: new.path), (try? fm.moveItem(at: app, to: new)) != nil else { return nil }
-        try? fm.createSymbolicLink(atPath: app.path, withDestinationPath: "Blue.app")
-        lchflags(app.path, UInt32(UF_HIDDEN))
-        return new
-    }
-
     nonisolated static func swap(_ app: URL, with new: URL) -> Bool {
         let old = new.deletingLastPathComponent().appending(path: "Old.app"), fm = FileManager.default
         try? fm.removeItem(at: old)

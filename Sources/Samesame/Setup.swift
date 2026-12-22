@@ -4,8 +4,6 @@ import Foundation
 /// and a skill for Claude Code and Codex.
 enum Setup {
     static let exe = (Bundle.main.executableURL ?? URL(filePath: CommandLine.arguments[0])).resolvingSymlinksInPath().path // not argv: from PATH that is a bare "blue"
-    /// What the browser was called before; setting up again replaces these.
-    private static let before = ["ikb", "samesame"]
     static let home = FileManager.default.homeDirectoryForCurrentUser.path
 
     static func run(_ args: [String]) -> Never {
@@ -32,10 +30,8 @@ enum Setup {
     }
 
     private static func removeCommand() {
-        for name in ["blue"] + before {
-            let link = home + "/.local/bin/" + name
-            if (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) != nil { try? FileManager.default.removeItem(atPath: link) } // someone else's program stays
-        }
+        let link = home + "/.local/bin/blue"
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) != nil { try? FileManager.default.removeItem(atPath: link) } // someone else's program stays
     }
 
     private static func claude() {
@@ -52,10 +48,8 @@ enum Setup {
     }
 
     private static func forgetClaude(_ claude: String?) {
-        for name in ["blue"] + before {
-            if let claude { shell(claude, ["mcp", "remove", "--scope", "user", name], quiet: true) }
-            try? FileManager.default.removeItem(atPath: home + "/.claude/skills/" + name)
-        }
+        if let claude { shell(claude, ["mcp", "remove", "--scope", "user", "blue"], quiet: true) }
+        try? FileManager.default.removeItem(atPath: home + "/.claude/skills/blue")
     }
 
     private static let codexBlock = "\n[mcp_servers.blue]\ncommand = \"\(exe)\"\nargs = [\"mcp\"]\ntool_timeout_sec = 900\n"
@@ -78,14 +72,14 @@ enum Setup {
     }
 
     private static func forgetCodexSkill() {
-        for name in ["blue"] + before { try? FileManager.default.removeItem(atPath: home + "/.agents/skills/" + name) }
+        try? FileManager.default.removeItem(atPath: home + "/.agents/skills/blue")
     }
 
-    /// The config without our [mcp_servers.blue] table, or the one under an old name (up to the next table header).
+    /// The config without our [mcp_servers.blue] table (up to the next table header).
     static func stripCodexBlock(_ config: String) -> String {
         var out: [Substring] = [], skipping = false
         for line in config.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line.hasPrefix("[") { skipping = (["blue"] + before).contains { line.hasPrefix("[mcp_servers.\($0)]") || line.hasPrefix("[mcp_servers.\($0).") } }
+            if line.hasPrefix("[") { skipping = line.hasPrefix("[mcp_servers.blue]") || line.hasPrefix("[mcp_servers.blue.") }
             if !skipping { out.append(line) }
         }
         while out.last?.isEmpty == true { out.removeLast() }

@@ -26,10 +26,7 @@ else
 fi
 codesign --verify --strict "$APP"
 
-# Copies up to 0.2.16 look for IKB.app in here; newer ones take whatever name.
-mv "$APP" "$STAGE/IKB.app"
-ditto -c -k --keepParent "$STAGE/IKB.app" "dist/Blue-$VERSION.zip"
-mv "$STAGE/IKB.app" "$APP"
+ditto -c -k --keepParent "$APP" "dist/Blue-$VERSION.zip"
 
 # DMG with an Applications shortcut for drag-to-install.
 ln -s /Applications "$STAGE/Applications"

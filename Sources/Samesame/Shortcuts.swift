@@ -9,7 +9,7 @@ enum Command: String, CaseIterable, Identifiable {
     case copyURL, copyMarkdown, savePage, savePDF, printPage, inspector, source, color
     case toggleSidebar, focusMode, keepOnTop, history, archive, bookmarks, addBookmark, settings
     case askAgent, askAgentFloating, stopAgent
-    case showBlue = "showIKB" // the keys someone chose are stored under this
+    case showBlue
 
     var id: String { rawValue }
     static let groups = ["Tabs", "Page", "Share and Save", "Window", "Agent", "From Any App"]
