@@ -583,6 +583,7 @@ struct PrivacySettings: View {
     @Environment(Browser.self) private var browser
     @AppStorage(Prefs.fraudWarning) private var fraud = true
     @AppStorage(CleanLinks.key) private var cleanLinks = true
+    @AppStorage(PageText.key) private var pageText = true
     @State private var permissions = SitePermissions.all
     @State private var confirmClear = false
     @State private var certificates = Certificates.all.keys.sorted()
@@ -600,6 +601,8 @@ struct PrivacySettings: View {
                     Button("Show") { browser.openHistory(); browser.raise() }
                     ClearHistoryMenu()
                 }
+                Toggle(isOn: $pageText) { Named(L("Search the text of pages"), L("Finds a page you opened by words from it, in History and in the field. The text stays on this Mac and goes with the history. Nothing is kept of private tabs, banks, government and medical sites, and pages that ask for a password.")) }
+                    .onChange(of: pageText) { if !pageText { browser.historyStore.forgetWords() } }
                 LabeledContent("Cache") {
                     Button("Clear") {
                         Task {

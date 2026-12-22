@@ -722,7 +722,7 @@ struct CommandRow: View {
                 .background(chosen && s.action == nil && !s.isSearch ? .white : .clear, in: .rect(cornerRadius: 6))
             HStack(spacing: 12) {
                 Text(s.title.isEmpty ? s.url.absoluteString : s.title).lineLimit(1)
-                if let address = Self.address(s) { Text(address).opacity(0.65).lineLimit(1) }
+                if let address = s.place ?? Self.address(s) { Text(address).opacity(0.65).lineLimit(1) }
             }
             Spacer(minLength: 12)
             if let hint { Text(hint).opacity(0.7).fixedSize() }

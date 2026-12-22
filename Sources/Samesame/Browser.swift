@@ -641,6 +641,8 @@ struct Suggestion: Identifiable {
     var section: String?
     /// An answer to copy: "=" or the emoji itself.
     var glyph: String?
+    /// Found by the words of the page: where they are.
+    var place: String?
 }
 
 @Observable @MainActor
@@ -1373,6 +1375,7 @@ final class Browser {
     func didVisit(_ tab: Tab) {
         guard !tab.isPrivate, let url = tab.url, ["http", "https"].contains(url.scheme) else { return }
         historyStore.record(url, title: tab.title)
+        keepText(of: tab, at: url)
         historyVersion += 1
         KeptSignIns.stale = true
         save()
@@ -1389,7 +1392,11 @@ final class Browser {
             .prefix(3).map { Suggestion(url: $0.url, title: "★ " + $0.title) }
         let past = historyStore.search(q).filter { !seen.contains($0.url) }
             .map { Suggestion(url: $0.url, title: $0.title) }
-        return Array((open + marked + past).prefix(8))
+        seen.formUnion(past.map(\.url))
+        // Last and few: words said on a page, unless an address is being typed.
+        let said = !Prefs.on(PageText.key) || q.count < 4 || q.contains(".") || q.contains("/") ? [] : historyStore.find(q, limit: 5).filter { !seen.contains($0.visit.url) }
+            .prefix(2).map { Suggestion(url: $0.visit.url, title: $0.visit.title, place: $0.place) }
+        return Array((open + marked + past.prefix(8 - said.count) + said).prefix(8))
     }
 
     var frequentHosts: [String] { historyStore.frequent().compactMap { $0.url.host() } }

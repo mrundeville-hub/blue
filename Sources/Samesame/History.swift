@@ -18,6 +18,14 @@ final class HistoryStore {
             CREATE TABLE IF NOT EXISTS steps (id INTEGER PRIMARY KEY, at REAL, session TEXT, agent TEXT, task TEXT, tool TEXT, what TEXT, url TEXT, title TEXT, result TEXT, detail TEXT, key TEXT);
             DELETE FROM visits WHERE url IN (SELECT url FROM visits ORDER BY last DESC LIMIT -1 OFFSET \(Self.keep));
             """)
+        // The words of pages (PageText.swift), by the visit's rowid; they go when the visit goes, and nothing of them stays in the file.
+        exec("""
+            PRAGMA secure_delete = ON;
+            CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(text, tokenize = 'unicode61 remove_diacritics 2');
+            INSERT INTO words(words, rank) VALUES ('secure-delete', 1);
+            CREATE TRIGGER IF NOT EXISTS visits_gone AFTER DELETE ON visits BEGIN DELETE FROM words WHERE rowid = old.rowid; END;
+            DELETE FROM words WHERE rowid IN (SELECT id FROM words_docsize WHERE id NOT IN (SELECT rowid FROM visits ORDER BY last DESC LIMIT \(PageText.pages)));
+            """)
     }
 
     /// Lowercased "title url", made in Swift: SQLite's lower() only knows ASCII (Cyrillic titles).
@@ -66,14 +74,37 @@ final class HistoryStore {
     func delete(_ urls: Set<URL>) {
         exec("BEGIN")
         for u in urls { for t in ["visits", "steps"] { run("DELETE FROM \(t) WHERE url = ?1", [u.absoluteString]) } }
-        exec("COMMIT")
+        exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")
     }
 
     /// Pages last seen since then, and what agents did there: the same addresses are in it.
     func clear(since: Date = .distantPast) {
         run("DELETE FROM visits WHERE last >= ?1", [since.timeIntervalSince1970])
         run("DELETE FROM steps WHERE at >= ?1", [since.timeIntervalSince1970])
+        exec("PRAGMA wal_checkpoint(TRUNCATE)")
     }
+
+    // MARK: Words of pages
+
+    /// Empty text takes away what was kept before.
+    func keep(_ text: String, of url: URL) {
+        run("DELETE FROM words WHERE rowid = (SELECT rowid FROM visits WHERE url = ?1)", [url.absoluteString])
+        if !text.isEmpty { run("INSERT INTO words(rowid, text) SELECT rowid, ?2 FROM visits WHERE url = ?1", [url.absoluteString, text]) }
+    }
+
+    /// Best matches first.
+    func find(_ typed: String, limit: Int) -> [FoundText] {
+        guard let q = PageText.query(typed), let s = prepare("""
+            SELECT v.url, v.title, v.count, v.last, f.place FROM (SELECT rowid AS id, snippet(words, 0, '', '', '…', 14) AS place, rank AS r FROM words WHERE words MATCH ?1 ORDER BY rank LIMIT ?2) f
+            JOIN visits v ON v.rowid = f.id ORDER BY f.r
+            """, [q, limit]) else { return [] }
+        defer { sqlite3_finalize(s) }
+        var out: [FoundText] = []
+        while sqlite3_step(s) == SQLITE_ROW { if let v = visit(s) { out.append(FoundText(visit: v, place: sqlite3_column_text(s, 4).map { String(cString: $0) } ?? "")) } }
+        return out
+    }
+
+    func forgetWords() { exec("DELETE FROM words; PRAGMA wal_checkpoint(TRUNCATE);") }
 
     var count: Int {
         guard let s = prepare("SELECT count(*) FROM visits", []) else { return 0 }
@@ -134,11 +165,14 @@ final class HistoryStore {
         guard let s = prepare(sql, args) else { return [] }
         defer { sqlite3_finalize(s) }
         var out: [Visit] = []
-        while sqlite3_step(s) == SQLITE_ROW {
-            guard let u = sqlite3_column_text(s, 0), let url = URL(string: String(cString: u)) else { continue }
-            out.append(Visit(url: url, title: sqlite3_column_text(s, 1).map { String(cString: $0) } ?? "",
-                             count: Int(sqlite3_column_int64(s, 2)), last: Date(timeIntervalSince1970: sqlite3_column_double(s, 3))))
-        }
+        while sqlite3_step(s) == SQLITE_ROW { if let v = visit(s) { out.append(v) } }
         return out
+    }
+
+    /// The row's first four columns: url, title, count, last.
+    private func visit(_ s: OpaquePointer) -> Visit? {
+        guard let u = sqlite3_column_text(s, 0), let url = URL(string: String(cString: u)) else { return nil }
+        return Visit(url: url, title: sqlite3_column_text(s, 1).map { String(cString: $0) } ?? "",
+                     count: Int(sqlite3_column_int64(s, 2)), last: Date(timeIntervalSince1970: sqlite3_column_double(s, 3)))
     }
 }

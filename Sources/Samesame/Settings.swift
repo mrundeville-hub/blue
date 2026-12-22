@@ -336,7 +336,7 @@ struct SettingsView: View {
             case .live: "rss atom feed news github pull requests issues releases"
             case .autofill: "address card credit name phone email forms"
             case .ads: "ads trackers block filter lists easylist ublock adguard malware youtube cookie banners consent"
-            case .privacy: "cookies history cache camera microphone location certificates sign-ins fraud phishing safe browsing clean links tracking utm"
+            case .privacy: "cookies history cache camera microphone location certificates sign-ins fraud phishing safe browsing clean links tracking utm text search pages words"
             case .profiles: "accounts work personal"
             case .extensions: "chrome web store safari ublock"
             case .boosts: "css js custom site"
@@ -548,10 +548,13 @@ struct HistoryView: View {
     @Environment(Browser.self) private var browser
     @State private var query = ""
     @State private var selection = Set<URL>()
+    @State private var allFound = false
 
     var body: some View {
         let _ = browser.historyVersion
         let visits = browser.historyStore.recent(matching: query)
+        let named = Set(visits.map(\.url))
+        let found = Prefs.on(PageText.key) ? browser.historyStore.find(query, limit: 20).filter { !named.contains($0.visit.url) } : []
         let days = Dictionary(grouping: visits) { Calendar.current.startOfDay(for: $0.last) }
         VStack(spacing: 0) {
             HStack {
@@ -560,7 +563,26 @@ struct HistoryView: View {
                 ClearHistoryMenu()
             }
             .padding(10)
+            .onChange(of: query) { allFound = false }
             List(selection: $selection) {
+                if !found.isEmpty {
+                    Section("In the Text of Pages") {
+                        ForEach(found.prefix(allFound ? 20 : 5), id: \.visit.url) { f in
+                            HStack(spacing: 8) {
+                                Text(f.visit.last.formatted(.dateTime.day().month())).font(.caption).foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
+                                Favicon(url: f.visit.url)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(f.visit.title.isEmpty ? f.visit.url.absoluteString : f.visit.title).lineLimit(1)
+                                    Text(f.place).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                Text(f.visit.url.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .tag(f.visit.url)
+                        }
+                        if found.count > 5, !allFound { Button("Show More") { allFound = true }.buttonStyle(.link) }
+                    }
+                }
                 ForEach(days.keys.sorted(by: >), id: \.self) { day in
                     Section(day.formatted(date: .complete, time: .omitted)) {
                         ForEach(days[day]!, id: \.url) { v in

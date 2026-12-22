@@ -1103,7 +1103,7 @@
 "click “%@”" = "нажать «%@»";
 "click “%@”, a button without a name" = "нажать «%@», кнопку без названия";
 "close your tab “%@”" = "закрыть вашу вкладку «%@»";
-"cookies history cache camera microphone location certificates sign-ins fraud phishing safe browsing clean links tracking utm" = "cookies куки история кэш камера микрофон мошенники фишинг безопасность геопозиция сертификаты вход чистые ссылки слежка метки";
+"cookies history cache camera microphone location certificates sign-ins fraud phishing safe browsing clean links tracking utm text search pages words" = "cookies куки история кэш камера микрофон мошенники фишинг безопасность геопозиция сертификаты вход чистые ссылки слежка метки поиск по тексту страниц слова";
 "css js custom site" = "свой сайт стили скрипт";
 "dark light theme color tint gradient glass grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons" = "тёмная светлая тема цвет стекло зерно панель справа слева сверху горизонтальные ширина плотность размер текста углы поля избранное закладки буквы значки обои";
 "default browser downloads folder login startup awake sleep quit warn hotkey show hide" = "основной по умолчанию загрузки папка вход запуск сон выход предупреждать клавиши показать скрыть язык русский английский";
@@ -1291,3 +1291,7 @@
 "Tabs: %lld" = "Вкладок: %lld";
 "Tabs: %lld, folders: %lld" = "Вкладок: %lld, папок: %lld";
 "The file with your tabs was damaged, so they came from the last copy" = "Файл с вкладками был повреждён, поэтому они взяты из последней копии";
+"Search the text of pages" = "Поиск по тексту страниц";
+"Finds a page you opened by words from it, in History and in the field. The text stays on this Mac and goes with the history. Nothing is kept of private tabs, banks, government and medical sites, and pages that ask for a password." = "Находит открытую раньше страницу по словам из неё: в истории и в строке поиска. Текст хранится только на этом Mac и удаляется вместе с историей. Не сохраняются приватные вкладки, банки, государственные и медицинские сайты и страницы, где просят пароль.";
+"In the Text of Pages" = "В тексте страниц";
+"Show More" = "Показать ещё";
