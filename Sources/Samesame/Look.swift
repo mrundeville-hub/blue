@@ -418,7 +418,7 @@ private struct BrowserPreview: View {
     }
 }
 
-private struct PresetTile: View {
+struct PresetTile: View {
     let preset: Paint.Preset
     let chosen: Bool
     let action: () -> Void

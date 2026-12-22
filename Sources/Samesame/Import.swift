@@ -400,7 +400,7 @@ enum Importer {
     }
 }
 
-// MARK: UI (File → Import from Another Browser…, and once on first launch)
+// MARK: UI (File → Import from Another Browser…, and a step of the welcome)
 
 // MARK: Bookmarks as a file (the "Netscape" HTML every browser reads and writes)
 
@@ -435,6 +435,8 @@ extension Importer {
 
 struct ImportView: View {
     static let offeredKey = "importOffered"
+    /// In the welcome: what follows, instead of closing.
+    var next: (() -> Void)?
 
     @Environment(Browser.self) private var browser
     @Environment(\.dismiss) private var dismiss
@@ -473,7 +475,8 @@ struct ImportView: View {
             if let status { Text(status).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                if let next { Button(status == nil ? "Skip" : "Continue", action: next).disabled(working) }
+                else { Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
                 Button("Import") { run() }.keyboardShortcut(.defaultAction)
                     .disabled(selected == nil || working || want.isDisjoint(with: available))
             }

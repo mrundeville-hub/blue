@@ -1334,3 +1334,17 @@
 "Space %lld" = "Пространство %lld";
 "%lld sidebar tabs" = "вкладки панели: %lld";
 "%lld boosts" = "правки сайтов: %lld";
+"Welcome to Blue" = "Добро пожаловать в Blue";
+"Pick a look. The window behind changes with it." = "Выберите вид. Окно позади меняется сразу.";
+"A few things worth knowing." = "Несколько вещей, которые пригодятся.";
+"Search, open an address, switch tabs" = "Искать, открывать адрес, переходить на вкладку";
+"One field for everything. Press Tab in it for the list of all actions." = "Одно поле для всего. Нажмите в нём Tab, чтобы увидеть список всех действий.";
+"Hide the sidebar" = "Скрыть боковую панель";
+"Move the pointer to the window's edge to see it for a moment." = "Подведите курсор к краю окна, и она ненадолго появится.";
+"Click a link with Shift held" = "Нажать на ссылку с Shift";
+"Agents work in tabs of their own" = "Агенты работают в своих вкладках";
+"Claude Code, Codex and others. You decide who gets in; none of them can pay." = "Claude Code, Codex и другие. Вы решаете, кого впустить. Платить не может никто из них.";
+"Start Browsing" = "Начать";
+"Ready" = "Готово";
+"Set Up…" = "Настроить…";
+"Skip" = "Пропустить";

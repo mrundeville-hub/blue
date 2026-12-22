@@ -118,6 +118,9 @@ struct SamesameApp: App {
             CommandGroup(replacing: .printItem) {
                 Button("Print…") { browser.printPage() }.shortcut(.printPage)
             }
+            CommandGroup(replacing: .help) {
+                Button("Welcome to Blue") { browser.showWelcome = true; browser.raise() }
+            }
             CommandGroup(replacing: .importExport) {
                 Button("Import from Another Browser…") { browser.showImport = true }
             }
@@ -307,14 +310,14 @@ struct BrowserView: View {
         .background(TrafficLights(hidden: !browser.showSidebar && !sidebarPeek))
         .background { paint }
         .sheet(isPresented: Bindable(browser).showImport) { ImportView() }
-        // First launch: offer to bring everything over from the browser used before.
+        .sheet(isPresented: Bindable(browser).showWelcome) { WelcomeView() }
         .task {
             guard browser.isMain else { return }
             if browser.store.openWindow == nil {
                 browser.store.openWindow = { id in if let id { openWindow(id: "more", value: id) } else { openWindow(id: "main") } }
                 for w in browser.store.windows.dropFirst() { openWindow(id: "more", value: w.id!) }
             }
-            if !UserDefaults.standard.bool(forKey: ImportView.offeredKey), !Importer.detect().isEmpty { browser.showImport = true }
+            if !UserDefaults.standard.bool(forKey: ImportView.offeredKey) { browser.showWelcome = true }
         }
         .sheet(isPresented: Bindable(browser).showArchive) {
             VStack(spacing: 0) {

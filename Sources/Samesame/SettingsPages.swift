@@ -99,7 +99,7 @@ struct GeneralSettings: View {
         .formStyle(.grouped)
     }
 
-    private static func checkDefault() -> Bool {
+    static func checkDefault() -> Bool {
         NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)?.standardizedFileURL
             == Bundle.main.bundleURL.standardizedFileURL
     }

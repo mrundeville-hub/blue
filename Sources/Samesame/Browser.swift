@@ -749,6 +749,7 @@ final class Browser {
     var chatDraft: String?
     var settingsSection: SettingsView.Section?
     var showImport = false
+    var showWelcome = false
     var showArchive = false
     /// A just-created folder whose name field should open for editing.
     @ObservationIgnored var freshFolder: Folder.ID?
