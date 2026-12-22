@@ -24,6 +24,7 @@ extension View {
 struct Sidebar: View {
     @Environment(Browser.self) private var browser
     @State private var showDownloads = false
+    @State private var tabsEnd: CGFloat = 0
     private var look = Look()
     @AppStorage(Prefs.newTabPlace) private var place = "top"
 
@@ -53,6 +54,7 @@ struct Sidebar: View {
                     // Drop below the last Today tab.
                     Color.clear.frame(height: 40).dropTabs { browser.move($0, before: nil, kind: .today) }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabsEnd = $0 + 48 - 44 } // NavRow above, the drop zone below
             }
             .onChange(of: browser.selectedID) { if let id = browser.selectedID { withAnimation(.snappy) { scroll.scrollTo(id) } } }
             }
@@ -85,7 +87,7 @@ struct Sidebar: View {
         }
         .font(.system(size: look.text))
         .padding(.leading, 12).padding(.trailing, 8)
-        .background { SidebarArt() }
+        .background { SidebarArt(under: tabsEnd) }
     }
 }
 

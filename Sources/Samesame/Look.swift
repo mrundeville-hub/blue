@@ -30,11 +30,12 @@ struct Look: DynamicProperty {
     @AppStorage("artLight") var artLight = 0.5
     @AppStorage("artMoves") var artMoves = true
     @AppStorage("artOwn") var artOwn = ""
+    @AppStorage("artPicture") var artPicture = "" // the name of the picture in ArtKind.file and when it was chosen
 
     var paint: Paint { Paint(color: color, second: second, strength: strength, glass: glass, clear: clear, frost: frost, grain: grain) }
     /// Rows grow with the text.
     var rowHeight: CGFloat { (density == "comfortable" ? 34 : 28) + max(0, text - 14) }
-    static let keys = [Prefs.theme, "theme2", Prefs.paintStrength, "glass", "glassClear", "glassFrost", "grain", "art", "artLight", "artMoves", "artOwn", "siteTint", "pageCorners", "pageMargin",
+    static let keys = [Prefs.theme, "theme2", Prefs.paintStrength, "glass", "glassClear", "glassFrost", "grain", "art", "artLight", "artMoves", "artOwn", "artPicture", "siteTint", "pageCorners", "pageMargin",
                        "sidebarRight", "tabsOnTop", "sidebarWidth", Prefs.density, "sidebarText", "favoriteColumns", Prefs.appearance, Prefs.tabIcons, Prefs.bookmarksBar]
 
     func apply(_ p: Paint) { (color, second, strength, glass, clear, frost, grain) = (p.color, p.second, p.strength, p.glass, p.clear, p.frost, p.grain) }
@@ -181,6 +182,7 @@ struct AppearanceSettings: View {
     // Changed on release: each new page size makes the open page lay itself out again.
     @State private var width: Double?
     @State private var margin: Double?
+    @State private var pictureFailed = false
 
     var body: some View {
         GeometryReader { g in content(preview: g.size.height < 620 ? 140 : 210) } // a low window keeps room for the settings
@@ -267,12 +269,19 @@ struct AppearanceSettings: View {
                     Picker("Pattern", selection: look.$art) { ForEach(ArtKind.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) } }
                     if look.art == ArtKind.own.rawValue {
                         TextEditor(text: look.$artOwn).font(.system(size: 11, design: .monospaced)).frame(height: 120)
-                            .accessibilityLabel("Your own")
-                        Text("Paste a picture made of letters. About 34 of them fit in a row.").font(.caption).foregroundStyle(.secondary)
+                            .accessibilityLabel("Your own letters")
+                        Text("Paste a picture made of letters. It is drawn as wide as the sidebar.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if look.art == ArtKind.picture.rawValue {
+                        LabeledContent {
+                            Button("Choose…", action: choosePicture)
+                        } label: {
+                            Named(look.artPicture.isEmpty ? L("No picture yet") : look.artPicture.components(separatedBy: "\n")[0], pictureFailed ? L("This picture can't be drawn with letters.") : L("Blue finds what is in front and draws it with letters. The picture stays on this Mac."))
+                        }
                     }
                     if !look.art.isEmpty {
                         slider(L("Brightness"), look.$artLight, 0.1...1, "\(Int((look.artLight * 100).rounded()))%")
-                        Toggle(isOn: look.$artMoves) { Named(L("The letters light up"), L("A slow light passes through them. It rests while you are in another app and in Low Power Mode.")) }
+                        Toggle(isOn: look.$artMoves) { Named(L("The letters light up"), L("Here and there a few letters turn white and fade. They rest while you are in another app and in Low Power Mode.")) }
                     }
                 }
                 .disabled(look.onTop)
@@ -287,6 +296,17 @@ struct AppearanceSettings: View {
                 }
             }
             .formStyle(.grouped)
+        }
+    }
+
+    private func choosePicture() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            let data = await Task.detached { ArtPicture.prepare(url) }.value
+            pictureFailed = data == nil || (try? data?.write(to: ArtKind.file, options: .atomic)) == nil
+            if !pictureFailed { look.artPicture = "\(url.lastPathComponent)\n\(Date.now.timeIntervalSince1970)" }
         }
     }
 
@@ -357,7 +377,7 @@ private struct BrowserPreview: View {
             Spacer(minLength: 0)
         }
         .padding(8).frame(width: width * k)
-        .background { SidebarArt(scale: 0.5) }
+        .background { SidebarArt(scale: 0.4) }
         .environment(\.colorScheme, paint.scheme(scheme))
 
         let strip = HStack(spacing: 4) {

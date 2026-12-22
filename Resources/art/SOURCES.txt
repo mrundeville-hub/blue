@@ -1,0 +1,9 @@
+Pictures for the pattern in the sidebar, reduced to light and shape (made as in ArtPicture.prepare, Sources/Samesame/LetterArt.swift).
+All of them are in the public domain or CC0.
+
+statue  Portrait Head of a Youth, 1-100 CE. Cleveland Museum of Art, CC0. https://clevelandart.org/art/collection/search?search=125224
+flower  Sydenham Edwards, The Botanical Magazine, 1806. Cleveland Museum of Art, CC0 (id 132618).
+lily    Lillium Pomponium (Turban Lily), from Les Liliacees. Cleveland Museum of Art, CC0 (id 380082).
+fuji    Katsushika Hokusai, Rain Below the Mountain. Cleveland Museum of Art, CC0 (id 118800).
+wave    Katsushika Hokusai, The Great Wave off Kanagawa. Public domain, Wikimedia Commons.
+moon    Full Moon. NASA's Goddard Space Flight Center, GSFC_20171208_Archive_e000868. Public domain.

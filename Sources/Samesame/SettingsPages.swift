@@ -693,7 +693,8 @@ enum About {
     }
     static let credits = [("Phosphor Icons", "MIT", "https://phosphoricons.com"), ("Readability by Mozilla", "Apache 2.0", "https://github.com/mozilla/readability"),
                           ("Voice Over Translation", "MIT", "https://github.com/ilyhalight/voice-over-translation"),
-                          ("AdGuard filters", "GPL 3.0, fetched", "https://github.com/AdguardTeam/AdguardFilters"), ("EasyPrivacy", "GPL 3.0 / CC BY-SA, fetched", "https://easylist.to")]
+                          ("AdGuard filters", "GPL 3.0, fetched", "https://github.com/AdguardTeam/AdguardFilters"), ("EasyPrivacy", "GPL 3.0 / CC BY-SA, fetched", "https://easylist.to"),
+                          ("Cleveland Museum of Art", "CC0", "https://www.clevelandart.org")]
 }
 
 struct AboutSettings: View {

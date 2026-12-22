@@ -1,7 +1,8 @@
 import SwiftUI
 
-// Settings → Appearance → Sidebar → Pattern: a picture made of letters behind the tabs. The letters are drawn once, into a mask;
-// what moves is a small soft light behind them, and Core Animation moves it in the window server, so Blue itself does nothing.
+// Settings → Appearance → Pattern in the sidebar: a picture made of letters behind the tabs. The picture is drawn once. What lives in
+// it is single letters that grow white and fade again: small layers of one letter each, whose slow animations the window server plays
+// by itself. Blue does nothing meanwhile, and only those few letters are painted again.
 
 /// The logo's face, a letter for each pixel: "#" white, "o" soft white, "-" pale. scripts/make-icon.swift draws the same one.
 enum Face {
@@ -10,111 +11,92 @@ enum Face {
 }
 
 enum ArtKind: String, CaseIterable {
-    case none = "", waves, stars, hills, face, own
+    // The names in quotes are the patterns of 0.2.23, which these took over from.
+    case none = "", statue, wave = "waves", flower, lily, moon = "stars", fuji = "hills", face, picture, own
 
     var name: String {
         switch self {
         case .none: L("None")
-        case .waves: L("Waves")
-        case .stars: L("Stars")
-        case .hills: L("Hills")
+        case .statue: L("Statue")
+        case .wave: L("Wave")
+        case .flower: L("Flower")
+        case .lily: L("Lily")
+        case .moon: L("Moon")
+        case .fuji: L("Mount Fuji")
         case .face: L("Face")
-        case .own: L("Your own")
+        case .picture: L("Your picture")
+        case .own: L("Your own letters")
         }
     }
 
-    /// Blank to dense.
-    private static let ramp = Array(" .·:-=+*#")
-    private static func ink(_ v: Double) -> Character { ramp[min(max(Int(v * Double(ramp.count)), 0), ramp.count - 1)] }
-    /// The same "random" number for a cell every time.
-    private static func dice(_ x: Int, _ y: Int) -> Double {
-        var h = UInt64(truncatingIfNeeded: x &* 73_856_093 ^ y &* 19_349_663) &* 0x9E37_79B9_7F4A_7C15
-        h = (h ^ h >> 31) &* 0xBF58_476D_1CE4_E5B9
-        return Double((h ^ h >> 29) % 10_000) / 10_000
-    }
+    /// Prints: their ink is what is drawn, on a light sidebar as on a dark one.
+    var isInk: Bool { self == .wave || self == .fuji || self == .lily || self == .face }
+    /// Fills the sidebar from edge to edge.
+    var bleeds: Bool { self == .wave || self == .fuji }
 
-    /// The picture, `cols` × `rows` letters.
-    func lines(_ cols: Int, _ rows: Int, own: String = "") -> [[Character]] {
-        guard cols > 0, rows > 0 else { return [] }
-        var out = Array(repeating: Array(repeating: Character(" "), count: cols), count: rows)
-        func fill(_ letter: (Int, Int) -> Character) { for y in 0..<rows { for x in 0..<cols { out[y][x] = letter(x, y) } } }
+    @MainActor static var folder = Bundle.main.resourceURL?.appending(path: "art")
+    static let file = Browser.dir.appending(path: "art.png")
+
+    @MainActor var image: CGImage? {
         switch self {
-        case .none: break
-        case .waves:
-            fill { x, y in
-                let (a, b) = (Double(x), Double(y) * 2) // a letter is twice as tall as it is wide
-                let v = sin(a * 0.16 + sin(b * 0.09) * 2.2) + sin(b * 0.13 - a * 0.05) + sin((a + b) * 0.07)
-                return Self.ink(abs(v) < 0.25 ? 0 : (v + 3) / 6)
-            }
-        case .stars:
-            fill { x, y in
-                let d = Self.dice(x, y)
-                return d < 0.006 ? "✦" : d < 0.014 ? "*" : d < 0.026 ? "+" : d < 0.075 ? "·" : " "
-            }
-        case .hills:
-            for x in 0..<cols {
-                let a = Double(x)
-                // Far to near: each hill covers the ones behind it and is drawn denser.
-                for (i, top) in [15 + 4 * sin(a * 0.17 + 1) + 1.5 * sin(a * 0.41), 10 + 3 * sin(a * 0.13 + 4) + sin(a * 0.5), 5 + 2.5 * sin(a * 0.21 + 2)].enumerated() {
-                    let height = min(rows, max(0, Int(top)))
-                    for h in 0..<height {
-                        let depth = Double(height - h) / 7
-                        out[rows - 1 - h][x] = h == height - 1 ? [":", "=", "#"][i] : Self.ink(max(0.12, 0.5 + Double(i) * 0.16 - depth * 0.3 - Self.dice(x, h + i * 99) * 0.14))
-                    }
-                }
-            }
+        case .none, .own: return nil
         case .face:
-            fill { x, y in Self.dice(x, y) < 0.05 ? "·" : " " }
-            let (w, h) = (min(4, cols / 6), 2), left = (cols - w * 5) / 2, top = rows - h * 5 - 6
-            guard w > 0, top >= 0 else { break }
-            for y in -1..<h * 5 + 1 { for x in -2..<w * 5 + 2 where out[top + y].indices.contains(left + x) { out[top + y][left + x] = " " } }
-            for (r, row) in Face.rows.enumerated() { for (c, p) in row.enumerated() where p != "." {
-                for y in 0..<h { for x in 0..<w { out[top + r * h + y][left + c * w + x] = p == "#" ? "#" : p == "o" ? "+" : ":" } }
+            let n = 14, (w, h) = (n * 7, n * 5 + 2) // a letter-wide edge on both sides
+            guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            for (r, row) in Face.rows.enumerated() { for (x, p) in row.enumerated() where p != "." {
+                // Uneven light, the same every time: otherwise each pixel is one letter over and over.
+                for k in 0..<n * n / 4 {
+                    let uneven = Double((k * 37 + r * 11 + x * 5) % 16) / 16
+                    c.setFillColor(CGColor(gray: (p == "#" ? 0.95 : p == "o" ? 0.65 : 0.42) * (0.45 + 0.55 * uneven), alpha: 1))
+                    c.fill(CGRect(x: (x + 1) * n + k % (n / 2) * 2, y: h - 1 - (r + 1) * n + k / (n / 2) * 2, width: 2, height: 2))
+                }
             } }
-        case .own:
-            let art = own.split(separator: "\n", omittingEmptySubsequences: false).map(Array.init), wide = art.map(\.count).max() ?? 0
-            for (i, line) in art.suffix(rows).enumerated() {
-                let y = rows - min(rows, art.count) + i
-                for (j, c) in line.enumerated() { let x = max(0, (cols - wide) / 2) + j; if x < cols { out[y][x] = c } }
-            }
+            return c.makeImage()
+        default:
+            guard let url = self == .picture ? Self.file : Self.folder?.appending(path: "\(self).heic"), let s = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(s, 0, nil)
         }
-        return out
-    }
-
-    /// The upper half of the face's eyes, in letters: it goes out for a moment, a blink.
-    static func lids(_ cols: Int, _ rows: Int) -> [CGRect] {
-        let w = min(4, cols / 6), top = rows - 16
-        guard w > 0, top >= 0 else { return [] }
-        return [0, 4].map { CGRect(x: (cols - w * 5) / 2 + $0 * w, y: top, width: w, height: 3) }
     }
 }
 
-/// Reduce Motion isn't asked: the pattern is there only if the user chose it, its letters stand still and only grow lighter,
+/// Reduce Motion isn't asked: the pattern is there only if the user chose it, its letters stay where they are and only grow lighter,
 /// and the switch for that is right under it.
 struct SidebarArt: View {
     var scale = 1.0
+    /// How far down the tabs reach: there the picture is faint, so that their names can be read.
+    var under: CGFloat = 0
     private var look = Look()
     @Environment(\.colorScheme) private var scheme
 
-    init(scale: Double = 1) { self.scale = scale }
+    init(scale: Double = 1, under: CGFloat = 0) { (self.scale, self.under) = (scale, under) }
 
     var body: some View {
         if let kind = ArtKind(rawValue: look.art), kind != .none {
-            Letters(kind: kind, own: kind == .own ? look.artOwn : "", light: look.artLight, moves: look.artMoves, dark: scheme == .dark, scale: scale)
+            Letters(kind: kind, own: kind == .own ? look.artOwn : kind == .picture ? look.artPicture : "", light: look.artLight, moves: look.artMoves, dark: scheme == .dark, scale: scale, under: under)
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
     }
 
+    /// `own`: the pasted letters, or which of the user's pictures it is.
     struct Letters: NSViewRepresentable, Equatable {
         let kind: ArtKind, own: String, light: Double, moves: Bool, dark: Bool, scale: Double
+        var under: CGFloat = 0
         func makeNSView(context: Context) -> ArtView { ArtView() }
-        func updateNSView(_ v: ArtView, context: Context) { if v.art != self { v.art = self; v.needsLayout = true } }
+        func updateNSView(_ v: ArtView, context: Context) {
+            v.under = under
+            var a = self
+            a.under = 0 // needs no new drawing
+            if v.art != a { v.art = a; v.needsLayout = true }
+        }
     }
 }
 
 final class ArtView: NSView {
     var art: SidebarArt.Letters?
-    let field = CALayer(), letters = CALayer(), glows = [CALayer(), CALayer()], lids = CALayer()
+    var under: CGFloat = 0 { didSet { if under != oldValue { veil(); stop(); run() } } }
+    let picture = CALayer(), lids = CALayer(), veiled = CAGradientLayer()
+    /// Each run is a few letters next to each other that light up one after another.
+    private(set) var runs: [[CALayer]] = []
     private var drawn: (SidebarArt.Letters, CGSize, CGFloat)?
     private var watch: [NSObjectProtocol] = []
 
@@ -124,10 +106,9 @@ final class ArtView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = true
-        field.mask = letters
-        for g in glows { field.addSublayer(g) }
-        letters.addSublayer(lids)
-        layer?.addSublayer(field)
+        picture.mask = veiled
+        layer?.addSublayer(picture)
+        layer?.addSublayer(lids)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -144,6 +125,24 @@ final class ArtView: NSView {
     }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true }
 
+    /// The letters, how light each one is, and the size of one.
+    private struct Sheet { var cols = 0, rows = 0, text: [Character] = [], light: [Float] = [], font = NSFont.systemFont(ofSize: 1), cell = CGSize.zero }
+
+    private func sheet(_ art: SidebarArt.Letters) -> Sheet? {
+        func font(_ size: CGFloat) -> NSFont { .monospacedSystemFont(ofSize: size, weight: .medium) }
+        if art.kind == .own {
+            let lines = art.own.split(separator: "\n", omittingEmptySubsequences: false).map(Array.init), cols = lines.map(\.count).max() ?? 0
+            guard cols > 0 else { return nil }
+            let size = min(11 * art.scale, (bounds.width - 16 * art.scale) / CGFloat(cols) / 0.602) // it fits, however wide it is
+            return Sheet(cols: cols, rows: lines.count, text: lines.flatMap { $0 + Array(repeating: " ", count: cols - $0.count) },
+                         light: Array(repeating: 0.75, count: cols * lines.count), font: font(size), cell: CGSize(width: size * 0.602, height: size * 1.2))
+        }
+        guard let image = art.kind.image, let tones = LetterArt.Tones(image) else { return nil }
+        let size = 5.4 * art.scale, cell = CGSize(width: size * 0.602, height: size * 1.08), f = font(size)
+        let a = LetterArt(tones, cols: Int(bounds.width / cell.width) + (art.kind.bleeds ? 1 : 0), cell: cell, shapes: LetterArt.shapes(f, cell), dark: art.dark || art.kind.isInk)
+        return Sheet(cols: a.cols, rows: a.rows, text: a.text, light: a.light, font: f, cell: cell)
+    }
+
     override func layout() {
         super.layout()
         let px = window?.backingScaleFactor ?? 2
@@ -152,104 +151,93 @@ final class ArtView: NSView {
         drawn = (art, bounds.size, px)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let cell = CGSize(width: 6.6 * art.scale, height: 13 * art.scale)
-        let cols = Int(bounds.width / cell.width), rows = Int(bounds.height / cell.height)
-        for l in [field, letters] { l.frame = bounds }
-        letters.contentsScale = px
-        let lines = art.kind.lines(cols, rows, own: art.own)
-        let blinks = art.kind == .face ? ArtKind.lids(cols, rows) : []
-        let origin = CGPoint(x: (bounds.width - CGFloat(cols) * cell.width) / 2, y: bounds.height - CGFloat(rows) * cell.height)
-        func isLid(_ x: Int, _ y: Int) -> Bool { blinks.contains { $0.contains(CGPoint(x: x, y: y)) } }
-        letters.contents = draw(lines, cell, origin, px) { !isLid($0, $1) }
-        lids.frame = bounds
-        lids.contents = blinks.isEmpty ? nil : draw(lines, cell, origin, px, isLid)
+        defer { veil(); CATransaction.commit(); run() }
+        runs.joined().forEach { $0.removeFromSuperlayer() }
+        runs = []
+        for l in [picture, lids] { l.contents = nil; l.removeAllAnimations() }
+        guard let s = sheet(art) else { return }
 
+        let (w, h) = (s.cell.width, s.cell.height)
+        let left = (bounds.width - CGFloat(s.cols) * w) / 2, bottom = art.kind.bleeds ? 0 : 44 * art.scale // over the buttons
         let ink = art.dark ? NSColor.white : NSColor(AgentMark.blue)
-        let picture = art.kind == .face || art.kind == .own // must be read as a whole, not only where the light is
-        field.backgroundColor = ink.withAlphaComponent(min(1, (art.dark ? 0.16 : 0.2) * art.light * (art.moves ? 1 : 1.8) * (picture ? 1.8 : 1))).cgColor
-        let tile = Self.tile * art.scale
-        for (i, g) in glows.enumerated() {
-            g.isHidden = !art.moves
-            let across = Int((bounds.width / tile).rounded(.up)) + 1, down = Int((bounds.height / tile).rounded(.up)) + 1
-            g.contents = art.moves ? Self.glow(ink, across, down, seed: i) : nil
-            g.anchorPoint = .zero
-            g.bounds = CGRect(x: 0, y: 0, width: CGFloat(across) * tile, height: CGFloat(down) * tile)
-            g.opacity = Float(min(1, (art.dark ? 0.75 : 0.85) * art.light))
+        func at(_ i: Int) -> CGPoint { CGPoint(x: left + CGFloat(i % s.cols) * w, y: bottom + CGFloat(s.rows - 1 - i / s.cols) * h) }
+        /// A print has no upper edge, and is fainter behind the buttons.
+        func shade(_ i: Int) -> CGFloat {
+            art.kind.bleeds ? min(1, (CGFloat(i / s.cols) + 1) / (CGFloat(s.rows) * 0.25)) * min(1, 0.1 + at(i).y / art.scale / 70) : 1
         }
-        CATransaction.commit()
-        for l in glows + [lids] { l.removeAllAnimations() } // made for the old size
-        run()
+        let shown = s.text.indices.filter { s.text[$0] != " " && at($0).y < bounds.height }
+        func isLid(_ i: Int) -> Bool { art.kind == .face && i / s.cols < s.rows / 5 }
+        picture.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(bounds.height, bottom + CGFloat(s.rows) * h).rounded(.up))
+        lids.frame = picture.frame
+        func draw(_ frame: CGRect, _ letters: [Int], _ color: (Int) -> NSColor) -> CGImage? {
+            guard let c = CGContext(data: nil, width: Int(frame.width * px), height: Int(frame.height * px), bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            c.scaleBy(x: px, y: px)
+            for i in letters { LetterArt.put(s.text[i], s.font, color(i), CGPoint(x: at(i).x - frame.minX, y: at(i).y - frame.minY), s.cell, c) }
+            return c.makeImage()
+        }
+        let strength = 0.3 + 0.7 * art.light
+        func tone(_ i: Int) -> NSColor { ink.withAlphaComponent((0.12 + 0.68 * CGFloat(s.light[i])) * strength * shade(i)) }
+        picture.contents = draw(picture.frame, shown.filter { !isLid($0) }, tone)
+        if art.kind == .face { lids.contents = draw(lids.frame, shown.filter(isLid), tone) }
+
+        guard art.moves else { return }
+        let steps = [(1, 0), (1, 0), (0, 1), (1, 1), (-1, 1)], bright = Set(shown.filter { !isLid($0) && shade($0) > 0.5 })
+        guard !bright.isEmpty else { return }
+        for _ in 0..<min(40, max(4, bright.count / 40)) {
+            guard let start = bright.randomElement(), let (dx, dy) = steps.randomElement() else { break }
+            let run = (0..<Int.random(in: 1...4)).map { (start % s.cols + $0 * dx, start / s.cols + $0 * dy) }
+                .filter { (0..<s.cols).contains($0.0) }.map { $0.1 * s.cols + $0.0 }.filter(bright.contains)
+            runs.append(run.map { i in
+                let l = CALayer(), p = at(i)
+                // On whole pixels, so that the white letter lies exactly over its own.
+                let (x, y) = (((p.x - 1) * px).rounded(.down) / px, ((p.y - 1) * px).rounded(.down) / px)
+                l.frame = CGRect(x: x, y: y, width: ((w + 2.5) * px).rounded(.up) / px, height: ((h + 2.5) * px).rounded(.up) / px)
+                l.contents = draw(l.frame, [i]) { _ in ink }
+                l.opacity = 0
+                layer?.addSublayer(l)
+                return l
+            })
+        }
     }
 
-    private static let tile: CGFloat = 340
+    private static let faint = 0.3
 
-    /// Moves only while someone can see it and is in Blue; otherwise the light stops where it is, to save the battery.
+    private func veil() {
+        veiled.frame = picture.bounds
+        let h = max(picture.bounds.height, 1), end = bounds.height - under // from below, as the layers count
+        veiled.colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: Self.faint), CGColor(gray: 0, alpha: Self.faint)]
+        veiled.locations = [0, max(0, min(1, (end - 50) / h)), max(0, min(1, end / h)), 1].map { NSNumber(value: Double($0)) }
+        (veiled.startPoint, veiled.endPoint) = (CGPoint(x: 0.5, y: 0), CGPoint(x: 0.5, y: 1))
+    }
+
+    /// Lives only while someone can see it and is in Blue, and not in Low Power Mode.
     private func run() {
-        let on = NSApp?.isActive == true && window?.occlusionState.contains(.visible) == true && !ProcessInfo.processInfo.isLowPowerModeEnabled
-        if on, art?.moves == true, glows[0].animationKeys() == nil { start() }
-        guard on == (field.speed == 0) else { return }
-        let now = field.convertTime(CACurrentMediaTime(), from: nil)
-        if on {
-            let stopped = field.timeOffset
-            (field.speed, field.timeOffset, field.beginTime) = (1, 0, 0)
-            field.beginTime = field.convertTime(CACurrentMediaTime(), from: nil) - stopped
-        } else {
-            (field.speed, field.timeOffset) = (0, now)
-        }
+        guard NSApp?.isActive == true, window?.occlusionState.contains(.visible) == true, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return stop() }
+        if runs.first?.first?.animationKeys() == nil { start() }
     }
+
+    func stop() { (runs.joined() + [lids]).forEach { $0.removeAllAnimations() } }
 
     func start() {
-        for g in glows { g.removeAllAnimations() }
-        lids.removeAllAnimations()
         guard let art, art.moves else { return }
-        // Each frame costs the window server a blur behind the sidebar; a light this soft and slow needs few.
-        let slow = CAFrameRateRange(minimum: 4, maximum: 8, preferred: 5), tile = Self.tile * art.scale
-        // Two lights drift past each other, each by exactly one tile, so the loop has no seam.
-        for (g, (from, to, time)) in zip(glows, [(CGPoint(x: -tile, y: 0), CGPoint(x: -tile, y: -tile), 26.0), (CGPoint(x: -tile, y: -tile), CGPoint(x: 0, y: -tile), 38)]) {
-            let a = CABasicAnimation(keyPath: "position")
-            (a.fromValue, a.toValue, a.duration, a.repeatCount) = (from, to, time, .infinity)
-            a.preferredFrameRateRange = slow
-            g.add(a, forKey: "drift")
+        let now = CACurrentMediaTime()
+        for run in runs {
+            let time = Double.random(in: 11...23), first = now + .random(in: 0..<time)
+            for (i, l) in run.enumerated() {
+                let a = CAKeyframeAnimation(keyPath: "opacity")
+                let most = (0.45 + 0.55 * art.light) * (l.frame.midY > bounds.height - under ? Self.faint * 1.4 : 1)
+                (a.values, a.keyTimes) = ([0, most, 0, 0], [0, 0.9 / time, 2.8 / time, 1].map { NSNumber(value: $0) })
+                a.timingFunctions = [.easeOut, .easeInEaseOut, .linear].map { CAMediaTimingFunction(name: $0) }
+                (a.duration, a.repeatCount, a.beginTime) = (time, .infinity, first + Double(i) * 0.16)
+                a.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 10)
+                l.add(a, forKey: "light")
+            }
         }
         guard art.kind == .face else { return }
         let b = CAKeyframeAnimation(keyPath: "opacity")
         (b.values, b.keyTimes, b.duration, b.repeatCount) = ([1, 1, 0, 0, 1, 1], [0, 0.955, 0.96, 0.975, 0.98, 1], 7, .infinity)
-        b.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 24)
+        b.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 24, preferred: 15)
         lids.add(b, forKey: "blink")
-    }
-
-    /// The letters as a mask: one byte for each pixel. They fade towards the top, where the tabs are.
-    private func draw(_ lines: [[Character]], _ cell: CGSize, _ origin: CGPoint, _ px: CGFloat, _ takes: (Int, Int) -> Bool) -> CGImage? {
-        let size = bounds.size
-        guard let c = CGContext(data: nil, width: Int(size.width * px), height: Int(size.height * px), bitsPerComponent: 8, bytesPerRow: 0,
-                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
-        c.scaleBy(x: px, y: px)
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
-        let font = NSFont.monospacedSystemFont(ofSize: cell.height * 0.83, weight: .medium)
-        for (y, line) in lines.enumerated() {
-            let down = Double(y) / Double(max(lines.count, 1)), shade = 0.2 + 0.8 * min(1, down * 1.25)
-            let look: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(white: 0, alpha: shade)]
-            for (x, letter) in line.enumerated() where letter != " " && takes(x, y) {
-                String(letter).draw(at: CGPoint(x: origin.x + CGFloat(x) * cell.width, y: size.height - origin.y - CGFloat(y + 1) * cell.height), withAttributes: look)
-            }
-        }
-        return c.makeImage()
-    }
-
-    /// Soft patches of light, small (a pixel is about a letter wide) and the same on opposite edges.
-    private static func glow(_ ink: NSColor, _ across: Int, _ down: Int, seed: Int) -> CGImage? {
-        let n = 48, waves = seed == 0 ? [(1, 2, 0.0), (2, -1, 1.7), (3, 1, 4.1)] : [(2, 1, 2.6), (-1, 2, 0.4), (1, -3, 5.2)]
-        guard let rgb = ink.usingColorSpace(.sRGB),
-              let c = CGContext(data: nil, width: n * across, height: n * down, bitsPerComponent: 8, bytesPerRow: n * across * 4,
-                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let p = c.data?.bindMemory(to: UInt8.self, capacity: n * n * across * down * 4) else { return nil }
-        for y in 0..<n * down { for x in 0..<n * across {
-            let v = waves.map { sin(2 * .pi * (Double(x * $0.0 + y * $0.1) / Double(n)) + $0.2) }.reduce(0, +) / 3
-            let t = min(1, max(0, (v - 0.1) / 0.6)), a = t * t * (3 - 2 * t), i = (y * n * across + x) * 4
-            for (k, part) in [rgb.redComponent, rgb.greenComponent, rgb.blueComponent, 1].enumerated() { p[i + k] = UInt8(a * part * 255) }
-        } }
-        return c.makeImage()
     }
 }
