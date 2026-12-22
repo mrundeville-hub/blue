@@ -117,7 +117,7 @@ final class NotifyPermissionHandler: NSObject, WKScriptMessageHandlerWithReply {
 }
 
 /// Click → the tab comes forward and the page gets its `click` event. Banners also show while
-/// IKB is frontmost, unless that site's tab is the one on screen.
+/// Blue is frontmost, unless that site's tab is the one on screen.
 final class NotifyDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     static let shared = NotifyDelegate()
 

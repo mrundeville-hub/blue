@@ -1,7 +1,7 @@
 import SwiftUI
 
 // How the browser looks: window paint, page card, sidebar. Every value is a setting (Settings → Appearance);
-// the defaults are the look IKB ships with.
+// the defaults are the look Blue ships with.
 
 /// The settings, for any view that draws the window: `private var look = Look()`.
 struct Look: DynamicProperty {
@@ -68,7 +68,7 @@ struct Paint: Equatable {
 
     static let presets = [
         Preset(name: "Site", paint: Paint()),
-        Preset(name: "IKB", paint: Paint(color: "002FA7", strength: 1)),
+        Preset(name: "Blue", paint: Paint(color: "002FA7", strength: 1)),
         Preset(name: "Mist", paint: Paint(color: "D4F0FF")),
         Preset(name: "Glass", paint: Paint(color: "8E9BB3", strength: 0.35, glass: true)),
         Preset(name: "Paper", paint: Paint(color: "F1EBDF", strength: 1, grain: 0.5)),
@@ -265,7 +265,7 @@ private struct BrowserPreview: View {
                 ForEach(0..<look.columns, id: \.self) { _ in RoundedRectangle(cornerRadius: 3).fill(.white.opacity(paint.scheme(scheme) == .dark ? 0.16 : 0.5)).frame(height: 14) }
             }
             .padding(.bottom, 4)
-            ForEach(Array(["IKB", "Yves Klein", "Monochrome", "Nice, 1957"].enumerated()), id: \.offset) { i, name in
+            ForEach(Array(["Blue", "Yves Klein", "Monochrome", "Nice, 1957"].enumerated()), id: \.offset) { i, name in
                 HStack(spacing: 4) {
                     AgentMark(size: 6).opacity(1 - Double(i) * 0.22)
                     Text(name).font(.system(size: look.text * k * 1.15)).lineLimit(1)
@@ -282,7 +282,7 @@ private struct BrowserPreview: View {
         HStack(spacing: 0) {
             if !look.sidebarRight { sidebar }
             VStack(spacing: 0) {
-                Text("ikb").font(.system(size: 7, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 14).background(.primary.opacity(0.04))
+                Text("blue").font(.system(size: 7, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 14).background(.primary.opacity(0.04))
                 AgentMark(size: 44).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(.background)

@@ -19,7 +19,7 @@ struct SiteSkill: Codable, Identifiable, Equatable {
 enum SiteSkills {
     private static let key = "siteSkills", offKey = "siteSkillsOff"
 
-    /// The user's, over the ones that come with IKB.
+    /// The user's, over the ones that come with Blue.
     static var own: [SiteSkill] {
         get { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([SiteSkill].self, from: $0) } ?? [] }
         set { UserDefaults.standard.set(newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue), forKey: key) }
@@ -67,7 +67,7 @@ enum SiteSkills {
     private static var told: [String: Set<String>] = [:]
     static func introduction(_ t: Tab) -> String {
         guard let s = of(t.url), !s.text.isEmpty, told[Agent.session, default: []].insert(s.host).inserted else { return "" }
-        return "\n\n[IKB's notes for \(s.host): \(s.text)]"
+        return "\n\n[Blue's notes for \(s.host): \(s.text)]"
     }
 
     static func run(_ a: SiteSkill.Action, on tab: Tab, _ browser: Browser) {
@@ -78,7 +78,7 @@ enum SiteSkills {
         browser.chat.send(a.prompt, tab: tab)
     }
 
-    /// `ikb skills [site]`
+    /// `blue skills [site]`
     static func command(_ args: [String]) -> Never {
         let shown = all.filter { args.isEmpty || $0.host.contains(args[0].lowercased()) }
         print(shown.map { "# \($0.host)\n\($0.text)" + $0.actions.map { "\n- \($0.name): \($0.prompt)" }.joined() }.joined(separator: "\n\n"))
@@ -145,7 +145,7 @@ struct SkillsSettings: View {
                     Button("New Site", action: add).disabled(host == nil)
                 }
             } header: { Text("Sites") } footer: {
-                Text("Agents get the text when they first open the site, and the buttons ask for what they say. Yours take the place of IKB's.").font(.caption).foregroundStyle(.secondary)
+                Text("Agents get the text when they first open the site, and the buttons ask for what they say. Yours take the place of Blue's.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

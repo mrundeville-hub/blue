@@ -52,7 +52,7 @@ enum Memory {
     what I do, who I often write to and about what, what I'm working on, what I like. No passwords, codes, card or document numbers, health or anything that would hurt me if seen. Finish with a short list of what you noted.
     """
 
-    /// `ikb memory [subject]`
+    /// `blue memory [subject]`
     static func command(_ args: [String]) -> Never {
         let notes = all(), wanted = args.joined(separator: " ").lowercased()
         let shown = notes.filter { wanted.isEmpty || $0.subject.lowercased().contains(wanted) }

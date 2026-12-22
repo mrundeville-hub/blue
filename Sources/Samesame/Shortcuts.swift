@@ -9,7 +9,7 @@ enum Command: String, CaseIterable, Identifiable {
     case copyURL, copyMarkdown, savePage, savePDF, printPage, inspector, source, color
     case toggleSidebar, focusMode, keepOnTop, history, archive, bookmarks, addBookmark, settings
     case askAgent, askAgentFloating, stopAgent
-    case showIKB
+    case showBlue = "showIKB" // the keys someone chose are stored under this
 
     var id: String { rawValue }
     static let groups = ["Tabs", "Page", "Share and Save", "Window", "Agent", "From Any App"]
@@ -37,7 +37,7 @@ enum Command: String, CaseIterable, Identifiable {
         .history: ("Show History", 3, "⌘Y"), .archive: ("Show Archived Tabs", 3, "⌥⌘A"), .bookmarks: ("Show Bookmarks", 3, "⇧⌘B"),
         .addBookmark: ("Bookmark This Page", 3, "⇧⌘D"), .settings: ("Settings", 3, "⌘,"),
         .askAgent: ("Ask Agent", 4, "⌘J"), .askAgentFloating: ("Ask Agent in Floating Window", 4, "⇧⌘J"), .stopAgent: ("Stop Agent", 4, "⇧⌘."),
-        .newLittle: ("New Little Window", 5, "⌥⌘N"), .showIKB: ("Show or Hide IKB", 5, ""),
+        .newLittle: ("New Little Window", 5, "⌥⌘N"), .showBlue: ("Show or Hide Blue", 5, ""),
     ]
 
     var title: String { named(Self.table[self]!.title) }
@@ -142,13 +142,13 @@ extension View {
     @MainActor func shortcut(_ c: Command) -> some View { keyboardShortcut(Keys.shortcut(Shortcuts.shared[c])) }
 }
 
-/// Keys that work in any app: a Little window (while its switch is on) and showing IKB.
+/// Keys that work in any app: a Little window (while its switch is on) and showing Blue.
 @MainActor
 enum GlobalHotKey {
     private static var refs: [EventHotKeyRef] = []
     private static let actions: [(Command, @MainActor () -> Void)] = [
         (.newLittle, { if let b = Agent.browser { Little.open(nil, browser: b) } }),
-        (.showIKB, { if NSApp.isActive { NSApp.hide(nil) } else { NSApp.unhide(nil); Agent.browser?.raise() } }),
+        (.showBlue, { if NSApp.isActive { NSApp.hide(nil) } else { NSApp.unhide(nil); Agent.browser?.raise() } }),
     ]
 
     static func start() {

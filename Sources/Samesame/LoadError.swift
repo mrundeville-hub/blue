@@ -28,14 +28,14 @@ struct LoadError: Equatable {
            let trust = e.userInfo[NSURLErrorFailingURLPeerTrustErrorKey] { certificate = Certificates.fingerprint(trust as! SecTrust) }
         offline = [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff].contains(code)
         (title, detail) = switch code {
-        case _ where e.domain == "WebKitErrorDomain" && e.code == 104: (L("IKB didn't open \(host)"), L("It's on a list of scams, malware or ads. If you trust it, turn off “Block ads and trackers” for this site in Site Controls."))
+        case _ where e.domain == "WebKitErrorDomain" && e.code == 104: (L("Blue didn't open \(host)"), L("It's on a list of scams, malware or ads. If you trust it, turn off “Block ads and trackers” for this site in Site Controls."))
         case _ where offline: (L("No internet connection"), L("This page opens by itself when you're back online."))
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: (L("Can't find \(host)"), L("Check the address for typos, or your connection."))
         case NSURLErrorTimedOut: (L("\(host) isn't answering"), L("It may be busy or down. Try again in a moment."))
         case NSURLErrorCannotConnectToHost: (L("Can't connect to \(host)"), L("The server refused the connection or is down."))
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate,
              NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid, NSURLErrorClientCertificateRejected:
-            (L("The connection to \(host) isn't private"), L("Its certificate can't be trusted, so someone could read what you send. IKB didn't open it."))
+            (L("The connection to \(host) isn't private"), L("Its certificate can't be trusted, so someone could read what you send. Blue didn't open it."))
         case NSURLErrorHTTPTooManyRedirects: (L("\(host) keeps redirecting"), L("Clearing this site's cookies (⌘E → …) may help."))
         case NSURLErrorAppTransportSecurityRequiresSecureConnection: (L("\(host) has no secure version"), L("This address works only over HTTPS here."))
         default: (L("Can't open this page"), e.localizedDescription)

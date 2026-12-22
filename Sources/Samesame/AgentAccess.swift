@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-// Which programs may use IKB and for what, and which sites no agent gets to see.
+// Which programs may use Blue and for what, and which sites no agent gets to see.
 
 extension Peer {
     /// The company Apple vouches for (its team), asked of the kernel, which checked the signature when the program started.
@@ -53,11 +53,11 @@ extension Agent {
         get { UserDefaults.standard.data(forKey: programsKey).flatMap { try? JSONDecoder().decode([String: Grant].self, from: $0) } ?? [:] }
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: programsKey) }
     }
-    /// Answers for this run of IKB, and questions still open.
+    /// Answers for this run of Blue, and questions still open.
     private(set) static var visitors: [String: Grant] = [:]
     private static var asking: [String: Task<Void, Never>] = [:]
 
-    /// The program a call came from ("" = IKB's own agents).
+    /// The program a call came from ("" = Blue's own agents).
     @TaskLocal static var program = ""
 
     /// nil = not asked yet, or so long ago that it is asked again.
@@ -83,7 +83,7 @@ extension Agent {
         let ask = asking[peer.key] ?? Task {
             let by = peer.team.isEmpty ? "" : Peer.company(peer.team, peer.file)
             var words = [L("It works in tabs of its own, signed in as you. It asks before it sends or deletes anything, and it can never pay.")]
-            words.append(!by.isEmpty ? L("Signed by \(by).") : peer.isKnown ? L("Nobody Apple knows has signed it, so make sure you know this program.") : L("IKB can't tell what runs behind it, so a yes holds until IKB quits."))
+            words.append(!by.isEmpty ? L("Signed by \(by).") : peer.isKnown ? L("Nobody Apple knows has signed it, so make sure you know this program.") : L("Blue can't tell what runs behind it, so a yes holds until Blue quits."))
             if by.isEmpty, let real = programs.values.first(where: { $0.name == peer.short && !$0.by.isEmpty }) {
                 words.append(L("Careful: the \(peer.short) you let in before is signed by \(real.by), and this one isn't."))
             }
@@ -107,8 +107,8 @@ extension Agent {
         switch level(of: program) {
         case .work: return
         case .look where looking.contains(tool) && (t?.agent != false || !moves.contains(tool)): return
-        case .look: throw AgentError("The user lets \(caller) only look: open pages by their address and read them. Say what is to be done, or call handoff so they do it. They can change this in IKB → Settings → Agents.")
-        case .off, nil: throw AgentError("The user hasn't let \(caller) use IKB. They can in Settings → Agents.")
+        case .look: throw AgentError("The user lets \(caller) only look: open pages by their address and read them. Say what is to be done, or call handoff so they do it. They can change this in Blue → Settings → Agents.")
+        case .off, nil: throw AgentError("The user hasn't let \(caller) use Blue. They can in Settings → Agents.")
         }
     }
 
@@ -158,7 +158,7 @@ extension Agent {
     static func refuseClosed(_ host: String, _ t: Tab? = nil) throws {
         if isShut(host) { throw AgentError("The user has closed \(host) to agents.") }
         if isClosed(host), t.map({ !$0.agent && $0.lent[session] == place($0) }) != true {
-            throw AgentError("\(host) is closed to agents: it looks like a bank, wallet, government account, medical or password site. Only the user can open it, with ⌘E on the site or in IKB → Settings → Agents. Leave this part to them and don't look for another way.")
+            throw AgentError("\(host) is closed to agents: it looks like a bank, wallet, government account, medical or password site. Only the user can open it, with ⌘E on the site or in Blue → Settings → Agents. Leave this part to them and don't look for another way.")
         }
     }
 }

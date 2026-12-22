@@ -1,8 +1,8 @@
 import Security
 import SwiftUI
 
-/// A newer IKB: the latest release on GitHub, asked once a week. Nothing about the user goes along. An IKB in Applications
-/// fetches it, checks that it is signed with the very key this one is, and takes its place when IKB quits.
+/// A newer Blue: the latest release on GitHub, asked once a week. Nothing about the user goes along. A Blue in Applications
+/// fetches it, checks that it is signed with the very key this one is, and takes its place when Blue quits.
 /// Anywhere else (a build being worked on) the release's page opens instead.
 @Observable @MainActor
 final class Updates {
@@ -18,7 +18,7 @@ final class Updates {
     private(set) var checking = false
     /// This copy replaces itself; one that can't (a build being worked on) only shows the release's page.
     static let replaces = installed != nil
-    /// When to ask next; kept, so that a start of IKB isn't a reason to ask.
+    /// When to ask next; kept, so that a start of Blue isn't a reason to ask.
     private static let nextKey = "nextUpdateCheck", week = 7 * 86400.0
     @ObservationIgnored private var next = UserDefaults.standard.object(forKey: nextKey) as? Date ?? .distantPast
     /// Whether it is time. A date further off than a week comes from a clock that was wrong.
@@ -64,16 +64,16 @@ final class Updates {
         guard let new else {
             next = .now + Self.week
             UserDefaults.standard.set(next, forKey: Self.nextKey)
-            return L("This is the newest IKB")
+            return L("This is the newest Blue")
         }
         if ready == nil, let app = Self.installed { ready = await Self.fetch(new, for: app) }
         if ready != nil || Self.installed == nil { next = .now + Self.week } // not kept: if this one never gets in, the next start asks again
-        return ready == nil ? (Self.replaces ? L("Couldn't download IKB \(new.version)") : L("IKB \(new.version) is out")) : L("IKB \(new.version) is ready: it takes over when you quit")
+        return ready == nil ? (Self.replaces ? L("Couldn't download Blue \(new.version)") : L("Blue \(new.version) is out")) : L("Blue \(new.version) is ready: it takes over when you quit")
     }
 
     /// This app, if it is one that may be replaced.
-    private static var installed: URL? {
-        let app = Bundle.main.bundleURL.standardizedFileURL, dir = app.deletingLastPathComponent().path
+    static var installed: URL? {
+        let app = Bundle.main.bundleURL.resolvingSymlinksInPath(), dir = app.deletingLastPathComponent().path
         return app.pathExtension == "app" && [ "/Applications", NSHomeDirectory() + "/Applications" ].contains(dir) && FileManager.default.isWritableFile(atPath: dir) ? app : nil
     }
 
@@ -81,7 +81,7 @@ final class Updates {
         let dir = await Browser.dir.appending(path: "Update"), fm = FileManager.default
         try? fm.removeItem(at: dir)
         guard let zip = r.zip, (try? fm.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return nil }
-        let file = dir.appending(path: "IKB.zip"), new = dir.appending(path: "IKB.app")
+        let file = dir.appending(path: "Blue.zip")
         if let (got, response) = try? await URLSession.shared.download(from: zip), (response as? HTTPURLResponse)?.statusCode == 200 {
             try? fm.moveItem(at: got, to: file)
         } else {
@@ -89,6 +89,7 @@ final class Updates {
         }
         guard await run("/usr/bin/ditto", ["-x", "-k", file.path, dir.path]) != nil else { return nil }
         try? fm.removeItem(at: file)
+        guard let new = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil))?.first(where: { $0.pathExtension == "app" }) else { return nil }
         return isOurs(new, as: app) && Bundle(url: new)?.infoDictionary?["CFBundleShortVersionString"] as? String == r.version ? new : nil
     }
 
@@ -111,12 +112,41 @@ final class Updates {
     /// At the very end of a quit: the new one takes this one's place.
     func install() {
         guard let ready, let app = Self.installed, Self.isOurs(ready, as: app) else { return }
-        if Self.swap(app, with: ready), reopens {
-            let p = Process()
-            p.executableURL = URL(filePath: "/bin/sh")
-            p.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.1; done; open \"$1\"", "\(getpid())", app.path]
-            try? p.run()
-        }
+        if Self.swap(app, with: ready), reopens { Self.openAfterQuit(app) }
+    }
+
+    private static func openAfterQuit(_ app: URL) {
+        let p = Process()
+        p.executableURL = URL(filePath: "/bin/sh")
+        p.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.1; done; open \"$1\"", "\(getpid())", app.path]
+        try? p.run()
+    }
+
+    /// Blue was IKB up to 0.2.16, and an update keeps the place of the old copy: at its first start the new one moves to its own
+    /// name and opens from there. ponytail: a link that start was for is lost, once.
+    static func takeName() -> Bool {
+        guard let app = installed, app.lastPathComponent == "IKB.app" else { return false }
+        let login = LoginItem.on
+        if login { _ = LoginItem.set(false) }
+        let new = rename(app)
+        if login { UserDefaults.standard.set(true, forKey: loginKey) } // macOS remembers the path: asked for again from the new one
+        if let new { openAfterQuit(new) }
+        return new != nil
+    }
+    private static let loginKey = "openAtLoginAgain"
+    static func restoreLogin() {
+        guard UserDefaults.standard.bool(forKey: loginKey) else { return }
+        UserDefaults.standard.removeObject(forKey: loginKey)
+        _ = LoginItem.set(true)
+    }
+
+    /// The old name stays as a hidden link: agents, the terminal and the Dock know the app by it.
+    nonisolated static func rename(_ app: URL) -> URL? {
+        let new = app.deletingLastPathComponent().appending(path: "Blue.app"), fm = FileManager.default
+        guard !fm.fileExists(atPath: new.path), (try? fm.moveItem(at: app, to: new)) != nil else { return nil }
+        try? fm.createSymbolicLink(atPath: app.path, withDestinationPath: "Blue.app")
+        lchflags(app.path, UInt32(UF_HIDDEN))
+        return new
     }
 
     nonisolated static func swap(_ app: URL, with new: URL) -> Bool {
@@ -131,7 +161,7 @@ final class Updates {
     private static func latest() async -> Release? {
         var q = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!)
         q.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        q.setValue("IKB", forHTTPHeaderField: "User-Agent")
+        q.setValue("Blue", forHTTPHeaderField: "User-Agent")
         if let (data, response) = try? await URLSession.shared.data(for: q), (response as? HTTPURLResponse)?.statusCode == 200 { return release(data) }
         return await gh(["api", "repos/\(repo)/releases/latest"]).flatMap(release)
     }
@@ -164,8 +194,8 @@ struct UpdateBar: View {
     let stage: Stage
     private var words: String {
         switch stage {
-        case .coming: L("Downloading IKB \(version)")
-        case .ready: L("IKB \(version) is ready")
+        case .coming: L("Downloading Blue \(version)")
+        case .ready: L("Blue \(version) is ready")
         case .failed: L("Couldn't download")
         }
     }

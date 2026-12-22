@@ -49,7 +49,7 @@ struct LittleView: View {
                     close()
                     browser.raise()
                 } label: { Icon("arrows-out-simple") }
-                .tip(L("Open in IKB"))
+                .tip(L("Open in Blue"))
                 .buttonStyle(.plain).foregroundStyle(.secondary)
                 .disabled(tab.url == nil)
             }
@@ -66,14 +66,14 @@ struct LittleView: View {
     }
 }
 
-/// Links from other apps (once IKB is the default browser) open in a Little window.
+/// Links from other apps (once Blue is the default browser) open in a Little window.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         DiskWriter.shared.flushNow()
         MainActor.assumeIsolated { Updates.shared.install() }
     }
 
-    /// Closing the window keeps IKB running (tabs stay loaded); the Dock icon brings it back.
+    /// Closing the window keeps Blue running (tabs stay loaded); the Dock icon brings it back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // SwiftUI may install its own GetURL handler during launch; installing ours after launch wins.
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MainActor.assumeIsolated { Prefs.applyAppearance() }
+        MainActor.assumeIsolated { Prefs.applyAppearance(); Updates.restoreLogin() }
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handleURL(_:reply:)),
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))

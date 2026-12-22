@@ -1,8 +1,8 @@
 #!/bin/sh
-# Release build → dist/IKB-<version>.dmg and .zip, the one installed copies update from (the .app is only staged, so no second copy of the
+# Release build → dist/Blue-<version>.dmg and .zip, the one installed copies update from (the .app is only staged, so no second copy of the
 # browser stays registered with macOS next to the dev build)
 #   VERSION=1.0 scripts/package.sh
-# Signing: "samesame Development" (scripts/dev-cert.sh). An installed IKB only updates to a build signed with the key it has
+# Signing: "samesame Development" (scripts/dev-cert.sh). An installed Blue only updates to a build signed with the key it has
 # itself, so keep that key; other Macs must allow the app in System Settings → Privacy & Security.
 # Signed before 0.2.0 ad hoc: 0.1.0 can't update itself.
 # For distribution set SIGN_IDENTITY="Developer ID Application: …" and, to notarize,
@@ -12,8 +12,8 @@ cd "$(dirname "$0")/.."
 VERSION=${VERSION:-$(cat VERSION)}
 BUILD=$((300 + $(git rev-list --count HEAD))) # above every build before this repository
 STAGE=$(mktemp -d)
-APP=$STAGE/IKB.app
-DMG=dist/IKB-$VERSION.dmg
+APP=$STAGE/Blue.app
+DMG=dist/Blue-$VERSION.dmg
 
 swift build -c release
 mkdir -p dist
@@ -26,12 +26,15 @@ else
 fi
 codesign --verify --strict "$APP"
 
-ditto -c -k --keepParent "$APP" "dist/IKB-$VERSION.zip"
+# Copies up to 0.2.16 look for IKB.app in here; newer ones take whatever name.
+mv "$APP" "$STAGE/IKB.app"
+ditto -c -k --keepParent "$STAGE/IKB.app" "dist/Blue-$VERSION.zip"
+mv "$STAGE/IKB.app" "$APP"
 
 # DMG with an Applications shortcut for drag-to-install.
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -volname "IKB" -srcfolder "$STAGE" -format UDZO -quiet "$DMG"
+hdiutil create -volname "Blue" -srcfolder "$STAGE" -format UDZO -quiet "$DMG"
 rm -rf "$STAGE"
 
 if [ -n "$SIGN_IDENTITY" ] && [ -n "$NOTARY_PROFILE" ]; then

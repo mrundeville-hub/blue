@@ -57,7 +57,7 @@ extension AgentReachTests {
         AgentModels.hide([], for: api)
     }
 
-    /// IKB never starts an agent that works on the user's Claude or ChatGPT plan, whatever was saved before.
+    /// Blue never starts an agent that works on the user's Claude or ChatGPT plan, whatever was saved before.
     @Test func noPlansInTheChat() {
         let d = UserDefaults.standard, keys = [ChatSession.backendKey, ChatSession.acpCommandKey, "agentFor.task"], before = keys.map { d.object(forKey: $0) }
         defer { for (k, v) in zip(keys, before) { d.set(v, forKey: k) } }

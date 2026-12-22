@@ -19,7 +19,7 @@ struct Routine: Codable, Identifiable, Equatable {
     var result: String?
     var chat: UUID?
 
-    /// Its latest time that has come. One missed while the Mac slept or IKB was closed is done once, however many there were.
+    /// Its latest time that has come. One missed while the Mac slept or Blue was closed is done once, however many there were.
     func isDue(now: Date = .now, _ calendar: Calendar = .current) -> Bool {
         guard on, !prompt.isEmpty else { return false }
         if let every { return now.timeIntervalSince(last) >= Double(every) * 3600 - 30 && (days.isEmpty || days.contains(calendar.component(.weekday, from: now))) }
@@ -105,13 +105,13 @@ enum Routines {
         all = all.map { var x = $0; if x.id == id { how(&x) }; return x }
     }
 
-    /// From an agent or `ikb every`: a yes from the user first, whoever asks.
+    /// From an agent or `blue every`: a yes from the user first, whoever asks.
     static func add(_ when: String, _ task: String, watch: Bool) async throws -> String {
         guard var r = Routine.when(when) else { throw AgentError("when: “weekdays 9:00”, “daily 8”, “mon,thu 8:15”, “hourly” or “every 2h”") }
         r.prompt = task.trimmingCharacters(in: .whitespacesAndNewlines)
         r.watch = watch ? true : nil
         guard !r.prompt.isEmpty, r.prompt.count <= 2000 else { throw AgentError("missing 'task', up to 2000 characters") }
-        guard let browser = Agent.browser, await browser.askAgent(L("have IKB's agent do this by itself: \(RoutinesSettings.when(r).lowercased())"), host: L("your routines"), always: false, detail: r.prompt, kind: "routine") else { throw AgentError("The user doesn't want that routine.") }
+        guard let browser = Agent.browser, await browser.askAgent(L("have Blue's agent do this by itself: \(RoutinesSettings.when(r).lowercased())"), host: L("your routines"), always: false, detail: r.prompt, kind: "routine") else { throw AgentError("The user doesn't want that routine.") }
         all.append(r)
         return "\(watch ? "Watching" : "Set"): \(RoutinesSettings.when(r))"
     }
@@ -216,7 +216,7 @@ struct RoutinesSettings: View {
                     open = r.id
                 }
             } footer: {
-                Text("The agent does these at their time while IKB is open, on its own billing, and they appear in the sidebar's list of tasks. It asks you the same things as always; with nobody to answer, it's a no. One missed while IKB was closed is done once.")
+                Text("The agent does these at their time while Blue is open, on its own billing, and they appear in the sidebar's list of tasks. It asks you the same things as always; with nobody to answer, it's a no. One missed while Blue was closed is done once.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             let ideas = Routines.ideas(hosts).filter { i in !routines.contains { $0.prompt == i.prompt } }

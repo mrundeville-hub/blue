@@ -48,7 +48,7 @@ struct GeneralSettings: View {
                 HStack(spacing: 12) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("IKB \(About.version)").fontWeight(.semibold)
+                        Text("Blue \(About.version)").fontWeight(.semibold)
                         Text(isDefault ? "Your default browser" : "Links from other apps open elsewhere").font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -66,11 +66,11 @@ struct GeneralSettings: View {
                 Picker(selection: $language) {
                     Text("As on This Mac").tag("")
                     ForEach(Language.all, id: \.0) { Text(verbatim: $0.1).tag($0.0) }
-                } label: { Named(L("Language"), language == Language.atStart ? L("For IKB's menus and pages. Sites are told this language too.") : L("Changes when IKB opens again.")) }
+                } label: { Named(L("Language"), language == Language.atStart ? L("For Blue's menus and pages. Sites are told this language too.") : L("Changes when Blue opens again.")) }
                 .onChange(of: language) { Language.chosen = language }
             }
             Section {
-                LabeledContent { ShortcutRecorder(command: .showIKB) } label: { Named(L("Show IKB"), L("Keys that bring it up from any app, and hide it again.")) }
+                LabeledContent { ShortcutRecorder(command: .showBlue) } label: { Named(L("Show Blue"), L("Keys that bring it up from any app, and hide it again.")) }
             }
             Section {
                 Toggle(isOn: Binding(get: { login }, set: { loginProblem = LoginItem.set($0); login = LoginItem.on })) {
@@ -315,7 +315,7 @@ struct ReadingSettings: View {
     private func sample(dark: Bool) -> some View {
         let p = style.chosen, size = CGFloat(style.size) * 0.7
         return VStack(alignment: .leading, spacing: 8) {
-            Text("ikb.example · 4 min read").font(.system(size: 10)).opacity(0.6)
+            Text("blue.example · 4 min read").font(.system(size: 10)).opacity(0.6)
             Text("The man who owned a blue").font(ReaderStyle.swiftUI(style.fontName, 23, bold: true))
             Text("In 1957 Yves Klein showed eleven canvases of the same size and the same blue. Each had its own price: the buyer, he said, paid for what the painting made them feel, not for what was on it.")
                 .font(ReaderStyle.swiftUI(style.fontName, size, bold: style.bold))
@@ -499,7 +499,7 @@ struct AdBlockSettings: View {
                     Toggle(isOn: $youtube) { Named(L("Ads inside YouTube videos"), L("YouTube changes them often, so now and then one can get through")) }
                         .onChange(of: youtube) { Web.reinstall() }
                 }
-                Toggle(isOn: $banners) { Named(L("Refuse on cookie banners"), L("IKB presses “Reject all” for you. It never accepts: a banner without a way to refuse stays.")) }
+                Toggle(isOn: $banners) { Named(L("Refuse on cookie banners"), L("Blue presses “Reject all” for you. It never accepts: a banner without a way to refuse stays.")) }
                     .onChange(of: banners) { Web.reinstall() }
                 if adblock, let tab = browser.selected, !tab.isInternal, let host = Browser.boostHost(tab.url) {
                     Toggle("Block on \(host)", isOn: Binding(get: { _ = browser.siteVersion; return !SiteControls.has(.adblockOff, tab.url) }, set: { _ in
@@ -603,7 +603,7 @@ struct PrivacySettings: View {
                         }
                     }
                 }
-                Toggle(isOn: $keepsSignIns) { Named(L("Stay signed in after quitting"), L("Some sites, banks among them, sign you out when the browser quits. IKB keeps you in.")) }
+                Toggle(isOn: $keepsSignIns) { Named(L("Stay signed in after quitting"), L("Some sites, banks among them, sign you out when the browser quits. Blue keeps you in.")) }
                     .onChange(of: keepsSignIns) { if !keepsSignIns { KeptSignIns.forget() } }
                 LabeledContent { Button("Clear…") { confirmClear = true } } label: { Named(L("Cookies and site data"), L("Signs you out everywhere.")) }
             }
@@ -652,7 +652,7 @@ struct BringInSettings: View {
                     Button("Save…") {
                         let panel = NSSavePanel()
                         panel.allowedContentTypes = [.html]
-                        panel.nameFieldStringValue = "IKB Bookmarks.html"
+                        panel.nameFieldStringValue = "Blue Bookmarks.html"
                         guard panel.runModal() == .OK, let url = panel.url else { return }
                         do { try Importer.html(browser.bookmarks).write(to: url, atomically: true, encoding: .utf8); result = L("Saved \(browser.bookmarks.count) bookmarks.") } catch { result = error.localizedDescription }
                     }
@@ -697,18 +697,18 @@ struct AboutSettings: View {
             Section {
                 VStack(spacing: 6) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
-                    Text("IKB").font(.title2.weight(.semibold))
+                    Text("Blue").font(.title2.weight(.semibold))
                     Text("Version \(About.version)").foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 12)
             }
             Section {
-                Toggle(isOn: $updates) { Named(L("Update by itself"), L("Looks on GitHub once a week. A new version takes over when you quit IKB.")) }
+                Toggle(isOn: $updates) { Named(L("Update by itself"), L("Looks on GitHub once a week. A new version takes over when you quit Blue.")) }
                 LabeledContent {
                     if Updates.shared.ready != nil { Button("Restart and Update") { Updates.shared.restart() } }
                     else if !Updates.replaces, let r = Updates.shared.new { Button("Show") { browser.add(Tab(url: r.page), select: true); browser.raise() } }
                     Button("Check Now") { Task { found = await Updates.shared.check() } }.disabled(Updates.shared.checking)
-                } label: { Text(Updates.shared.new.map { L("IKB \($0.version) is out") } ?? (found.isEmpty ? L("Updates") : found)) }
+                } label: { Text(Updates.shared.new.map { L("Blue \($0.version) is out") } ?? (found.isEmpty ? L("Updates") : found)) }
             }
             Section {
                 LabeledContent("WebKit") { Text(Bundle(for: WKWebView.self).infoDictionary?["CFBundleVersion"] as? String ?? "").textSelection(.enabled) }

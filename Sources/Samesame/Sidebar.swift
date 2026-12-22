@@ -71,7 +71,7 @@ struct Sidebar: View {
                 Spacer()
                 if let r = Updates.shared.new, !Updates.replaces {
                     Button { browser.add(Tab(url: r.page), select: true) } label: {
-                        Text("IKB \(r.version)").font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                        Text("Blue \(r.version)").font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
                             .padding(.horizontal, 7).frame(height: 18).background(AgentMark.blue, in: .capsule)
                     }
                     .tip(L("A new version is out"))

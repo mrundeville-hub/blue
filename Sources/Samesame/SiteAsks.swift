@@ -176,7 +176,7 @@ enum Certificates {
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = L("Trust the certificate of \(host)?")
-        alert.informativeText = L("Nobody vouches for it. Go on only if this is your own device or a server you know: otherwise someone in between could read everything, passwords too. IKB will warn you again if the certificate changes.")
+        alert.informativeText = L("Nobody vouches for it. Go on only if this is your own device or a server you know: otherwise someone in between could read everything, passwords too. Blue will warn you again if the certificate changes.")
         alert.addButton(withTitle: L("Cancel"))
         alert.addButton(withTitle: L("Trust and Open"))
         guard await alert.ask(in: window) == .alertSecondButtonReturn else { return false }

@@ -76,7 +76,7 @@ extension Agent {
         return await outcome(t, "the user is done.", since: before)
     }
 
-    /// Uses a password saved in IKB after the user's OK and Touch ID; without one, or when it isn't enough, the user signs in.
+    /// Uses a password saved in Blue after the user's OK and Touch ID; without one, or when it isn't enough, the user signs in.
     static func signIn(_ t: Tab, user: String?) async throws -> String {
         let host = t.url?.host() ?? ""
         let reason = host.isEmpty ? L("Sign in to this page") : L("Sign in to \(host.replacingOccurrences(of: "www.", with: ""))")
@@ -160,7 +160,7 @@ extension Browser {
         }
     }
 
-    /// An agent needs an answer: a bounce, a sound, and a notification when IKB isn't in front.
+    /// An agent needs an answer: a bounce, a sound, and a notification when Blue isn't in front.
     func callUser(_ text: String) {
         NSApp?.requestUserAttention(.informationalRequest)
         guard Bundle.main.bundleIdentifier == "app.samesame.browser" else { return }
@@ -169,7 +169,7 @@ extension Browser {
         Task {
             guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true else { return }
             let c = UNMutableNotificationContent()
-            (c.title, c.body) = ("IKB", String(text.prefix(200)))
+            (c.title, c.body) = ("Blue", String(text.prefix(200)))
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "agent question", content: c, trigger: nil))
         }
     }

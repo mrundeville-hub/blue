@@ -306,7 +306,7 @@ enum AdBlock {
     }
 
     /// Compiling takes hundreds of megabytes that the app would keep until it quits, so another process does it:
-    /// `ikb filters ID FILE…`, of the same bundle and so with the same store.
+    /// `blue filters ID FILE…`, of the same bundle and so with the same store.
     private static func compileApart(_ files: [URL], id: String) async {
         let p = Process(), out = Pipe()
         p.executableURL = Bundle.main.executableURL

@@ -10,7 +10,7 @@ import glob, json, re, sys
 have = json.load(open(sys.argv[1] + '/ru.json'))
 keys = {e['key'] for f in glob.glob(sys.argv[1] + '/*.stringsdata') for t in json.load(open(f))['tables'].values() for e in t}
 word = lambda s: re.search(r'[A-Za-z]{2}', re.sub(r'%(\d+\$)?(lld|lf|@)', '', s))
-same = {'IKB', 'IKB %@', 'CSS', 'WebKit', 'ikb', 'mcp', 'macOS', '%lld px', 'bank.example', 'github.com', 'site.com', 'site.example', 'sk-ant-…', 'https://…', 'https://site.com/search?q=%s'}
+same = {'Blue', 'Blue %@', 'CSS', 'WebKit', 'blue', 'mcp', 'macOS', '%lld px', 'bank.example', 'github.com', 'site.com', 'site.example', 'sk-ant-…', 'https://…', 'https://site.com/search?q=%s'}
 missing = sorted(k for k in keys if word(k) and k not in have and k not in same)
 print('\n'.join(missing) or 'All words are translated.')
 sys.exit(bool(missing))

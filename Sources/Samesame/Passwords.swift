@@ -4,7 +4,7 @@ import Security
 import SwiftUI
 import WebKit
 
-/// Saved passwords in the login Keychain (internet-password items marked as IKB's).
+/// Saved passwords in the login Keychain (internet-password items marked as Blue's).
 /// Submitting a login form offers to save it; clicking into a login field offers to fill it after
 /// Touch ID / the Mac password. Chrome and Safari CSV exports can be imported (Settings → Passwords).
 @MainActor

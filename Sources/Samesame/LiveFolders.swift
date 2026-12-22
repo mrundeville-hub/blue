@@ -50,7 +50,7 @@ enum Feeds {
         let s = URLSession(configuration: .ephemeral)
         defer { s.finishTasksAndInvalidate() }
         var r = URLRequest(url: url, timeoutInterval: 20)
-        r.setValue("IKB", forHTTPHeaderField: "User-Agent")
+        r.setValue("Blue", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await s.data(for: r)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 200
         guard code < 400 else { throw AgentError(code == 404 ? L("Nothing at this address, or it's private.") : code == 403 || code == 429 ? L("The site wants a pause. It's tried again later.") : L("The site answered with error \(code).")) }
@@ -201,7 +201,7 @@ struct LiveFoldersSettings: View {
                 }
                 if let problem { Text(problem).font(.callout).foregroundStyle(.orange) }
             } footer: {
-                Text("A live folder stands with your pinned tabs and shows what's new: a site's articles, or a public GitHub repository's /pulls, /issues or /releases. IKB looks every half an hour, without your cookies.").font(.caption).foregroundStyle(.secondary)
+                Text("A live folder stands with your pinned tabs and shows what's new: a site's articles, or a public GitHub repository's /pulls, /issues or /releases. Blue looks every half an hour, without your cookies.").font(.caption).foregroundStyle(.secondary)
             }
             let live = browser.folders.filter { $0.feed != nil }
             if !live.isEmpty {

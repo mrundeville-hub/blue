@@ -22,7 +22,7 @@ while True:
         heard = heard or text
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "hi "}})
         answers = []
-        for i, title in enumerate(["mcp__ikb__tabs", "mcp__ikb__click", "shell"]):
+        for i, title in enumerate(["mcp__blue__tabs", "mcp__blue__click", "shell"]):
             update({"sessionUpdate": "tool_call", "toolCallId": str(i), "title": title, "rawInput": {"ref": "e1"}})
             send({"jsonrpc": "2.0", "id": 100 + i, "method": "session/request_permission",
                   "params": {"sessionId": "s1", "toolCall": {"title": title, "rawInput": {"ref": "e1"}}, "options": opts}})

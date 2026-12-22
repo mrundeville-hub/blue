@@ -10,7 +10,7 @@ import WebKit
 // - passwords, codes and card numbers leave the page as dots (`veil` in the page library, `hidingSecrets` for pictures);
 // - paying, ordering and subscribing are refused, whatever the settings and without a question: they are the user's own (`refusePaying`);
 // - sending and deleting is judged by what a control does, not only by its label, and asked every time;
-// - an agent IKB starts runs in a macOS sandbox without the user's files, keys or other apps.
+// - an agent Blue starts runs in a macOS sandbox without the user's files, keys or other apps.
 
 extension Agent {
     /// What to ask the user. `always`: the answer may be kept for the site. `detail`: the whole script or CSS.
@@ -36,7 +36,7 @@ extension Agent {
     /// Agents don't pay: no setting and no "yes" opens this. They may fill a cart; from the checkout on it is the user's.
     /// ponytail: judged by words, addresses and card fields, so a pay button that hides all three is only asked about like any other.
     static func refusePaying(_ t: Tab, _ tool: String, _ m: Deed, presses: Bool, submits: Bool, accepts: Bool, risky: Bool, script: String?) async throws {
-        let refusal = AgentError("IKB never lets agents pay, order or subscribe, and the user can't allow it. Leave this step to them: call handoff and say what is left to do. Don't look for another way.")
+        let refusal = AgentError("Blue never lets agents pay, order or subscribe, and the user can't allow it. Leave this step to them: call handoff and say what is left to do. Don't look for another way.")
         let host = t.url?.host()?.lowercased() ?? "", path = t.url?.path.lowercased() ?? ""
         if host.contains(payHosts) { throw refusal }
         if risky || submits || accepts || presses && !m.deeds.isEmpty, path.contains(payPaths) { throw refusal }
@@ -125,7 +125,7 @@ extension Agent {
         try await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: cutOffName, encodedContentRuleList: #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}}]"#)
     }
 
-    /// Our own scripts' world for `eval`: the page can't change what the approved code does, and the code can't reach IKB's helpers.
+    /// Our own scripts' world for `eval`: the page can't change what the approved code does, and the code can't reach Blue's helpers.
     static let evalWorld = WKContentWorld.world(name: "agent script")
 
     /// A script of an agent runs on the main thread: one that never pauses is cut off after `seconds`.
@@ -136,8 +136,8 @@ extension Agent {
     }
 }
 
-/// The macOS sandbox for agents IKB starts itself (ACP). They come with a shell and file tools of their own, and a page
-/// may talk them into using those: here they reach their own settings, IKB's socket and the internet, and nothing else.
+/// The macOS sandbox for agents Blue starts itself (ACP). They come with a shell and file tools of their own, and a page
+/// may talk them into using those: here they reach their own settings, Blue's socket and the internet, and nothing else.
 @MainActor
 enum Sandbox {
     /// The agent's program → the names its folders and variables go by.
@@ -186,7 +186,7 @@ enum Sandbox {
         let keep = (["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_*", "TMPDIR", "TERM", "TZ", "PWD", "SHLVL", "_", "__CF*", "XDG_*", "NODE_EXTRA_CA_CERTS",
                      "SSL_CERT_*", "NVM_DIR", "NVM_BIN", "BUN_INSTALL", "VOLTA_HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"] + own).joined(separator: "|")
         return ["-lc", "for v in ${(k)parameters[(R)*export*]}; do case $v in (\(keep)) ;; (*) unset \"$v\" 2>/dev/null ;; esac; done; exec /usr/bin/sandbox-exec -p \"$1\" " + command,
-                "ikb", profile(command)]
+                "blue", profile(command)]
     }
 }
 
@@ -208,7 +208,7 @@ struct ApprovalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(approval.program ? "Let \(approval.agent) use IKB?" : approval.host.isEmpty ? "\(approval.agent) wants to use IKB" : "\(approval.agent) wants to act on \(approval.host)").font(.callout.weight(.semibold))
+            Text(approval.program ? "Let \(approval.agent) use Blue?" : approval.host.isEmpty ? "\(approval.agent) wants to use Blue" : "\(approval.agent) wants to act on \(approval.host)").font(.callout.weight(.semibold))
             Label { Text(approval.text).lineLimit(approval.program ? nil : 3).fixedSize(horizontal: false, vertical: true) } icon: { AgentMark(size: 9) }.font(.callout)
             if let code = approval.detail {
                 // All of it: a yes to something cut short is a yes to anything.
@@ -219,7 +219,7 @@ struct ApprovalCard: View {
             if approval.program { HStack {
                 if approval.canAlways { Button("Always") { approval.answer(.always) }.buttonStyle(.borderedProminent) }
                 Button("Only Look") { approval.answer(.look) }.tip(L("It opens and reads pages, but presses and types nothing"))
-                Button(approval.canAlways ? "This Time" : "Allow") { approval.answer(.once) }.tip(L("Until IKB quits"))
+                Button(approval.canAlways ? "This Time" : "Allow") { approval.answer(.once) }.tip(L("Until Blue quits"))
                 Spacer()
                 Button("Don't Let In") { approval.answer(.deny) }
             } } else { HStack {

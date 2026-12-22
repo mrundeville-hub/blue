@@ -21,7 +21,7 @@ enum MacAwake {
         }
         let wanted = on && !EnergySaver.onBattery
         if wanted, assertion == 0 {
-            IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleSystemSleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "IKB: Keep Mac Awake" as CFString, &assertion)
+            IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleSystemSleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Blue: Keep Mac Awake" as CFString, &assertion)
         } else if !wanted, assertion != 0 {
             IOPMAssertionRelease(assertion)
             assertion = 0
@@ -37,7 +37,7 @@ enum LoginItem {
     static func set(_ on: Bool) -> String? {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            return SMAppService.mainApp.status == .requiresApproval ? L("Allow IKB in System Settings → General → Login Items.") : nil
+            return SMAppService.mainApp.status == .requiresApproval ? L("Allow Blue in System Settings → General → Login Items.") : nil
         } catch { return error.localizedDescription }
     }
 }

@@ -38,7 +38,7 @@ final class Extensions: NSObject {
         controller.didOpenWindow(window)
         controller.didFocusWindow(window)
         for e in entries where e.enabled { Task { await load(e.path) } }
-        // Extensions' own keys, where IKB has none of its own.
+        // Extensions' own keys, where Blue has none of its own.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let used = MainActor.assumeIsolated {
                 guard let self, !e.modifierFlags.isDisjoint(with: [.command, .control, .option]), let ctx = self.loaded.first(where: { $0.command(for: e) != nil }),

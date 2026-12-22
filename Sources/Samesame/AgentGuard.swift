@@ -9,7 +9,7 @@ import WebKit
 /// Good against programs the user forgot about or never meant to let in. One running as the user that lies about its file
 /// name could already read the browser's files, so nothing here tries to stop that.
 struct Peer: Sendable, Equatable {
-    /// IKB's own agent (its chat, its tasks), which it started itself.
+    /// Blue's own agent (its chat, its tasks), which it started itself.
     var own = false
     /// "Claude in Orca".
     var name = ""
@@ -40,7 +40,7 @@ struct Peer: Sendable, Equatable {
         return Peer(name: name(paths), short: title(paths), path: files, team: !files.isEmpty && it?.binary == true ? team(of: it!.pid) : "", file: it?.path ?? "")
     }
 
-    private static let shells: Set = ["ikb", "sh", "zsh", "bash", "fish", "dash", "login", "env", "sudo", "tmux", "script", "node", "python", "python3", "bun", "deno", "npx", "npm", "npm-cli.js", "npx-cli.js", "uv", "make", "caffeinate", "perl", "ruby", "php", "osascript"]
+    private static let shells: Set = ["blue", "ikb", "sh", "zsh", "bash", "fish", "dash", "login", "env", "sudo", "tmux", "script", "node", "python", "python3", "bun", "deno", "npx", "npm", "npm-cli.js", "npx-cli.js", "uv", "make", "caffeinate", "perl", "ruby", "php", "osascript"]
     private static let known = ["claude": "Claude", "codex": "Codex", "codex-acp": "Codex", "commandcode": "Command Code", "command-code": "Command Code", "gemini": "Gemini", "gemini-cli": "Gemini", "cursor-agent": "Cursor"]
 
     /// What a file is called by people: "…/claude/versions/2.1.352" is claude, "…/foo-mcp/dist/index.js" is foo-mcp.
@@ -50,7 +50,7 @@ struct Peer: Sendable, Equatable {
     }
 
     /// Paths from the caller up to the app it runs in.
-    private static func app(_ chain: [String]) -> String? { chain.first { $0.contains(".app/") && !$0.hasSuffix("/MacOS/ikb") }?.components(separatedBy: ".app/").first }
+    private static func app(_ chain: [String]) -> String? { chain.first { $0.contains(".app/") && !$0.hasSuffix("/MacOS/blue") && !$0.hasSuffix("/MacOS/ikb") }?.components(separatedBy: ".app/").first }
     private static func own(_ chain: [String]) -> String? { chain.first { !$0.contains(".app/") && !called($0).isEmpty && !shells.contains(called($0)) } }
 
     private static func title(_ chain: [String]) -> String {
@@ -235,7 +235,7 @@ struct AgentsSettings: View {
                 Text("“Always” and “Never” from the questions are kept here. Hold ⌥ in a question for Never. A site added here is closed to agents altogether. Closed from the start: banks, wallets and exchanges, government accounts, medical records and password stores. To open one, enter it here or press ⌘E on the site.").font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                Toggle(isOn: $enabled) { Named(L("Let agents from other programs use IKB"), L("Through MCP and the ikb command. The chat works either way.")) }
+                Toggle(isOn: $enabled) { Named(L("Let agents from other programs use Blue"), L("Through MCP and the blue command. The chat works either way.")) }
                 ForEach(programs, id: \.key) { key, grant in
                     Removable(help: L("Ask when it comes again"), remove: { Agent.forget(key); programs = Self.listed }) {
                         Picker(selection: Binding(get: { grant.level }, set: { Agent.set($0, for: key); programs = Self.listed })) {
@@ -299,7 +299,7 @@ struct AgentsSettings: View {
     }
     private static func about(_ key: String, _ g: Agent.Grant) -> String {
         let who = !g.by.isEmpty ? L("Signed by \(g.by)") : g.path.isEmpty ? L("Unknown program") : g.path.replacingOccurrences(of: NSHomeDirectory(), with: "~").replacingOccurrences(of: "\n", with: ", ")
-        return who + " · " + (Agent.programs[key] == nil ? L("until IKB quits") : L("last came \(g.used.formatted(date: .abbreviated, time: .omitted))"))
+        return who + " · " + (Agent.programs[key] == nil ? L("until Blue quits") : L("last came \(g.used.formatted(date: .abbreviated, time: .omitted))"))
     }
 
     static func what(_ kind: String) -> String {

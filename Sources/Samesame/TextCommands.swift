@@ -92,7 +92,7 @@ enum TextCommands {
         f.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
         func clean(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: ",", with: "\\,").replacingOccurrences(of: ";", with: "\\;").split(whereSeparator: \.isNewline).joined(separator: "\\n") }
         let title = text.split(whereSeparator: \.isNewline).first.map { String($0.prefix(80)) } ?? "Event"
-        return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//IKB//EN", "BEGIN:VEVENT", "UID:\(UUID().uuidString)", "DTSTAMP:\(f.string(from: .now))", "DTSTART:\(f.string(from: date))",
+        return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Blue//EN", "BEGIN:VEVENT", "UID:\(UUID().uuidString)", "DTSTAMP:\(f.string(from: .now))", "DTSTART:\(f.string(from: date))",
                 "DTEND:\(f.string(from: date + (m.duration > 0 ? m.duration : 3600)))", "SUMMARY:\(clean(title))", "DESCRIPTION:\(clean(String(text.prefix(1500))))"]
             .joined(separator: "\r\n") + (url.map { "\r\nURL:\($0.absoluteString)" } ?? "") + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }

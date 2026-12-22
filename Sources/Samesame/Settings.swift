@@ -304,7 +304,7 @@ struct SettingsView: View {
             case .routines: L("Tasks done at set times.")
             case .memory: L("What they should know about you.")
             case .skills: L("Prompts by name, and what to know and do on each site.")
-            case .developers: L("The ikb command, MCP and other tools.")
+            case .developers: L("The blue command, MCP and other tools.")
             default: ""
             }
         }
@@ -668,13 +668,13 @@ struct DevelopersSettings: View {
                     Spacer()
                     Button("Copy MCP config") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(#"{"mcpServers":{"ikb":{"command":"\#(Setup.exe)","args":["mcp"]}}}"#, forType: .string)
+                        NSPasteboard.general.setString(#"{"mcpServers":{"blue":{"command":"\#(Setup.exe)","args":["mcp"]}}}"#, forType: .string)
                     }
                 }
             } header: {
                 Text("Other MCP clients")
             } footer: {
-                Text("From a terminal: ikb \"a task\", ikb exec '…', ikb session list. Run ikb help for everything.")
+                Text("From a terminal: blue \"a task\", blue exec '…', blue session list. Run blue help for everything.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -682,18 +682,18 @@ struct DevelopersSettings: View {
     }
 }
 
-/// The user's own agents get IKB as a tool (`ikb setup`).
+/// The user's own agents get Blue as a tool (`blue setup`).
 struct Integrations: View {
     @State private var status = Status()
 
     struct Status {
-        var command = FileManager.default.fileExists(atPath: Setup.home + "/.local/bin/ikb")
-        var claude = FileManager.default.fileExists(atPath: Setup.home + "/.claude/skills/ikb/SKILL.md")
-        var codex = ((try? String(contentsOfFile: Setup.home + "/.codex/config.toml", encoding: .utf8)) ?? "").contains("[mcp_servers.ikb]")
+        var command = FileManager.default.fileExists(atPath: Setup.home + "/.local/bin/blue")
+        var claude = FileManager.default.fileExists(atPath: Setup.home + "/.claude/skills/blue/SKILL.md")
+        var codex = ((try? String(contentsOfFile: Setup.home + "/.codex/config.toml", encoding: .utf8)) ?? "").contains("[mcp_servers.blue]")
     }
 
     var body: some View {
-        integration(L("Command line"), L("ikb in ~/.local/bin"), installed: status.command, part: "command")
+        integration(L("Command line"), L("blue in ~/.local/bin"), installed: status.command, part: "command")
         integration("Claude Code", L("MCP server and skill"), installed: status.claude, part: "claude")
         integration("Codex", L("MCP server and skill"), installed: status.codex, part: "codex")
     }

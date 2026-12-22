@@ -14,7 +14,7 @@ enum Language {
     static let all = [("en", "English"), ("ru", "Русский")]
     private static let key = "AppleLanguages"
 
-    /// What was chosen when IKB opened: words are read once.
+    /// What was chosen when Blue opened: words are read once.
     static let atStart = chosen
 
     /// "" = as on this Mac.

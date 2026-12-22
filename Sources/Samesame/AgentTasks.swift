@@ -1,10 +1,10 @@
 import SwiftUI
 
-// Conversations that go on without being on screen: tasks handed over by `ikb "…"` or MCP, and chats the user
+// Conversations that go on without being on screen: tasks handed over by `blue "…"` or MCP, and chats the user
 // left running. They stand in the sidebar's agent list with their state and answer; a click continues one in the panel.
 
 extension ChatSession {
-    /// Short id for `ikb session`.
+    /// Short id for `blue session`.
     var key: String { String(id.uuidString.prefix(8)).lowercased() }
 
     enum State: Equatable { case needsYou(String), working(String), failed(String), done(String) }

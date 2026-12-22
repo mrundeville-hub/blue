@@ -317,7 +317,7 @@ import WebKit
         look.apply(Paint.presets[1].paint)
         try await snap("look-settings", CGSize(width: 700, height: 1000), dark: false, AppearanceSettings())
         try await snap("look-low", CGSize(width: 700, height: 420), dark: true, AppearanceSettings())
-        for (n, dark) in [("IKB", false), ("Paper", true), ("Dusk", false), ("Night", false), ("Mist", true)] {
+        for (n, dark) in [("Blue", false), ("Paper", true), ("Dusk", false), ("Night", false), ("Mist", true)] {
             look.apply(try #require(Paint.presets.first { $0.name == n }).paint)
             try await snap("look-\(n)", CGSize(width: 560, height: 360), dark: dark, BrowserView())
         }

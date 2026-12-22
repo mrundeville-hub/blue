@@ -247,7 +247,7 @@ final class FloatingVideo {
     }
 }
 
-/// Above every app and on every Space; takes keys once clicked, without bringing IKB forward.
+/// Above every app and on every Space; takes keys once clicked, without bringing Blue forward.
 final class FloatPanel: NSPanel, NSWindowDelegate {
     override init(contentRect: NSRect, styleMask: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool) {
         super.init(contentRect: contentRect, styleMask: styleMask, backing: backing, defer: flag)

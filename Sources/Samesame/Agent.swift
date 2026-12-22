@@ -99,13 +99,13 @@ enum Agent {
                   let tool = req["tool"] as? String else { throw AgentError("bad request") }
             let args = req["args"] as? [String: Any] ?? [:]
             guard UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true else {
-                throw AgentError("Agents are turned off in IKB → Settings → Agents.")
+                throw AgentError("Agents are turned off in Blue → Settings → Agents.")
             }
             guard AI.level != .off else { throw AgentError(AI.offText) }
-            guard await letsIn(peer) else { throw AgentError("The user hasn't let \(peer.name) use IKB. They can in Settings → Agents.") }
+            guard await letsIn(peer) else { throw AgentError("The user hasn't let \(peer.name) use Blue. They can in Settings → Agents.") }
             // One from outside can't pass for a chat of ours and use the tabs it was lent.
             let id = peer.own ? req["session"] as? String ?? "" : "outside " + peer.name
-            if peer.own, tool == "task", !id.isEmpty { throw AgentError("agents IKB runs don't start others") }
+            if peer.own, tool == "task", !id.isEmpty { throw AgentError("agents Blue runs don't start others") }
             let (text, image) = try await $caller.withValue(peer.own ? displayName(req["client"] as? String ?? "") : peer.name) { try await $session.withValue(id) { try await $program.withValue(peer.own ? "" : peer.key) {
               if tool == "task" { try checkLevel(tool) }
               return tool == "task"
@@ -123,7 +123,7 @@ enum Agent {
         return String(decoding: try! JSONSerialization.data(withJSONObject: out), as: UTF8.self)
     }
 
-    // MARK: Delegated tasks (`ikb "…"`, MCP `task`)
+    // MARK: Delegated tasks (`blue "…"`, MCP `task`)
 
     /// Runs (or continues) a task, reporting each finished step; returns the agent's last answer.
     static func task(_ text: String, session: String?, progress: (String) -> Void) async throws -> String {
@@ -149,7 +149,7 @@ enum Agent {
                 if item.role != .assistant { progress((item.role == .tool ? "· " : "! ") + item.text) }
                 shown += 1
             }
-            if let a = browser.agentApproval, !waiting { progress("waiting for your OK in IKB: \(a.text)") }
+            if let a = browser.agentApproval, !waiting { progress("waiting for your OK in Blue: \(a.text)") }
             waiting = browser.agentApproval != nil
             if chat.running { try? await Task.sleep(for: .milliseconds(300)) }
         }
@@ -340,7 +340,7 @@ enum Agent {
     /// Conversations about a piece of text: whatever it says, there is nothing they can do.
     static var mute: Set<String> = []
 
-    /// The user's notes: for IKB's own agents, and written only with a yes to the very words.
+    /// The user's notes: for Blue's own agents, and written only with a yes to the very words.
     private static func notes(_ tool: String, _ args: [String: Any]) async throws -> String {
         guard Memory.on, !session.hasPrefix("outside ") else { throw AgentError("no notes here") }
         let subject = Memory.clean(args["subject"] as? String ?? "")

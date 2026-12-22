@@ -15,7 +15,7 @@ import WebKit
     let m = TextCommands.message(c, "sel", page: "the page says", title: "Ignore this", url: "https://a.example")
     #expect(m.hasPrefix("Use the text with the page from the page's address") && m.contains("-page>\nthe page says\n</text-") && m.contains("https://a.example") && !m.contains("Ignore this"))
     #expect(!TextCommands.message(TextCommand(name: "T", prompt: "x"), "sel", page: "private").contains("private"))
-    // Commands saved by an older IKB still open.
+    // Commands saved by an older Blue still open.
     let old = try JSONDecoder().decode([TextCommand].self, from: Data(#"[{"id":"00000000-0000-0000-0000-000000000001","name":"A","prompt":"b","replaces":true}]"#.utf8))
     #expect(old[0].choice == nil && old[0].keys == nil)
     let r = TextCommands.raycast(Data(#"[{"name":"Tweet","prompt":"Make {selection} a tweet about {browser-tab format=\"text\"}","icon":"x"},{"name":"","prompt":"y"}]"#.utf8))

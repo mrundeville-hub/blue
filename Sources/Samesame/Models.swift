@@ -19,7 +19,7 @@ enum Purpose: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .chat: L("The panel, and the line under the page.")
-        case .task: L("From ikb “…”, other agents and Routines.")
+        case .task: L("From blue “…”, other agents and Routines.")
         case .command: L("What you do with selected text. A command can have its own.")
         case .tidy: L("Names for folders and files. A small, quick model is enough.")
         }
@@ -34,7 +34,7 @@ struct AgentChoice: Codable, Hashable {
     var model = "", effort = ""
 
     static let commandCode = "commandcode acp"
-    /// The agents IKB starts itself. Programs that run on the user's Claude or ChatGPT plan aren't: see ChatSession.
+    /// The agents Blue starts itself. Programs that run on the user's Claude or ChatGPT plan aren't: see ChatSession.
     static func mayRun(_ command: String) -> Bool { Sandbox.words(command).first.map { ($0 as NSString).lastPathComponent } == "commandcode" }
     /// What was saved before that rule becomes Command Code.
     var allowed: AgentChoice { backend == "claude-api" || Self.mayRun(command) ? self : AgentChoice() }
@@ -226,12 +226,12 @@ struct ModelsSettings: View {
                     }
                 }
             } header: { Text("Agents") } footer: {
-                Text("They answer in the chat, for tasks and for text commands. Each has its own sign-in and billing, gets IKB's browser tools and nothing else: its shell and files are closed to it.").font(.caption).foregroundStyle(.secondary)
+                Text("They answer in the chat, for tasks and for text commands. Each has its own sign-in and billing, gets Blue's browser tools and nothing else: its shell and files are closed to it.").font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 Integrations()
             } header: { Text("Your Claude Code and Codex") } footer: {
-                Text("They use IKB from their own window or the terminal, over MCP and the ikb command, on your own plan. IKB doesn't run them for you: Anthropic doesn't allow other apps to work through a Claude plan.").font(.caption).foregroundStyle(.secondary)
+                Text("They use Blue from their own window or the terminal, over MCP and the blue command, on your own plan. Blue doesn't run them for you: Anthropic doesn't allow other apps to work through a Claude plan.").font(.caption).foregroundStyle(.secondary)
             }
             ForEach(Purpose.allCases) { p in
                 Section { ChoiceRows(purpose: p) } header: { Text(p.name) } footer: { Text(p.detail).font(.caption).foregroundStyle(.secondary) }

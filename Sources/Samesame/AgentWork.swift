@@ -3,7 +3,7 @@ import SwiftUI
 // What agents are doing, for the user: which pages they have open now, the step under way on each,
 // and the pages they opened over the last two hours. Shown at the bottom of the sidebar.
 
-/// A page an agent had open. In memory only: gone after two hours or when IKB quits.
+/// A page an agent had open. In memory only: gone after two hours or when Blue quits.
 struct AgentVisit: Identifiable {
     let id = UUID()
     let url: URL
@@ -17,7 +17,7 @@ struct AgentVisit: Identifiable {
 extension Agent {
     /// Who is calling, for the user's eyes only (nothing is decided by it). The default is the chat's own Claude API loop.
     @TaskLocal static var caller = "Claude"
-    /// The chat a call belongs to ("" = an agent outside IKB), so stopping it takes its questions with it.
+    /// The chat a call belongs to ("" = an agent outside Blue), so stopping it takes its questions with it.
     @TaskLocal static var session = ""
 
     /// "claude-code" → "Claude"; clients nobody has heard of keep the name they gave.

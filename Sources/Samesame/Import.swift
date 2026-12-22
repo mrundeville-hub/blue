@@ -126,14 +126,14 @@ enum Importer {
             }
             if want.contains(.passwords) || want.contains(.cookies), let service = source.safeStorage {
                 do {
-                    // macOS asks once whether IKB may read the other browser's key.
+                    // macOS asks once whether Blue may read the other browser's key.
                     let key = try safeStorageKey(service)
                     // Each on its own: a browser that keeps its passwords elsewhere (Yandex) still gives its sign-ins.
                     if want.contains(.passwords) {
                         // The second file has those kept in the Google account rather than on this Mac.
                         let found = ["Login Data For Account", "Login Data"].compactMap { try? chromiumPasswords(source.dir.appending(path: $0), key: key) }
                         r.passwords = found.flatMap(\.self)
-                        if r.passwords.isEmpty { r.notes.append(L("\(source.name) has no passwords IKB can read. Export them there to a CSV file, then Settings → Passwords → Import from CSV.")) }
+                        if r.passwords.isEmpty { r.notes.append(L("\(source.name) has no passwords Blue can read. Export them there to a CSV file, then Settings → Passwords → Import from CSV.")) }
                     }
                     if want.contains(.cookies) { r.cookies = try chromiumCookies(source.dir.appending(path: "Cookies"), key: key) }
                 } catch {
@@ -146,7 +146,7 @@ enum Importer {
             if want.contains(.history) { r.history = try history(places, query: firefoxHistorySQL, epoch: .firefox) }
             if want.contains(.cookies) { r.cookies = try firefoxCookies(source.dir.appending(path: "cookies.sqlite")) }
         case .safari:
-            let fda = L("Allow Full Disk Access for IKB in System Settings → Privacy & Security to import Safari")
+            let fda = L("Allow Full Disk Access for Blue in System Settings → Privacy & Security to import Safari")
             if want.contains(.bookmarks) {
                 guard let marks = try? safariBookmarks(source.dir.appending(path: "Bookmarks.plist")) else {
                     throw ImportError(errorDescription: fda + ".")
@@ -452,7 +452,7 @@ struct ImportView: View {
                 toggle(.passwords, L("Passwords"))
                 toggle(.cookies, L("Sign-ins (cookies)"))
                 if !available.isDisjoint(with: [.passwords, .cookies]), selected?.kind == .chromium {
-                    Text("macOS will ask to let IKB read “\(selected?.safeStorage ?? "")” — click Allow.")
+                    Text("macOS will ask to let Blue read “\(selected?.safeStorage ?? "")” — click Allow.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if selected?.kind == .firefox {

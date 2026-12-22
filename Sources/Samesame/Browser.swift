@@ -173,7 +173,7 @@ final class Tab: NSObject, Identifiable {
     static let bookmarksURL = URL(string: "samesame://bookmarks")!
     static let journalURL = URL(string: "samesame://agents")!
 
-    /// IKB's own pages (samesame://settings) render SwiftUI instead of a web view.
+    /// Blue's own pages (samesame://settings) render SwiftUI instead of a web view.
     var isInternal: Bool { url?.scheme == "samesame" }
 
     func loadIfNeeded() {
@@ -454,6 +454,13 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
+    /// Download Image, Video and Linked File of the page's menu: WebKit drops them unless someone takes them here.
+    @objc(_webView:contextMenuDidCreateDownload:) func menuDownload(_ webView: WKWebView, _ download: WKDownload) { download.delegate = self }
+
+    /// Before there is a file; from then on it is the item's.
+    func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
+        if (error as NSError).code != NSURLErrorCancelled { browser?.show(L("Download stopped")) }
+    }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
         let ruled = DownloadRule.folder(for: suggestedFilename, from: [download.originalRequest?.url?.host(), url?.host()]), dir = ruled ?? Prefs.downloadsDir
@@ -466,7 +473,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             panel.nameFieldStringValue = suggestedFilename
             panel.directoryURL = dir
             panel.canCreateDirectories = true
-            // Attach to the window of the tab that started it: keyWindow is nil whenever IKB isn't
+            // Attach to the window of the tab that started it: keyWindow is nil whenever Blue isn't
             // frontmost, and a modal panel in a background app never shows — the download would hang.
             let window = download.webView?.window ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain }
             NSApp.activate()
@@ -509,7 +516,7 @@ final class FocusWebView: WKWebView {
     var onFocus: (() -> Bool)?
     weak var tab: Tab?
 
-    /// WebKit's own menu, plus what IKB does with selected text and in text boxes.
+    /// WebKit's own menu, plus what Blue does with selected text and in text boxes.
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
         guard let tab, let browser = tab.browser else { return }
@@ -738,7 +745,7 @@ final class Browser {
     }
 
     func ask(_ text: String, host: String, always: Bool, detail: String? = nil, program: Bool = false) async -> ChatSession.Answer {
-        callUser(program ? L("\(Agent.caller) wants to use IKB") : "\(Agent.caller) asks: \(text)")
+        callUser(program ? L("\(Agent.caller) wants to use Blue") : "\(Agent.caller) asks: \(text)")
         var id: UUID?
         let answer = await withCheckedContinuation { (c: CheckedContinuation<ChatSession.Answer, Never>) in
             var done = false
@@ -753,7 +760,7 @@ final class Browser {
             Task { try? await Task.sleep(for: .seconds(300)); finish(.deny) }
         }
         agentApprovals.removeAll { $0.id == id }
-        Journal.asked(program ? L("use IKB") : text, host: host, detail: detail, answer)
+        Journal.asked(program ? L("use Blue") : text, host: host, detail: detail, answer)
         return answer
     }
 
@@ -804,7 +811,7 @@ final class Browser {
             MainActor.assumeIsolated {
                 self?.sleepIdleTabs()
                 self?.archiveStale()
-                if KeptSignIns.stale { Task { await KeptSignIns.keep() } } // in case IKB never gets to quit properly
+                if KeptSignIns.stale { Task { await KeptSignIns.keep() } } // in case Blue never gets to quit properly
                 Extensions.shared.dropVideos()
                 Updates.shared.regularly()
                 self?.tidyAgents()

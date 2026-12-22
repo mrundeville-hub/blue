@@ -141,7 +141,7 @@ extension Browser {
     func attach(_ w: NSWindow) {
         guard window !== w else { return }
         window = w
-        w.title = "IKB"
+        w.title = "Blue"
         if let frame { w.setFrame(from: frame) }
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = [

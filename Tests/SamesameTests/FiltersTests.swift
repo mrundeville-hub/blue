@@ -113,6 +113,6 @@ import WebKit
     let w = WKWebView(frame: .zero, configuration: c)
     w.navigationDelegate = nav
     let error = await withCheckedContinuation { nav.done = $0; w.load(URLRequest(url: URL(string: "https://scam.example/win")!)) }
-    #expect(LoadError(error, tried: nil)?.title == "IKB didn't open scam.example", "\(error)")
+    #expect(LoadError(error, tried: nil)?.title == "Blue didn't open scam.example", "\(error)")
     try await store.removeContentRuleList(forIdentifier: "test-scam")
 }

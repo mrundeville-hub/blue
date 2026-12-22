@@ -8,7 +8,7 @@ import Testing
     func at(_ day: Int, _ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: h, minute: m))! } // the 22nd is a Tuesday
     var r = Routine(prompt: "News", hour: 9, minute: 30, last: at(22, 8))
     #expect(!r.isDue(now: at(22, 9, 29), cal) && r.isDue(now: at(22, 9, 30), cal) && r.isDue(now: at(22, 15), cal))
-    #expect(r.isDue(now: at(22, 23), cal) && r.isDue(now: at(25, 8), cal)) // missed while IKB was closed: once, later
+    #expect(r.isDue(now: at(22, 23), cal) && r.isDue(now: at(25, 8), cal)) // missed while Blue was closed: once, later
     r.last = at(22, 9, 31)
     #expect(!r.isDue(now: at(22, 9, 32), cal) && r.isDue(now: at(23, 9, 30), cal))
     r.days = [2] // Mondays

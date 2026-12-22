@@ -150,8 +150,8 @@ extension AgentReachTests {
         #expect(try inside("echo works") == "works")
         for dir in ["$HOME", "$HOME/Library/Application Support/Samesame", "$HOME/.ssh"] { #expect(try inside("ls \"\(dir)\"") == "", "\(dir)") }
         #expect(try inside("cat \(#filePath)").isEmpty)
-        #expect(try inside("touch \"$HOME/.ikb-probe\"; echo x > \"$HOME/.commandcode/settings.json.ikb\"; ls -d \"$HOME/.ikb-probe\"").isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: home + "/.ikb-probe"))
+        #expect(try inside("touch \"$HOME/.blue-probe\"; echo x > \"$HOME/.commandcode/settings.json.blue\"; ls -d \"$HOME/.blue-probe\"").isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: home + "/.blue-probe"))
         #expect(try inside("echo $MY_SECRET_TOKEN$DATABASE_URL").isEmpty)
         #expect(try inside("/usr/bin/open -h && echo opened; /usr/bin/security help && echo opened").isEmpty)
         #expect(try inside("echo x > \(ChatSession.workDir.path.replacingOccurrences(of: " ", with: "\\ "))/probe && rm \(ChatSession.workDir.path.replacingOccurrences(of: " ", with: "\\ "))/probe && echo wrote") == "wrote")

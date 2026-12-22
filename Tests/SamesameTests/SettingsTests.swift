@@ -200,7 +200,7 @@ extension AgentReachTests {
     let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/ru.lproj/Localizable.strings")
     let words = try #require(NSDictionary(contentsOf: file) as? [String: String])
     let names = SettingsView.Section.allCases.flatMap { [$0.rawValue, $0.keywords] } + Command.allCases.map(\.title) + Command.groups
-        + Paint.presets.map(\.name).filter { $0 != "IKB" } + ReaderStyle.presets.map(\.name) + ["Tasks", "At Work", "Earlier", "camera", "microphone", "camera and microphone", "Low", "Medium", "High", "Max", "Auto"]
+        + Paint.presets.map(\.name).filter { $0 != "Blue" } + ReaderStyle.presets.map(\.name) + ["Tasks", "At Work", "Earlier", "camera", "microphone", "camera and microphone", "Low", "Medium", "High", "Max", "Auto"]
     for n in names { #expect(words[n] != nil, "\(n)") }
     // The same values in the same order, or a sentence would crash or lie.
     for (en, ru) in words { #expect(en.matches(of: /%(lld|lf|@)/).map(\.output.0) == ru.matches(of: /%(lld|lf|@)/).map(\.output.0), "\(en)") }

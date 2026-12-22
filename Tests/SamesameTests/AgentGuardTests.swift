@@ -6,15 +6,16 @@ import WebKit
 
 @Test func callersByTheirProcesses() {
     let orca = "/Applications/Orca.app/Contents/MacOS/orca-provider-exec"
-    #expect(Peer.name(["/x/IKB.app/Contents/MacOS/ikb", "/bin/zsh", "/Users/a/.local/share/claude/versions/2.1.352", orca, ""]) == "Claude in Orca")
-    #expect(Peer.name(["/x/IKB.app/Contents/MacOS/ikb", "/bin/zsh", "/usr/bin/login", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"]) == "Terminal")
-    #expect(Peer.name(["/x/IKB.app/Contents/MacOS/ikb", "/Applications/Claude.app/Contents/MacOS/Claude"]) == "Claude")
-    #expect(Peer.name(["/x/ikb", "/a/node_modules/claude-helper-mcp/dist/index.js", "/bin/zsh"]) == "claude-helper-mcp") // not Claude
+    #expect(Peer.name(["/x/Blue.app/Contents/MacOS/blue", "/bin/zsh", "/Users/a/.local/share/claude/versions/2.1.352", orca, ""]) == "Claude in Orca")
+    #expect(Peer.name(["/x/Blue.app/Contents/MacOS/blue", "/bin/zsh", "/usr/bin/login", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"]) == "Terminal")
+    #expect(Peer.name(["/x/Blue.app/Contents/MacOS/blue", "/Applications/Claude.app/Contents/MacOS/Claude"]) == "Claude")
+    #expect(Peer.name(["/x/IKB.app/Contents/MacOS/ikb", "/Applications/Claude.app/Contents/MacOS/Claude"]) == "Claude") // one started before the new name
+    #expect(Peer.name(["/x/blue", "/a/node_modules/claude-helper-mcp/dist/index.js", "/bin/zsh"]) == "claude-helper-mcp") // not Claude
     let term = "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"
-    #expect(Peer.files(["/x/ikb", "/bin/zsh", term]) == "" && Peer.files(["/x/ikb", "/u/claude/versions/2.1.352", term]) == Peer.files(["/x/ikb", "/u/claude/versions/2.1.400", term]))
-    #expect(Peer.files(["/x/ikb", "/tmp/claude", term]) != Peer.files(["/x/ikb", "/u/bin/claude", term]))
-    #expect(Peer.name(["/x/ikb", "/opt/homebrew/bin/codex", "/bin/zsh"]) == "Codex" && Peer.name(["/x/ikb", "/bin/sh"]) == "A program")
-    // A real connection: this very process counts as IKB's own.
+    #expect(Peer.files(["/x/blue", "/bin/zsh", term]) == "" && Peer.files(["/x/blue", "/u/claude/versions/2.1.352", term]) == Peer.files(["/x/blue", "/u/claude/versions/2.1.400", term]))
+    #expect(Peer.files(["/x/blue", "/tmp/claude", term]) != Peer.files(["/x/blue", "/u/bin/claude", term]))
+    #expect(Peer.name(["/x/blue", "/opt/homebrew/bin/codex", "/bin/zsh"]) == "Codex" && Peer.name(["/x/blue", "/bin/sh"]) == "A program")
+    // A real connection: this very process counts as Blue's own.
     var fds: [Int32] = [0, 0]
     #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
     #expect(Peer.of(fds[0]).own)
@@ -66,7 +67,7 @@ extension AgentReachTests {
     }
 
     @Test func strangersAreLetInOnce() async throws {
-        let line = #"{"tool":"tabs","args":{},"client":"IKB","session":"stolen"}"#, stranger = Peer(name: "Stranger \(UUID())")
+        let line = #"{"tool":"tabs","args":{},"client":"Blue","session":"stolen"}"#, stranger = Peer(name: "Stranger \(UUID())")
         Agent.browser = b
         defer { Agent.forget(stranger.key) }
         let no = await asked(.deny) { await Agent.handle(line, from: stranger) }
@@ -75,7 +76,7 @@ extension AgentReachTests {
         Agent.forget(stranger.key)
         #expect(await asked(.once) { await Agent.handle(line, from: stranger) }.result.contains("\"ok\":true"))
         #expect(await Agent.handle(line, from: stranger).contains("\"ok\":true") && Agent.programs[stranger.key] == nil && Agent.visitors[stranger.key]?.level == .work)
-        #expect(await Agent.handle(line).contains("\"ok\":true")) // IKB's own agents
+        #expect(await Agent.handle(line).contains("\"ok\":true")) // Blue's own agents
     }
 
     @Test func someOnlyLook() async throws {
@@ -97,7 +98,7 @@ extension AgentReachTests {
                           ("boost", ["css": "a{}"]), ("every", ["when": "daily 8", "task": "x"])] as [(String, [String: Any])] {
             #expect(await ask(tool, a.merging(["tab": t.num]) { $1 }).contains("only look"), "\(tool)")
         }
-        #expect(await ask("task", ["task": "press it"]).contains("only look")) // nor by asking IKB's own agent
+        #expect(await ask("task", ["task": "press it"]).contains("only look")) // nor by asking Blue's own agent
         #expect(await ask("run", ["code": "try { await click({ref: 'Details', tab: \(t.num)}) } catch (e) { return e }"]).contains("only look"))
         t.agent = false // the user's tab isn't its to move
         #expect(await ask("back", ["tab": t.num]).contains("only look"))

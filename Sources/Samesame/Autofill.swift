@@ -309,7 +309,7 @@ struct CodesSection: View {
             }
             if problem { Text("That isn't a setup key. Sites show it beside the QR code, as “enter this key by hand”.").font(.callout).foregroundStyle(.orange) }
         } header: { Text("One-Time Codes") } footer: {
-            Text("The six digits sites ask for after the password. IKB puts them in when you click the field.").font(.caption).foregroundStyle(.secondary)
+            Text("The six digits sites ask for after the password. Blue puts them in when you click the field.").font(.caption).foregroundStyle(.secondary)
         }
     }
 

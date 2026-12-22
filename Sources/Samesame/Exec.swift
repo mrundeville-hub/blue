@@ -1,6 +1,6 @@
 import JavaScriptCore
 
-/// `run` (MCP) and `ikb exec`: JavaScript where every browser tool is an async function, for several
+/// `run` (MCP) and `blue exec`: JavaScript where every browser tool is an async function, for several
 /// steps in one call — `const t = await open("example.com"); return await snapshot({tab: 4})`.
 /// A string argument fills the tool's first parameter. Each call passes the usual approval rule.
 @MainActor

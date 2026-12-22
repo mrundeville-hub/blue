@@ -326,7 +326,7 @@ import SwiftUI
 /// In the serialized suite: it sets the shared agent settings and `Agent.browser`.
 extension AgentReachTests {
     @Test func acpAgentPermissions() async throws {
-        // Under the one name IKB starts.
+        // Under the one name Blue starts.
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), script = dir.appending(path: "commandcode").path
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "fake-acp.py"), to: URL(filePath: script))
@@ -340,7 +340,7 @@ extension AgentReachTests {
         }
         let chat = ChatSession()
         chat.send("hello", tab: nil)
-        // IKB's tools pass (they ask the user themselves, in the window); the agent's own shell → refused.
+        // Blue's tools pass (they ask the user themselves, in the window); the agent's own shell → refused.
         for _ in 0..<100 where chat.running { try await Task.sleep(for: .milliseconds(50)) }
         #expect(chat.items.filter { $0.role == .assistant }.map(\.text) == ["hi ", "yes yes no"])
         #expect(chat.items.filter { $0.role == .tool }.map(\.text) == ["Looking at the open tabs", "Clicking", "shell"])
@@ -408,9 +408,9 @@ extension AgentReachTests {
 }
 
 @Test func codexSetupBlockIsReplaced() {
-    let config = "model = \"x\"\n\n[mcp_servers.ikb]\ncommand = \"/old\"\nargs = [\"mcp\"]\n\n[mcp_servers.other]\ncommand = \"o\"\n"
+    let config = "model = \"x\"\n\n[mcp_servers.ikb]\ncommand = \"/older\"\n\n[mcp_servers.bluetooth]\ncommand = \"b\"\n\n[mcp_servers.blue]\ncommand = \"/old\"\nargs = [\"mcp\"]\n\n[mcp_servers.other]\ncommand = \"o\"\n"
     let stripped = Setup.stripCodexBlock(config)
-    #expect(!stripped.contains("ikb"))
+    #expect(!stripped.contains("/old") && !stripped.contains("ikb") && stripped.contains("[mcp_servers.bluetooth]"))
     #expect(stripped.contains("[mcp_servers.other]") && stripped.contains("model = \"x\""))
 }
 
@@ -522,7 +522,22 @@ extension AgentReachTests {
     #expect(Browser.dir.path.hasSuffix("Application Support/Samesame") && Sock.path.contains("/Samesame/"))
     #expect(Tab.historyURL.scheme == "samesame" && Tab(url: Tab.historyURL, lazy: true).isInternal)
     let info = try #require(NSDictionary(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/Info.plist")))
-    #expect(info["CFBundleIdentifier"] as? String == "app.samesame.browser" && info["CFBundleName"] as? String == "IKB")
+    #expect(info["CFBundleIdentifier"] as? String == "app.samesame.browser" && info["CFBundleName"] as? String == "Blue")
+}
+
+/// An installed IKB.app becomes Blue.app; what knows the old path still gets there.
+@Test func takesItsNewName() throws {
+    let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: UUID().uuidString), old = dir.appending(path: "IKB.app")
+    defer { try? fm.removeItem(at: dir) }
+    try fm.createDirectory(at: old.appending(path: "Contents"), withIntermediateDirectories: true)
+    #expect(Updates.rename(old)?.lastPathComponent == "Blue.app")
+    #expect(fm.fileExists(atPath: old.path + "/Contents") && old.resolvingSymlinksInPath().lastPathComponent == "Blue.app")
+    #expect(Updates.rename(old) == nil && fm.fileExists(atPath: dir.path + "/Blue.app/Contents")) // one that is there stays
+}
+
+/// Without this WebKit silently drops Download Image of the page's menu.
+@MainActor @Test func menuDownloadsAreTaken() {
+    #expect(Tab(url: URL(string: "https://a.com")!, lazy: true).responds(to: NSSelectorFromString("_webView:contextMenuDidCreateDownload:")))
 }
 
 @MainActor @Test func chatHistoryAndMarkdown() throws {
@@ -544,11 +559,11 @@ extension AgentReachTests {
 }
 
 @Test func windowPaint() {
-    // IKB at full strength is the color itself, #002FA7, and gets white text even in the light theme.
-    let ikb = Paint.presets.first { $0.name == "IKB" }!.paint
-    let shown = ikb.shown(dark: false)[0]
+    // Blue at full strength is the color itself, #002FA7, and gets white text even in the light theme.
+    let blue = Paint.presets.first { $0.name == "Blue" }!.paint
+    let shown = blue.shown(dark: false)[0]
     #expect(shown == Paint.rgb("002FA7") && Color(red: shown.x, green: shown.y, blue: shown.z).hex == "002FA7")
-    #expect(ikb.scheme(.light) == .dark)
+    #expect(blue.scheme(.light) == .dark)
     #expect(Paint(color: "F1EBDF", strength: 1).scheme(.dark) == .light)
     #expect(Paint().scheme(.dark) == .dark && Paint().shown(dark: true).isEmpty)
     #expect(abs(Paint(color: "D4F0FF").share - 0.15) < 0.001) // the look before there was a full scale

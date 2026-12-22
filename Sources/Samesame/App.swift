@@ -11,12 +11,12 @@ struct SamesameApp: App {
     @AppStorage("glass") private var glass = false
 
     var body: some Scene {
-        Window("IKB", id: "main") {
+        Window("Blue", id: "main") {
             window(main)
         }
         .windowStyle(.hiddenTitleBar)
 
-        WindowGroup("IKB", id: "more", for: UUID.self) { $id in
+        WindowGroup("Blue", id: "more", for: UUID.self) { $id in
             if let b = main.store.windows.first(where: { $0.id != nil && $0.id == id }) { window(b) }
         }
         .windowStyle(.hiddenTitleBar)
@@ -166,7 +166,7 @@ extension SamesameApp {
         BrowserView()
             .environment(b)
             .frame(minWidth: 700, minHeight: 450)
-            // A field that doesn't say what it is for makes macOS start its AutoFill helper, 11 MB until IKB quits.
+            // A field that doesn't say what it is for makes macOS start its AutoFill helper, 11 MB until Blue quits.
             .textContentType(.URL)
             .background(WindowReader(browser: b))
             // Painted windows are opaque; a material on top would wash the paint out.
@@ -286,7 +286,7 @@ struct BrowserView: View {
         .animation(.snappy, value: browser.agentApproval?.id)
         .animation(.snappy, value: browser.handoffs.map(\.id))
         // A click into the inactive window acts right away (tab, folder, button), not just focuses it —
-        // with windows side by side, most clicks into IKB come from another app.
+        // with windows side by side, most clicks into Blue come from another app.
         .allowsWindowActivationEvents()
         .background {
             ForEach(browser.tabs.filter { $0.translation != nil }) { tab in
@@ -861,7 +861,7 @@ struct AddressBar: View {
                 .accessibilityLabel(tab.isLoading ? "Stop" : "Reload").modifier(KeyTip(tab.isLoading ? "Stop" : Shortcuts.shared.tip(.reload), leading: true))
                 .disabled(tab.isInternal)
                 Spacer()
-                // Page tools act on a web page; IKB's own pages (Settings) have none.
+                // Page tools act on a web page; Blue's own pages (Settings) have none.
                 if !tab.isInternal { HStack(spacing: 4) { pageTools(fg, dev: dev) }.padding(.trailing, -7) }
             }
         }
@@ -878,7 +878,7 @@ struct AddressBar: View {
     /// Three: Capture, Site Controls, Split View. Developer Mode adds Measure, the inspector and Copy URL.
     @ViewBuilder private func pageTools(_ fg: Color, dev: Bool) -> some View {
         if let id = Extensions.storeID(tab.url) {
-            Button("Add to IKB") { Task { await Extensions.shared.installFromStore(id) } }
+            Button("Add to Blue") { Task { await Extensions.shared.installFromStore(id) } }
                 .buttonStyle(.borderedProminent).controlSize(.small)
         }
         if tab.reader {

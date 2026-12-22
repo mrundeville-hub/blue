@@ -1,8 +1,8 @@
 import Foundation
 
 /// Agent Client Protocol client: runs the ACP agent (`commandcode acp`, AgentChoice.mayRun)
-/// with IKB's browser tools as its MCP server. JSON-RPC 2.0, one message per line on stdio.
-/// The agent signs in with its own account; IKB never sees its credentials.
+/// with Blue's browser tools as its MCP server. JSON-RPC 2.0, one message per line on stdio.
+/// The agent signs in with its own account; Blue never sees its credentials.
 @MainActor
 final class ACPAgent {
     let command: String
@@ -73,9 +73,9 @@ final class ACPAgent {
         guard alive else { throw Failure(message: L("Couldn't start `\(command)`.")) }
         _ = try await request("initialize", ["protocolVersion": 1,
                                              "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false]])
-        let exe = Bundle.main.executablePath ?? "ikb"
+        let exe = Bundle.main.executablePath ?? "blue"
         let result = try await request("session/new", ["cwd": ChatSession.workDir.path,
-                                                       "mcpServers": [["name": "ikb", "command": exe, "args": ["mcp"],
+                                                       "mcpServers": [["name": "blue", "command": exe, "args": ["mcp"],
                                                                         "env": [["name": "SAMESAME_INNER", "value": "1"], ["name": "SAMESAME_AGENT", "value": command],
                                                                                 ["name": "SAMESAME_SESSION", "value": chat?.id.uuidString ?? ""]]]]])
         session = result["sessionId"] as? String
@@ -170,7 +170,7 @@ final class ACPAgent {
         }
     }
 
-    /// IKB's tools go through (they ask the user themselves); the agent's own tools (shell, files)
+    /// Blue's tools go through (they ask the user themselves); the agent's own tools (shell, files)
     /// are refused — page text must not reach the user's Mac.
     private func answerPermission(_ id: Any, _ params: [String: Any]) async {
         let call = params["toolCall"] as? [String: Any] ?? [:]
@@ -179,7 +179,7 @@ final class ACPAgent {
         func option(_ kind: String) -> String? { options.first { $0["kind"] as? String == kind }?["optionId"] as? String }
         // Browser tools ask the user themselves when they need to (Agent.approvalNeeded).
         // The whole name: some agents title a shell command with its own words.
-        let allowed = title.hasPrefix("mcp__ikb__") && CLI.innerTools.contains { $0.name == title.dropFirst(10) }
+        let allowed = title.hasPrefix("mcp__blue__") && CLI.innerTools.contains { $0.name == title.dropFirst("mcp__blue__".count) }
         let choice = allowed ? option("allow_once") : option("reject_once")
         let outcome: [String: Any] = choice.map { ["outcome": "selected", "optionId": $0] } ?? ["outcome": "cancelled"]
         send(["jsonrpc": "2.0", "id": id, "result": ["outcome": outcome]])
