@@ -5,6 +5,7 @@ class H(http.server.BaseHTTPRequestHandler):
         print(s.path, flush=True)
         if s.path.startswith('/slow'): time.sleep(.6)
         s.send_response(200); s.send_header('Content-Type', 'text/html; charset=utf-8'); s.end_headers()
+        if s.path == '/agent': return s.wfile.write(f"<body data-agent='{s.headers['User-Agent']}'>".encode())
         s.wfile.write(b"<title>Site</title><h1>Hello</h1><button onclick=\"fetch('/slow').then(() => r.textContent = 'it came')\">Load</button><button onclick=\"fetch('/quick')\">Ping</button><p id=r></p><a href=/other>Other</a>")
     do_POST = do_GET
     def log_message(s, *a): pass

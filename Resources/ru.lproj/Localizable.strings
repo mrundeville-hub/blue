@@ -311,6 +311,9 @@
 "Deny" = "Запретить";
 "Details" = "Подробности";
 "Developer" = "Разработка";
+"Light version" = "Лёгкая версия";
+"The phone's · %@" = "Как на телефоне · %@";
+"Off · the page takes %@" = "Выкл. · сейчас %@";
 "Developer Mode" = "Режим разработчика";
 "Developer Tools" = "Инструменты разработчика";
 "Developers" = "Разработчикам";

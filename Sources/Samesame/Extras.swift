@@ -123,6 +123,7 @@ enum Web {
         if Autofill.active { all.append(Autofill.script) }
         if YouTubeAds.active { all.append(YouTubeAds.script) }
         if let banners = CookieBanners.script { all.append(banners) }
+        if let light = PageWeight.script { all.append(light) }
         all.append(WKUserScript(source: Track.hookJS, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         all.append(WKUserScript(source: mediaJS, injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false, in: .defaultClient))

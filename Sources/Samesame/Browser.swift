@@ -301,6 +301,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         }
         // Site Controls → JavaScript off for this site.
         if action.targetFrame?.isMainFrame != false { preferences.allowsContentJavaScript = !SiteControls.javaScriptOff(action.request.url) }
+        if action.targetFrame?.isMainFrame != false { PageWeight.apply(action.request.url, preferences) }
         // …and ad blocking off for it, frames included.
         AdBlock.allow(!SiteControls.has(.adblockOff, action.targetFrame?.isMainFrame == false ? url : action.request.url), preferences)
         if action.shouldPerformDownload { return (.download, preferences) }

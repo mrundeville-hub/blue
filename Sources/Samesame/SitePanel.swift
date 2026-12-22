@@ -180,6 +180,8 @@ struct SitePanel: View {
             browser.siteVersion += 1
             tab.webView.reload()
         }
+        let light = PageWeight.isLight(tab.url), weight = PageWeight.bytes(tab.webView).map { $0.formatted(.byteCount(style: .memory)) } ?? "–"
+        PanelRow(icon: "feather", title: L("Light version"), detail: light ? L("The phone's · \(weight)") : L("Off · the page takes \(weight)"), on: light) { close { PageWeight.toggle(tab) } }
         let pip = Prefs.autoPictureInPicture && !SiteControls.has(.pipOff, tab.url)
         PanelRow(icon: "picture-in-picture", title: L("Automatic Picture in Picture"), detail: pip ? L("On for \(host)") : Prefs.autoPictureInPicture ? L("Off for \(host)") : L("Off in Settings"), on: pip) {
             guard Prefs.autoPictureInPicture else { return close { browser.openSettings(.tabs) } }
