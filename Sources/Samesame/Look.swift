@@ -398,7 +398,7 @@ private struct BrowserPreview: View {
                 if !look.sidebarRight, !look.onTop { sidebar }
                 VStack(spacing: 0) {
                     Text("blue").font(.system(size: 7, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 14).background(.primary.opacity(0.04))
-                    FaceMark(size: 52).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64).accessibilityHidden(true).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .background(.background)
                 .clipShape(.rect(cornerRadius: look.corners * k))
@@ -415,21 +415,6 @@ private struct BrowserPreview: View {
         .overlay { RoundedRectangle(cornerRadius: 10).stroke(.primary.opacity(0.12), lineWidth: 0.5) }
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
         .accessibilityHidden(true)
-    }
-}
-
-/// The logo, drawn.
-struct FaceMark: View {
-    let size: CGFloat
-    var body: some View {
-        Canvas { c, s in
-            let p = (s.width * 0.6 / 5).rounded(), left = ((s.width - p * 5) / 2).rounded()
-            c.fill(Path(roundedRect: CGRect(origin: .zero, size: s), cornerRadius: s.width * 0.2237), with: .color(AgentMark.blue))
-            for (y, row) in Face.rows.enumerated() { for (x, letter) in row.enumerated() {
-                if let shade = Face.shades[letter] { c.fill(Path(CGRect(x: left + CGFloat(x) * p, y: left + CGFloat(y) * p, width: p, height: p)), with: .color(shade)) }
-            } }
-        }
-        .frame(width: size, height: size).accessibilityHidden(true)
     }
 }
 

@@ -4,11 +4,8 @@ import SwiftUI
 // it is small patches of letters that grow white and fade again: a few layers whose slow animations the window server plays by
 // itself. Blue does nothing meanwhile, and only those letters are painted again.
 
-/// The logo's face, a letter for each pixel: "#" white, "o" soft white, "-" pale. scripts/make-icon.swift draws the same one.
-enum Face {
-    static let rows = ["#...#", "#...#", ".....", "....#", "-oo#."]
-    static let shades: [Character: Color] = ["#": .white, "o": Color(hex: "DDE6FB")!, "-": Color(hex: "A9BCEB")!]
-}
+/// A face of ten pixels: "#" bright, "o" softer, "-" pale.
+enum Face { static let rows = ["#...#", "#...#", ".....", "....#", "-oo#."] }
 
 enum ArtKind: String, CaseIterable {
     // The names in quotes are the patterns of 0.2.23, which these took over from.

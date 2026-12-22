@@ -55,13 +55,6 @@ import Testing
         #expect(ArtPicture.prepare(from) == nil)
     }
 
-    /// The icon and the app draw one face.
-    @Test func oneFace() throws {
-        let script = try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../scripts/make-icon.swift"), encoding: .utf8)
-        #expect(script.contains("let face = [\(Face.rows.map { "\"\($0)\"" }.joined(separator: ", "))]"))
-        #expect(Face.rows.joined().allSatisfy { $0 == "." || Face.shades[$0] != nil })
-    }
-
     @Test func lettersMoveOnlyWhenAsked() {
         let v = view(.statue, CGSize(width: 120, height: 700))
         #expect(v.runs.joined().allSatisfy { $0.animationKeys() == nil && $0.opacity == 0 }) // no window, nothing to see
