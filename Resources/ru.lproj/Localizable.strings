@@ -1321,3 +1321,11 @@
 "Blue finds what is in front and draws it with letters. The picture stays on this Mac." = "Blue сам находит главное на картинке и рисует это символами. Картинка остаётся на этом Mac.";
 "Here and there a few letters turn white and fade. They rest while you are in another app and in Low Power Mode." = "То тут, то там несколько символов белеют и гаснут. Они отдыхают, когда вы в другой программе и в режиме энергосбережения.";
 "Paste a picture made of letters. It is drawn as wide as the sidebar." = "Вставьте картинку из символов. Она займёт всю ширину панели.";
+"Open Link in New Tab" = "Открыть ссылку в новой вкладке";
+"Open Link in Split View" = "Открыть ссылку рядом";
+"Open Link in Private Tab" = "Открыть ссылку в приватной вкладке";
+"Hide Element" = "Скрыть элемент";
+"Translate Page to %@" = "Перевести страницу на %@";
+"Translate To" = "Перевести на";
+"Hidden. To bring it back: Styles in the site panel" = "Скрыто. Вернуть: «Стили» в панели сайта";
+"There's nothing to hide here" = "Здесь нечего скрывать";

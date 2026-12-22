@@ -53,6 +53,8 @@ enum Web {
                 break
             }
         }
+        // Inspect Element in the page's menu.
+        if c.preferences.responds(to: NSSelectorFromString("_setDeveloperExtrasEnabled:")) { c.preferences.setValue(true, forKey: "developerExtrasEnabled") }
         if Prefs.fullRefreshRate { Self.uncapFrames(c.preferences) }
         c.userContentController = controller()
         c.webExtensionController = Extensions.shared.controller

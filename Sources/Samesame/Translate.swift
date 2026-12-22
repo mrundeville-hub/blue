@@ -11,23 +11,40 @@ import NaturalLanguage
 enum Translate {
     static func toggle(_ tab: Tab, _ browser: Browser) {
         guard !tab.isInternal else { return }
-        if tab.translated {
-            Task { _ = try? await tab.webView.callAsyncJavaScript(restoreJS, contentWorld: .defaultClient) }
-            tab.translated = false
-            tab.translation = nil
-            return
-        }
+        if tab.translated { Task { await restore(tab) } } else { start(tab) }
+    }
+
+    static func start(_ tab: Tab, to: Locale.Language? = nil) {
         Task {
-            // Into the first of the user's languages (System Settings → Language & Region) the page isn't in:
-            // with English, Russian set, an English page goes to Russian and anything else to English.
-            let sample = try? await tab.webView.evaluateJavaScript("document.body.innerText.slice(0, 3000)") as? String
-            let recognizer = NLLanguageRecognizer()
-            recognizer.processString(sample ?? "")
-            let page = recognizer.dominantLanguage.map { Locale.Language(identifier: $0.rawValue) }
-            let target = Locale.preferredLanguages.map { Locale.Language(identifier: $0) }
-                .first { $0.languageCode != page?.languageCode } ?? Locale.Language(identifier: "en")
-            tab.translation = TranslationSession.Configuration(source: page, target: target)
+            if tab.translated { await restore(tab) } // from one language to another: from the page's own words
+            let l = await languages(tab)
+            tab.translation = TranslationSession.Configuration(source: l.page, target: to ?? l.to ?? Locale.Language(identifier: "en"))
         }
+    }
+
+    private static func restore(_ tab: Tab) async {
+        tab.translated = false
+        tab.translation = nil
+        _ = try? await tab.webView.callAsyncJavaScript(restoreJS, contentWorld: .defaultClient)
+    }
+
+    /// The user's languages (System Settings → Language & Region), each once.
+    static var known: [Locale.Language] {
+        Locale.preferredLanguages.map { Locale.Language(identifier: $0) }.reduce(into: []) { all, l in if !all.contains(where: { $0.languageCode == l.languageCode }) { all.append(l) } }
+    }
+
+    static func name(_ l: Locale.Language) -> String? {
+        l.languageCode.flatMap { Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en").localizedString(forLanguageCode: $0.identifier) }
+    }
+
+    /// What the page is in, and the first of the user's languages it isn't in: with English, Russian set,
+    /// an English page goes to Russian and anything else to English.
+    static func languages(_ tab: Tab) async -> (page: Locale.Language?, to: Locale.Language?) {
+        let sample = try? await tab.webView.evaluateJavaScript("document.body.innerText.slice(0, 3000)") as? String
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(sample ?? "")
+        let page = recognizer.dominantLanguage.map { Locale.Language(identifier: $0.rawValue) }
+        return (page, known.first { $0.languageCode != page?.languageCode })
     }
 
     static func run(_ session: TranslationSession, _ tab: Tab, _ browser: Browser) async {

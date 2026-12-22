@@ -475,6 +475,14 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     /// Download Image, Video and Linked File of the page's menu: WebKit drops them unless someone takes them here.
     @objc(_webView:contextMenuDidCreateDownload:) func menuDownload(_ webView: WKWebView, _ download: WKDownload) { download.delegate = self }
 
+    /// WebKit asks this just before the menu opens; only here it says which link is under the pointer.
+    @objc(_webView:getContextMenuFromProposedMenu:forElement:userInfo:completionHandler:)
+    func pageMenu(_ webView: WKWebView, _ menu: NSMenu, _ element: NSObject, _ info: AnyObject?, _ done: @escaping @convention(block) (NSMenu?) -> Void) {
+        func value(_ o: NSObject?, _ key: String) -> Any? { o.flatMap { $0.responds(to: NSSelectorFromString(key)) ? $0.value(forKey: key) : nil } }
+        (webView as? FocusWebView)?.menuLink = value(value(element, "hitTestResult") as? NSObject, "absoluteLinkURL") as? URL
+        done(menu)
+    }
+
     /// Before there is a file; from then on it is the item's.
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
         if (error as NSError).code != NSURLErrorCancelled { browser?.show(L("Download stopped")) }
@@ -533,6 +541,8 @@ enum Zoom {
 final class FocusWebView: WKWebView {
     var onFocus: (() -> Bool)?
     weak var tab: Tab?
+    /// The link under the pointer when the menu was asked for.
+    var menuLink: URL?
 
     /// WebKit's own menu, plus what Blue does with selected text and in text boxes.
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
@@ -545,6 +555,9 @@ final class FocusWebView: WKWebView {
         if has("WKMenuItemIdentifierCopy") { add(L("Text Commands"), TextCommands.menu(tab, browser)) }
         if has("WKMenuItemIdentifierPaste"), !Snippets.all.isEmpty { add(L("Snippets"), Snippets.menu(tab, browser)) }
         if !own.isEmpty { menu.items = own + [.separator()] + menu.items }
+        let p = convert(event.locationInWindow, from: nil)
+        PageMenu.extend(menu, tab, browser, link: menuLink, at: CGPoint(x: p.x / pageZoom, y: p.y / pageZoom))
+        menuLink = nil
     }
 
     // Whoever opens another page here, or this one again, gets it with the network back.

@@ -58,6 +58,7 @@ enum CleanLinks {
             }
         }
         ours.identifier = theirs.identifier
+        ours.image = theirs.image
         menu.removeItem(at: i)
         menu.insertItem(ours, at: i)
     }

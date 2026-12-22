@@ -204,15 +204,23 @@ enum ElementHider {
         Task { _ = try? await tab.webView.evaluateJavaScript(js, in: nil, contentWorld: .defaultClient) }
     }
 
-    static let js = #"""
-    (() => {
-      if (window.__ssHide) return; window.__ssHide = true;
-      const box = document.createElement('div');
-      box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;background:rgba(255,59,48,.18);outline:2px solid #ff3b30;border-radius:3px;transition:all .05s';
-      const tip = document.createElement('div');
-      tip.textContent = \#(Boost.json(L("Click to hide · Esc when done")));
-      tip.style.cssText = 'position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%);background:#111;color:#fff;font:13px -apple-system;padding:6px 12px;border-radius:8px;pointer-events:none';
-      document.documentElement.append(box, tip);
+    /// The one under the pointer, at once (the page's menu). A link goes whole, not just its words.
+    static func hide(_ tab: Tab, at p: CGPoint) {
+        Task {
+            let done = try? await tab.webView.callAsyncJavaScript("""
+                \(selectorJS)
+                const hit = document.elementFromPoint(x, y), el = hit?.closest('a[href], button') || hit;
+                if (!el || el === document.body || el === document.documentElement) return false;
+                const s = selector(el);
+                el.style.setProperty('display', 'none', 'important');
+                window.webkit.messageHandlers.ssHide.postMessage(s);
+                return true;
+                """, arguments: ["x": p.x, "y": p.y], contentWorld: .defaultClient) as? Bool
+            tab.browser?.show(done == true ? L("Hidden. To bring it back: Styles in the site panel") : L("There's nothing to hide here"))
+        }
+    }
+
+    private static let selectorJS = #"""
       const selector = el => {
         if (el.id && !/\d{3,}/.test(el.id)) return '#' + CSS.escape(el.id);
         const parts = [];
@@ -227,6 +235,18 @@ enum ElementHider {
         }
         return parts.join(' > ');
       };
+    """#
+
+    static let js = #"""
+    (() => {
+      if (window.__ssHide) return; window.__ssHide = true;
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;background:rgba(255,59,48,.18);outline:2px solid #ff3b30;border-radius:3px;transition:all .05s';
+      const tip = document.createElement('div');
+      tip.textContent = \#(Boost.json(L("Click to hide · Esc when done")));
+      tip.style.cssText = 'position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%);background:#111;color:#fff;font:13px -apple-system;padding:6px 12px;border-radius:8px;pointer-events:none';
+      document.documentElement.append(box, tip);
+      \#(selectorJS)
       let target = null;
       const move = e => {
         target = e.target; const r = target.getBoundingClientRect();
