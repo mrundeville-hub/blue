@@ -210,8 +210,8 @@ final class Tab: NSObject, Identifiable {
     func toggleMedia() {
         let js = isPlaying
             ? "window.__ssPaused = [...document.querySelectorAll('video,audio')].filter(m => !m.paused); window.__ssPaused.forEach(m => m.pause());"
-            : "(window.__ssPaused || []).forEach(m => m.play()); window.__ssPaused = [];"
-        pausedByUs = isPlaying
+            : "(window.__ssPaused || []).forEach(m => m.play());"
+        if isPlaying { pausedByUs = true } // over when the page says it plays: until then the sidebar's player stays
         for frame in media.values.map(\.info) { _webView?.evaluateJavaScript(js, in: frame, in: .defaultClient) { _ in } }
     }
 

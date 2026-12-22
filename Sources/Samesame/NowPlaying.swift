@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 // The small player at the foot of the sidebar, for whatever plays in a tab that isn't on screen: cover, title,
-// artist; previous, pause and next under the pointer. What the site tells the system's own player (Media Session)
+// artist, pause; previous and next under the pointer. What the site tells the system's own player (Media Session)
 // is where the names, the cover and the track buttons come from.
 
 /// What a page says it is playing.
@@ -89,15 +89,14 @@ struct PlayerCard: View {
                 Text(track.artist.isEmpty ? Browser.boostHost(tab.url) ?? "" : track.artist).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
-            if hover {
-                HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if hover {
                     if track.previous || track.seekable { button(track.previous ? "skip-back-fill" : "rewind-fill", track.previous ? L("Previous") : L("Back 15 seconds")) { skip(-1) } }
-                    playButton
                     if track.next || track.seekable { button(track.next ? "skip-forward-fill" : "fast-forward-fill", track.next ? L("Next") : L("Forward 15 seconds")) { skip(1) } }
                 }
-            } else if tab.isPlaying {
-                Icon("waveform", size: 15).foregroundStyle(.secondary).frame(width: 24)
-            } else { playButton }
+                // Last, so it stays put when the others come: the pointer is already on its way to it.
+                button(tab.isPlaying ? "pause-fill" : "play-fill", tab.isPlaying ? L("Pause") : L("Play")) { tab.toggleMedia() }
+            }
         }
         .padding(.leading, 6).padding(.trailing, 6).frame(height: 42)
         .background(.regularMaterial, in: .rect(cornerRadius: 12))
@@ -127,10 +126,6 @@ struct PlayerCard: View {
     }
     private var icon: some View {
         Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate).frame(width: 30, height: 30).background(.primary.opacity(0.06))
-    }
-
-    private var playButton: some View {
-        button(tab.isPlaying ? "pause-fill" : "play-fill", tab.isPlaying ? L("Pause") : L("Play")) { tab.toggleMedia() }
     }
 
     private func skip(_ step: Int) { tab.skip(step); skips += 1 }

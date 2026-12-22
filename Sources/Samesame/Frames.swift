@@ -13,7 +13,9 @@ extension Tab {
     func heard(_ id: String, _ m: FrameMedia) {
         media[id] = m
         if m.playing || m.audible { FloatingVideo.prepare() }
+        let before = isPlaying
         isPlaying = media.values.contains { $0.audible || muted && $0.playing } // muted here: still playing, and still in the sidebar's player
+        if isPlaying, !before { pausedByUs = false }
         hasMedia = media.values.contains(where: \.started)
         if muted, m.audible { mute(in: m.info) } // a frame or a page that came after Mute Tab
     }

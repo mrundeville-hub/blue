@@ -58,7 +58,8 @@ import WebKit
         t.toggleMedia()
         #expect(try await until { !t.isPlaying && t.pausedByUs })
         t.toggleMedia()
-        #expect(try await until { t.isPlaying })
+        #expect(t.pausedByUs) // the player stays up until the sound is back
+        #expect(try await until { t.isPlaying && !t.pausedByUs })
         b.toggleMute(t)
         #expect(try await until { try await t.webView.callAsyncJavaScript("return document.querySelector('audio').muted", in: info, contentWorld: .page) as? Bool == true })
         #expect(t.isPlaying) // still in the player
