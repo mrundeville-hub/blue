@@ -16,7 +16,9 @@ import WebKit
     typealias Setter = @convention(c) (NSObject, Selector, Bool) -> Void
     t.webView.loadHTMLString("<body>" + String(repeating: "<div style='display:inline-flex;flex-wrap:wrap;width:33%'>Lorem ipsum dolor sit amet <b>consectetur</b> adipiscing elit</div>", count: 6000)
         + "<script>window.log=[];addEventListener('resize',()=>log.push([Date.now(),innerWidth]))</script>", baseURL: nil)
-    try await Task.sleep(for: .seconds(1.5))
+    let asked = ContinuousClock.now // beside the other tests the page can take its time
+    while try await t.webView.evaluateJavaScript("typeof log == 'object' && document.readyState == 'complete'") as? Bool != true, ContinuousClock.now - asked < .seconds(15) { try await Task.sleep(for: .milliseconds(50)) }
+    try await Task.sleep(for: .seconds(1))
     unsafeBitCast(t.webView.method(for: set), to: Setter.self)(t.webView, set, false)
     try await Task.sleep(for: .milliseconds(300))
     for name in ["hide", "show", "focus"] {

@@ -1,8 +1,8 @@
 import SwiftUI
 
 // Settings → Appearance → Pattern in the sidebar: a picture made of letters behind the tabs. The picture is drawn once. What lives in
-// it is single letters that grow white and fade again: small layers of one letter each, whose slow animations the window server plays
-// by itself. Blue does nothing meanwhile, and only those few letters are painted again.
+// it is small patches of letters that grow white and fade again: a few layers whose slow animations the window server plays by
+// itself. Blue does nothing meanwhile, and only those letters are painted again.
 
 /// The logo's face, a letter for each pixel: "#" white, "o" soft white, "-" pale. scripts/make-icon.swift draws the same one.
 enum Face {
@@ -95,7 +95,7 @@ final class ArtView: NSView {
     var art: SidebarArt.Letters?
     var under: CGFloat = 0 { didSet { if under != oldValue { veil(); stop(); run() } } }
     let picture = CALayer(), lids = CALayer(), veiled = CAGradientLayer()
-    /// Each run is a few letters next to each other that light up one after another.
+    /// Each run is a small patch of letters that light up one after another, in three goes.
     private(set) var runs: [[CALayer]] = []
     private var drawn: (SidebarArt.Letters, CGSize, CGFloat)?
     private var watch: [NSObjectProtocol] = []
@@ -182,18 +182,23 @@ final class ArtView: NSView {
         if art.kind == .face { lids.contents = draw(lids.frame, shown.filter(isLid), tone) }
 
         guard art.moves else { return }
-        let steps = [(1, 0), (1, 0), (0, 1), (1, 1), (-1, 1)], bright = Set(shown.filter { !isLid($0) && shade($0) > 0.5 })
+        let bright = Set(shown.filter { !isLid($0) && shade($0) > 0.5 })
         guard !bright.isEmpty else { return }
-        for _ in 0..<min(40, max(4, bright.count / 40)) {
-            guard let start = bright.randomElement(), let (dx, dy) = steps.randomElement() else { break }
-            let run = (0..<Int.random(in: 1...4)).map { (start % s.cols + $0 * dx, start / s.cols + $0 * dy) }
-                .filter { (0..<s.cols).contains($0.0) }.map { $0.1 * s.cols + $0.0 }.filter(bright.contains)
-            runs.append(run.map { i in
-                let l = CALayer(), p = at(i)
-                // On whole pixels, so that the white letter lies exactly over its own.
-                let (x, y) = (((p.x - 1) * px).rounded(.down) / px, ((p.y - 1) * px).rounded(.down) / px)
-                l.frame = CGRect(x: x, y: y, width: ((w + 2.5) * px).rounded(.up) / px, height: ((h + 2.5) * px).rounded(.up) / px)
-                l.contents = draw(l.frame, [i]) { _ in ink }
+        for _ in 0..<min(40, max(4, bright.count / 70)) {
+            guard let middle = bright.randomElement() else { break }
+            let (x0, y0, size) = (middle % s.cols, middle / s.cols, Double.random(in: 2...4.5))
+            /// The letters around the middle, fainter towards the edge, dealt out at random to three layers that light up in turn.
+            var parts: [[Int: Double]] = [[:], [:], [:]]
+            for dy in -4...4 { for dx in -7...7 {
+                let far = (pow(Double(dx) * 0.6, 2) + pow(Double(dy), 2)) / (size * size), i = (y0 + dy) * s.cols + x0 + dx
+                if far < 1, (0..<s.cols).contains(x0 + dx), bright.contains(i) { parts[.random(in: 0...2)][i] = 1 - far * 0.7 }
+            } }
+            runs.append(parts.filter { !$0.isEmpty }.map { part in
+                let l = CALayer(), box = part.keys.map { CGRect(origin: at($0), size: s.cell) }.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -1, dy: -1)
+                // On whole pixels, so that the white letters lie exactly over their own.
+                let (x, y) = ((box.minX * px).rounded(.down) / px, (box.minY * px).rounded(.down) / px)
+                l.frame = CGRect(x: x, y: y, width: ((box.maxX - x) * px).rounded(.up) / px, height: ((box.maxY - y) * px).rounded(.up) / px)
+                l.contents = draw(l.frame, Array(part.keys)) { ink.withAlphaComponent(part[$0] ?? 1) }
                 l.opacity = 0
                 layer?.addSublayer(l)
                 return l
@@ -223,13 +228,13 @@ final class ArtView: NSView {
         guard let art, art.moves else { return }
         let now = CACurrentMediaTime()
         for run in runs {
-            let time = Double.random(in: 11...23), first = now + .random(in: 0..<time)
+            let time = Double.random(in: 7...14), first = now + .random(in: 0..<time)
             for (i, l) in run.enumerated() {
                 let a = CAKeyframeAnimation(keyPath: "opacity")
-                let most = (0.45 + 0.55 * art.light) * (l.frame.midY > bounds.height - under ? Self.faint * 1.4 : 1)
-                (a.values, a.keyTimes) = ([0, most, 0, 0], [0, 0.9 / time, 2.8 / time, 1].map { NSNumber(value: $0) })
+                let most = (0.8 + 0.2 * art.light) * (l.frame.midY > bounds.height - under ? Self.faint * 1.4 : 1)
+                (a.values, a.keyTimes) = ([0, most, 0, 0], [0, 1.1 / time, 3.4 / time, 1].map { NSNumber(value: $0) })
                 a.timingFunctions = [.easeOut, .easeInEaseOut, .linear].map { CAMediaTimingFunction(name: $0) }
-                (a.duration, a.repeatCount, a.beginTime) = (time, .infinity, first + Double(i) * 0.16)
+                (a.duration, a.repeatCount, a.beginTime) = (time, .infinity, first + Double(i) * 0.45)
                 a.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 10)
                 l.add(a, forKey: "light")
             }

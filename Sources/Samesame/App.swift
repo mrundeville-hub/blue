@@ -188,6 +188,9 @@ struct BrowserView: View {
     @State private var dragged: Double?
     private var sidebarWidth: Double { dragged ?? look.sidebarWidth }
 
+    /// The chosen paint, or else the current site's own color.
+    private var paint: some View { WindowPaint(paint: look.paint, site: look.siteTint ? browser.selected?.themeColor : nil) }
+
     private var sidebar: some View {
         Sidebar().frame(width: sidebarWidth).environment(\.colorScheme, look.paint.scheme(scheme))
             .overlay(alignment: look.sidebarRight ? .leading : .trailing) {
@@ -236,12 +239,15 @@ struct BrowserView: View {
         .overlay(alignment: top ? .top : sidebarRight ? .trailing : .leading) {
             if !browser.showSidebar {
                 if sidebarPeek, top {
-                    TopTabs().padding(.bottom, 6).background(.regularMaterial).shadow(radius: 12)
+                    TopTabs().padding(.bottom, 6).environment(\.colorScheme, look.paint.scheme(scheme))
+                        .background { paint.background(.regularMaterial) }.shadow(radius: 12)
                         .onHover { if !$0 { sidebarPeek = false } }
                 } else if sidebarPeek {
                     Sidebar()
                         .frame(width: look.sidebarWidth)
-                        .background(.regularMaterial, in: .rect(cornerRadius: 12))
+                        .environment(\.colorScheme, look.paint.scheme(scheme))
+                        .background { paint.background(.regularMaterial) }
+                        .clipShape(.rect(cornerRadius: 12))
                         .shadow(radius: 12)
                         .padding(6)
                         .onHover { if !$0 { sidebarPeek = false } }
@@ -299,10 +305,7 @@ struct BrowserView: View {
         }
         // Traffic lights only show together with the sidebar (docked or peeking).
         .background(TrafficLights(hidden: !browser.showSidebar && !sidebarPeek))
-        .background {
-            // The chosen paint, or else the current site's own color.
-            WindowPaint(paint: look.paint, site: look.siteTint ? browser.selected?.themeColor : nil)
-        }
+        .background { paint }
         .sheet(isPresented: Bindable(browser).showImport) { ImportView() }
         // First launch: offer to bring everything over from the browser used before.
         .task {

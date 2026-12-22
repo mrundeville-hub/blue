@@ -74,7 +74,7 @@ import Testing
         v.under = 700
         v.start()
         func most(_ l: CALayer) -> Double { (l.animation(forKey: "light") as? CAKeyframeAnimation)?.values?.compactMap { $0 as? Double }.max() ?? 0 }
-        #expect(v.runs.joined().allSatisfy { most($0) < 0.4 } && v.veiled.locations?[2] == 0)
+        #expect(v.runs.joined().allSatisfy { most($0) < 0.45 } && v.veiled.locations?[2] == 0)
         v.stop()
         v.under = 100
         v.start()
