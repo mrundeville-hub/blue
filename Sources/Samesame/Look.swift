@@ -9,6 +9,8 @@ struct Look: DynamicProperty {
     @AppStorage("theme2") var second = "" // hex; the bottom of a gradient
     @AppStorage(Prefs.paintStrength) var strength = 0.25
     @AppStorage("glass") var glass = false
+    @AppStorage("glassClear") var clear = Paint.usualClear
+    @AppStorage("glassFrost") var frost = 1.0
     @AppStorage("grain") var grain = 0.0
     @AppStorage("siteTint") var siteTint = true
     @AppStorage("pageCorners") var corners = 10.0
@@ -24,20 +26,39 @@ struct Look: DynamicProperty {
     @AppStorage(Prefs.density) var density = "compact"
     @AppStorage("sidebarText") var text = 14.0
     @AppStorage("favoriteColumns") var columns = 4
+    @AppStorage("art") var art = "" // ArtKind
+    @AppStorage("artLight") var artLight = 0.5
+    @AppStorage("artMoves") var artMoves = true
+    @AppStorage("artOwn") var artOwn = ""
 
-    var paint: Paint { Paint(color: color, second: second, strength: strength, glass: glass, grain: grain) }
+    var paint: Paint { Paint(color: color, second: second, strength: strength, glass: glass, clear: clear, frost: frost, grain: grain) }
     /// Rows grow with the text.
     var rowHeight: CGFloat { (density == "comfortable" ? 34 : 28) + max(0, text - 14) }
-    static let keys = [Prefs.theme, "theme2", Prefs.paintStrength, "glass", "grain", "siteTint", "pageCorners", "pageMargin",
+    static let keys = [Prefs.theme, "theme2", Prefs.paintStrength, "glass", "glassClear", "glassFrost", "grain", "art", "artLight", "artMoves", "artOwn", "siteTint", "pageCorners", "pageMargin",
                        "sidebarRight", "tabsOnTop", "sidebarWidth", Prefs.density, "sidebarText", "favoriteColumns", Prefs.appearance, Prefs.tabIcons, Prefs.bookmarksBar]
 
-    func apply(_ p: Paint) { (color, second, strength, glass, grain) = (p.color, p.second, p.strength, p.glass, p.grain) }
+    func apply(_ p: Paint) { (color, second, strength, glass, clear, frost, grain) = (p.color, p.second, p.strength, p.glass, p.clear, p.frost, p.grain) }
 }
 
 /// The window's color: one or two colors laid over white (or near-black in the dark theme).
 struct Paint: Equatable {
-    var color = "", second = "", strength = 0.25, glass = false, grain = 0.0
+    static let usualClear = 0.45
+    var color = "", second = "", strength = 0.25, glass = false, clear = usualClear, frost = 1.0, grain = 0.0
 
+    /// The desktop shows through: always without a color of one's own, or when asked for.
+    var isGlass: Bool { color.isEmpty || glass }
+    /// 0 up to the usual transparency, then growing to 1.
+    private var thin: Double { max(0, (clear - Self.usualClear) / (1 - Self.usualClear)) }
+    /// The less frost, the more of a wash there must be, or white words are lost on a white desktop.
+    private var wash: Double { min(1, (1 - frost) * 2) * (0.8 - 0.4 * clear) }
+    /// How opaque the color lies on the glass; without a color, how much of the site's tint is left.
+    var cover: Double { !isGlass ? 1 : color.isEmpty ? 1 - thin * 0.8 : max(0.06, 1 - clear, wash) }
+    /// Without a color the wash is the plain window's.
+    var plain: Double { color.isEmpty ? max(1 - clear / Self.usualClear, wash) : 0 }
+    /// The frost, from bare (0) over liquid glass (the middle) to matte (1), as two layers: milk over a blur.
+    /// The blur stays whole under thin milk; half of it would show the desktop twice, sharp and blurred.
+    var matte: Double { isGlass ? max(0, frost * 2 - 1) * (1 - thin * 0.5) : 0 }
+    var liquid: Double { isGlass && matte < 1 ? min(1, frost * 3) : 0 }
     typealias RGB = SIMD3<Double>
 
     static func rgb(_ hex: String) -> RGB? {
@@ -92,11 +113,13 @@ struct WindowPaint: View {
     var body: some View {
         let colors = paint.shown(dark: scheme == .dark).map { Color(red: $0.x, green: $0.y, blue: $0.z) }
         ZStack {
+            if paint.plain > 0 { Color(nsColor: .windowBackgroundColor).opacity(paint.plain) }
             if !colors.isEmpty {
                 LinearGradient(colors: colors.count == 1 ? [colors[0], colors[0]] : colors, startPoint: .top, endPoint: .bottom)
-                    .opacity(paint.glass ? 0.55 : 1)
+                    .opacity(paint.cover)
             } else if let site {
                 LinearGradient(colors: [Color(nsColor: site).opacity(0.22), Color(nsColor: site).opacity(0.08)], startPoint: .top, endPoint: .bottom)
+                    .opacity(paint.cover)
                     .animation(.easeInOut(duration: 0.3), value: site)
             }
             if paint.grain > 0 { Image(decorative: Self.noise, scale: 2).resizable(resizingMode: .tile).opacity(paint.grain * 0.22) }
@@ -116,6 +139,29 @@ struct WindowPaint: View {
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                        provider: CGDataProvider(data: Data(pixels) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
     }()
+}
+
+/// What lies behind the paint: the desktop, through glass as frosted as the user likes it.
+struct WindowGlass: ViewModifier {
+    private var look = Look()
+
+    func body(content: Self.Content) -> some View {
+        let paint = look.paint
+        content
+            .background { if paint.liquid > 0 { Liquid(alpha: paint.liquid).ignoresSafeArea() } }
+            // Painted windows are opaque; a material on top would wash the paint out.
+            .containerBackground(paint.matte > 0 ? AnyShapeStyle(.ultraThinMaterial.opacity(paint.matte)) : AnyShapeStyle(.clear), for: .window)
+    }
+
+    private struct Liquid: NSViewRepresentable {
+        let alpha: Double
+        func makeNSView(context: Context) -> NSGlassEffectView {
+            let v = NSGlassEffectView()
+            v.style = .clear
+            return v
+        }
+        func updateNSView(_ v: NSGlassEffectView, context: Context) { v.alphaValue = alpha }
+    }
 }
 
 extension View {
@@ -170,9 +216,18 @@ struct AppearanceSettings: View {
                             }
                         }
                         slider(L("Strength"), look.$strength, 0.05...1, "\(Int((look.strength * 100).rounded()))%")
-                        Toggle("Let the desktop show through", isOn: look.$glass)
                     }
                     slider(L("Grain"), look.$grain, 0...1, look.grain == 0 ? L("Off") : "\(Int((look.grain * 100).rounded()))%")
+                }
+                Section("Glass") {
+                    if !look.color.isEmpty { Toggle("Let the desktop show through", isOn: look.$glass) }
+                    if look.paint.isGlass {
+                        slider(L("Transparency"), look.$clear, 0...1, "\(Int((look.clear * 100).rounded()))%")
+                        LabeledContent {
+                            Slider(value: look.$frost, in: 0...1).frame(width: 220).accessibilityLabel("Frost")
+                            Text("\(Int((look.frost * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 42, alignment: .trailing)
+                        } label: { Named(L("Frost"), look.frost < 0.25 ? L("See-through") : look.frost < 0.75 ? L("Liquid") : L("Matte")) }
+                    }
                 }
                 Section("Window") {
                     Picker("Theme", selection: $appearance) {
@@ -208,6 +263,19 @@ struct AppearanceSettings: View {
                     Picker("Favorites in a row", selection: look.$columns) { ForEach(3..<7) { Text("\($0)").tag($0) } }
                         .pickerStyle(.segmented)
                 }
+                Section("Pattern in the sidebar") {
+                    Picker("Pattern", selection: look.$art) { ForEach(ArtKind.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) } }
+                    if look.art == ArtKind.own.rawValue {
+                        TextEditor(text: look.$artOwn).font(.system(size: 11, design: .monospaced)).frame(height: 120)
+                            .accessibilityLabel("Your own")
+                        Text("Paste a picture made of letters. About 34 of them fit in a row.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !look.art.isEmpty {
+                        slider(L("Brightness"), look.$artLight, 0.1...1, "\(Int((look.artLight * 100).rounded()))%")
+                        Toggle(isOn: look.$artMoves) { Named(L("The letters light up"), L("A slow light passes through them. It rests while you are in another app and in Low Power Mode.")) }
+                    }
+                }
+                .disabled(look.onTop)
                 Section {
                     HStack {
                         Spacer()
@@ -257,6 +325,16 @@ private struct BrowserPreview: View {
     @Environment(\.colorScheme) private var scheme
     private let k = 0.4
 
+    /// Something for the glass to show: a desktop as this much frost would blur it.
+    private var desktop: some View {
+        ZStack {
+            LinearGradient(colors: [Color(hex: "F0A878")!, Color(hex: "7F93E8")!], startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(alignment: .leading, spacing: 9) { ForEach(0..<12) { i in Capsule().fill(.black.opacity(0.55)).frame(width: CGFloat(90 + i * 67 % 150), height: 4) } }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 14)
+        }
+        .blur(radius: paint.frost * 14)
+        .overlay { Rectangle().fill(.background).opacity(paint.matte * 0.6) }
+    }
+
     init(paint: Paint, width: Double, margin: Double) { (self.paint, self.width, self.margin) = (paint, width, margin) }
 
     var body: some View {
@@ -279,6 +357,7 @@ private struct BrowserPreview: View {
             Spacer(minLength: 0)
         }
         .padding(8).frame(width: width * k)
+        .background { SidebarArt(scale: 0.5) }
         .environment(\.colorScheme, paint.scheme(scheme))
 
         let strip = HStack(spacing: 4) {
@@ -299,7 +378,7 @@ private struct BrowserPreview: View {
                 if !look.sidebarRight, !look.onTop { sidebar }
                 VStack(spacing: 0) {
                     Text("blue").font(.system(size: 7, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 14).background(.primary.opacity(0.04))
-                    AgentMark(size: 44).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    FaceMark(size: 52).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .background(.background)
                 .clipShape(.rect(cornerRadius: look.corners * k))
@@ -310,11 +389,27 @@ private struct BrowserPreview: View {
             }
         }
         .background { WindowPaint(paint: paint, site: look.siteTint ? NSColor(AgentMark.blue) : nil) }
+        .background { if paint.isGlass { desktop } }
         .background(.background)
         .clipShape(.rect(cornerRadius: 10))
         .overlay { RoundedRectangle(cornerRadius: 10).stroke(.primary.opacity(0.12), lineWidth: 0.5) }
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
         .accessibilityHidden(true)
+    }
+}
+
+/// The logo, drawn.
+struct FaceMark: View {
+    let size: CGFloat
+    var body: some View {
+        Canvas { c, s in
+            let p = (s.width * 0.6 / 5).rounded(), left = ((s.width - p * 5) / 2).rounded()
+            c.fill(Path(roundedRect: CGRect(origin: .zero, size: s), cornerRadius: s.width * 0.2237), with: .color(AgentMark.blue))
+            for (y, row) in Face.rows.enumerated() { for (x, letter) in row.enumerated() {
+                if let shade = Face.shades[letter] { c.fill(Path(CGRect(x: left + CGFloat(x) * p, y: left + CGFloat(y) * p, width: p, height: p)), with: .color(shade)) }
+            } }
+        }
+        .frame(width: size, height: size).accessibilityHidden(true)
     }
 }
 

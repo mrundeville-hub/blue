@@ -7,8 +7,6 @@ struct SamesameApp: App {
     private var browser: Browser { main.store.front }
     @AppStorage(Prefs.adblock) private var adblock = true
     @AppStorage(QuitGuard.key) private var warnQuit = true
-    @AppStorage(Prefs.theme) private var theme = ""
-    @AppStorage("glass") private var glass = false
 
     var body: some Scene {
         Window("Blue", id: "main") {
@@ -169,8 +167,7 @@ extension SamesameApp {
             // A field that doesn't say what it is for makes macOS start its AutoFill helper, 11 MB until Blue quits.
             .textContentType(.URL)
             .background(WindowReader(browser: b))
-            // Painted windows are opaque; a material on top would wash the paint out.
-            .containerBackground(theme.isEmpty || glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(.clear), for: .window)
+            .modifier(WindowGlass())
     }
 }
 

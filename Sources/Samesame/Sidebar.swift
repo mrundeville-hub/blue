@@ -85,6 +85,7 @@ struct Sidebar: View {
         }
         .font(.system(size: look.text))
         .padding(.leading, 12).padding(.trailing, 8)
+        .background { SidebarArt() }
     }
 }
 
