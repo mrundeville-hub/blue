@@ -23,6 +23,7 @@ extension Tab {
     /// A new page: what the old one played is over.
     func forgetMedia() {
         media = [:]
+        typed = []
         isPlaying = false
         hasMedia = false
         pausedByUs = false

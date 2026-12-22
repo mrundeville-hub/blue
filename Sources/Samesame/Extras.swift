@@ -12,6 +12,7 @@ enum Web {
     private static func controller() -> WKUserContentController {
         let c = WKUserContentController()
         c.add(MediaHandler(), contentWorld: .defaultClient, name: "media")
+        c.add(TypedHandler(), contentWorld: .defaultClient, name: "typed")
         c.addScriptMessageHandler(PasswordHandler(), contentWorld: .defaultClient, name: "ssPassword")
         c.addScriptMessageHandler(SnippetHandler(), contentWorld: .defaultClient, name: "ssSnippet")
         c.addScriptMessageHandler(AutofillHandler(), contentWorld: .defaultClient, name: "ssAutofill")
@@ -129,6 +130,7 @@ enum Web {
         all.append(WKUserScript(source: Track.hookJS, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         all.append(WKUserScript(source: mediaJS, injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false, in: .defaultClient))
+        all.append(TypedHandler.script)
         if Prefs.showsJSONTree { all.append(JSONViewer.script) }
         for (host, boost) in boosts {
             for (source, time) in Boost.scripts(host: host, boost) {

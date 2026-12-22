@@ -954,7 +954,7 @@
 "Theme" = "Тема";
 "They answer in the chat, for tasks and for text commands. Each has its own sign-in and billing, gets Blue's browser tools and nothing else: its shell and files are closed to it." = "Они отвечают в чате, на задачи и на текстовые команды. У каждого свой вход и своя оплата; он получает инструменты браузера Blue и больше ничего: командная строка и файлы ему закрыты.";
 "They appear as macOS notifications while the site is open. Change it later in Settings → Privacy." = "Они приходят уведомлениями macOS, пока сайт открыт. Изменить можно в Настройках → Конфиденциальность.";
-"They stay in the sidebar and load again when opened. Playing ones never sleep." = "Остаются в боковой панели и загружаются, когда их откроют. Играющие не засыпают.";
+"They stay in the sidebar and load again when opened. Playing ones, and those with text you haven't sent, never sleep." = "Остаются в боковой панели и загружаются, когда их откроют. Играющие и те, где есть неотправленный текст, не засыпают.";
 "They use Blue from their own window or the terminal, over MCP and the blue command, on your own plan. Blue doesn't run them for you: Anthropic doesn't allow other apps to work through a Claude plan." = "Они работают с Blue из своего окна или терминала, через MCP и команду blue, по вашей подписке. Сам Blue их не запускает: Anthropic не разрешает другим программам работать через подписку Claude.";
 "Thinking" = "Думает";
 "This Page: %@" = "Эта страница: %@";
@@ -1329,3 +1329,8 @@
 "Translate To" = "Перевести на";
 "Hidden. To bring it back: Styles in the site panel" = "Скрыто. Вернуть: «Стили» в панели сайта";
 "There's nothing to hide here" = "Здесь нечего скрывать";
+"Favorites, pinned tabs and folders" = "Избранное, закреплённые вкладки и папки";
+"Arc's sidebar couldn't be read." = "Не удалось прочитать боковую панель Arc.";
+"Space %lld" = "Пространство %lld";
+"%lld sidebar tabs" = "вкладки панели: %lld";
+"%lld boosts" = "правки сайтов: %lld";

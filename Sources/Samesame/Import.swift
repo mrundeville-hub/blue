@@ -17,7 +17,7 @@ enum Importer {
         var safeStorage: String?
     }
 
-    enum Part: Hashable, Sendable { case bookmarks, history, passwords, cookies }
+    enum Part: Hashable, Sendable { case sidebar, boosts, bookmarks, history, passwords, cookies }
 
     struct Bookmark: Codable, Equatable {
         let folder: String
@@ -50,6 +50,9 @@ enum Importer {
         var history: [Visit] = []
         var passwords: [Password] = []
         var cookies: [Cookie] = []
+        /// Arc only (ImportArc.swift).
+        var sidebar = ArcSidebar.Contents()
+        var boosts: [String: Boost] = [:]
         var notes: [String] = []
     }
 
@@ -106,9 +109,9 @@ enum Importer {
     }
 
     /// What each kind of source can give.
-    static func parts(_ kind: Source.Kind) -> Set<Part> {
-        switch kind {
-        case .chromium: [.bookmarks, .history, .passwords, .cookies]
+    static func parts(_ source: Source) -> Set<Part> {
+        switch source.kind {
+        case .chromium: Set([.bookmarks, .history, .passwords, .cookies] + (ArcSidebar.file(source) == nil ? [] : [.sidebar]) + (ArcSidebar.boostsFolder(source) == nil ? [] : [.boosts]))
         case .firefox: [.bookmarks, .history, .cookies]
         case .safari: [.bookmarks, .history]
         }
@@ -118,6 +121,11 @@ enum Importer {
         var r = Result()
         switch source.kind {
         case .chromium:
+            if want.contains(.sidebar), let file = ArcSidebar.file(source) {
+                do { r.sidebar = try ArcSidebar.read(Data(contentsOf: file), profile: source.dir.lastPathComponent) }
+                catch { r.notes.append(L("Arc's sidebar couldn't be read.")) }
+            }
+            if want.contains(.boosts), let folder = ArcSidebar.boostsFolder(source) { r.boosts = ArcSidebar.boosts(folder) }
             if want.contains(.bookmarks) {
                 r.bookmarks = (try? chromiumBookmarks(source.dir.appending(path: "Bookmarks"), browser: source.name)) ?? []
             }
@@ -432,11 +440,11 @@ struct ImportView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sources = Importer.detect()
     @State private var selected: Importer.Source?
-    @State private var want: Set<Importer.Part> = [.bookmarks, .history, .passwords, .cookies]
+    @State private var want: Set<Importer.Part> = [.sidebar, .boosts, .bookmarks, .history, .passwords, .cookies]
     @State private var status: String?
     @State private var working = false
 
-    private var available: Set<Importer.Part> { selected.map { Importer.parts($0.kind) } ?? [] }
+    private var available: Set<Importer.Part> { selected.map(Importer.parts) ?? [] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -447,6 +455,8 @@ struct ImportView: View {
                 Picker("From", selection: $selected) {
                     ForEach(sources) { Text($0.name).tag(Optional($0)) }
                 }
+                if available.contains(.sidebar) { toggle(.sidebar, L("Favorites, pinned tabs and folders")) }
+                if available.contains(.boosts) { toggle(.boosts, L("Boosts")) }
                 toggle(.bookmarks, L("Bookmarks"))
                 toggle(.history, L("History"))
                 toggle(.passwords, L("Passwords"))
@@ -493,6 +503,8 @@ struct ImportView: View {
             switch result {
             case .success(let r):
                 var done: [String] = []
+                if parts.contains(.sidebar) { done.append(L("\(browser.importSidebar(r.sidebar)) sidebar tabs")) }
+                if parts.contains(.boosts) { done.append(L("\(browser.importBoosts(r.boosts)) boosts")) }
                 if parts.contains(.bookmarks) { done.append(L("\(browser.importBookmarks(r.bookmarks)) bookmarks")) }
                 if parts.contains(.history) { done.append(L("\(browser.importHistory(r.history)) history items")) }
                 if parts.contains(.passwords) {

@@ -399,7 +399,7 @@ struct TabsSettings: View {
                     Text("30 minutes").tag(30)
                     Text("1 hour").tag(60)
                     Text("Never").tag(0)
-                } label: { Named(L("Put unused tabs to sleep after"), L("They stay in the sidebar and load again when opened. Playing ones never sleep.")) }
+                } label: { Named(L("Put unused tabs to sleep after"), L("They stay in the sidebar and load again when opened. Playing ones, and those with text you haven't sent, never sleep.")) }
                 Picker(selection: $agentTabs) {
                     Text("15 minutes").tag(15)
                     Text("1 hour").tag(60)

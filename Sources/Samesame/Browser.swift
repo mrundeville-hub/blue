@@ -56,6 +56,9 @@ final class Tab: NSObject, Identifiable {
     var hasMedia = false
     /// What each frame plays (Frames.swift).
     @ObservationIgnored var media: [String: FrameMedia] = [:]
+    /// Frames someone typed in since the page came, and whether one is being asked about it (Unfinished.swift).
+    @ObservationIgnored var typed: [WKFrameInfo] = []
+    @ObservationIgnored var isAskedForText = false
     /// Where the text last taken from the page was selected; nil = the page itself.
     @ObservationIgnored var selectionFrame: WKFrameInfo?
     /// Navigations started and committed, and the last agent ref used: how agents know a page moved on.
@@ -1324,17 +1327,20 @@ final class Browser {
     /// not the visible split partner). The tab stays in the sidebar and reloads when opened.
     func sleepIdleTabs(now: Date = .now, after: TimeInterval? = Prefs.sleepAfter) {
         guard let after else { return }
-        for t in tabs where t.isLoaded && !isShown(t) && !t.isPlaying && !Prefs.keepsAwake(t.url?.host())
-            // An agent's tab is in use while it works there, however long ago it was opened.
-            && now.timeIntervalSince(t.lastActive) > after && (!t.agent || t.agentDoing == nil && now.timeIntervalSince(t.agentAt) > max(after, 120)) {
-            t.unload()
+        let idle: @MainActor (Tab) -> Bool = { [self] t in
+            t.isLoaded && !isShown(t) && !t.isPlaying && !Prefs.keepsAwake(t.url?.host())
+                // An agent's tab is in use while it works there, however long ago it was opened.
+                && now.timeIntervalSince(t.lastActive) > after && (!t.agent || t.agentDoing == nil && now.timeIntervalSince(t.agentAt) > max(after, 120))
         }
+        unlessUnfinished(tabs.filter(idle), still: idle) { $0.forEach { $0.unload() } }
     }
 
     func archiveStale(now: Date = .now, after: TimeInterval? = Prefs.archiveAfter) {
         guard let after else { return }
-        let stale = tabs.filter { $0.kind == .today && !$0.agent && !$0.isPrivate && !isShown($0) && now.timeIntervalSince($0.lastActive) > after }
-        archiveTabs(stale)
+        let stale: @MainActor (Tab) -> Bool = { [self] t in
+            t.kind == .today && !t.agent && !t.isPrivate && !isShown(t) && now.timeIntervalSince(t.lastActive) > after && tabs.contains { $0 === t }
+        }
+        unlessUnfinished(tabs.filter(stale), still: stale) { [self] in archiveTabs($0) }
     }
 
     /// "Clear": archive every Today tab.
