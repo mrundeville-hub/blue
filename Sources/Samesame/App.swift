@@ -1077,15 +1077,15 @@ struct TrafficLights: NSViewRepresentable {
     /// AppKit lays the titlebar out again whenever it likes (a new title, another screen, a resize, fullscreen exit),
     /// putting the bar or the buttons back: this follows them, not the reasons.
     final class Keeper: NSView {
-        var lightsHidden = false { didSet { TrafficLights.apply(lightsHidden, to: window) } }
+        var lightsHidden = false { didSet { if lightsHidden != oldValue { follow() } } }
         private var observers: [any NSObjectProtocol] = []
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             observers.forEach(NotificationCenter.default.removeObserver)
             observers = []
-            guard let window, let close = window.standardWindowButton(.closeButton), let titlebar = close.superview, let container = titlebar.superview else { return }
-            let views = [container, titlebar, close]
+            guard let window, let titlebar = window.standardWindowButton(.closeButton)?.superview, let container = titlebar.superview else { return }
+            let views = [container, titlebar] + TrafficLights.buttons(window)
             for v in views { v.postsFrameChangedNotifications = true }
             let watched: [(Notification.Name, NSObject)] = views.map { (NSView.frameDidChangeNotification, $0) } + [(NSWindow.didExitFullScreenNotification, window)]
             observers = watched.map { name, object in
@@ -1118,14 +1118,14 @@ struct TrafficLights: NSViewRepresentable {
               let titlebar = window.standardWindowButton(.closeButton)?.superview, let container = titlebar.superview else { return }
         applying = true // its own moves are told about too
         defer { applying = false }
-        let height = center * 2
+        let height = center * 2, buttons = buttons(window)
+        for b in buttons where b.isHidden != hidden { b.isHidden = hidden } // first: showing one makes AppKit lay the bar out
         container.frame = NSRect(x: 0, y: window.frame.height - height, width: window.frame.width, height: height)
         titlebar.frame = container.bounds
-        let dx = 16 - (window.standardWindowButton(.closeButton)?.frame.minX ?? 16)
-        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            guard let button = window.standardWindowButton(kind) else { continue }
-            button.isHidden = hidden
-            button.setFrameOrigin(NSPoint(x: button.frame.minX + dx, y: (height - button.frame.height) / 2))
-        }
+        for (i, b) in buttons.enumerated() { b.setFrameOrigin(NSPoint(x: 16 + 23 * CGFloat(i), y: (height - b.frame.height) / 2)) }
+    }
+
+    private static func buttons(_ window: NSWindow) -> [NSButton] {
+        [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
     }
 }
