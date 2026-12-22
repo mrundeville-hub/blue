@@ -1071,36 +1071,53 @@ struct TrafficLights: NSViewRepresentable {
     /// back/forward buttons.
     static let center: CGFloat = 26
 
-    func makeNSView(context: Context) -> NSView { NSView() }
+    func makeNSView(context: Context) -> Keeper { Keeper() }
+    func updateNSView(_ view: Keeper, context: Context) { view.lightsHidden = hidden }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        // The view joins its window after the first update; apply on the next runloop pass too.
-        Self.apply(hidden, to: view.window)
-        Task { @MainActor [weak view] in
-            guard let window = view?.window else { return }
-            Self.apply(hidden, to: window)
-            // AppKit lays the titlebar out again on resize and fullscreen exit, putting the buttons back.
-            if context.coordinator.observers.isEmpty {
-                context.coordinator.observers = [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification].map {
-                    NotificationCenter.default.addObserver(forName: $0, object: window, queue: .main) { [weak window] _ in
-                        MainActor.assumeIsolated { Self.apply(window?.standardWindowButton(.closeButton)?.isHidden ?? false, to: window) }
-                    }
+    /// AppKit lays the titlebar out again whenever it likes (a new title, another screen, a resize, fullscreen exit),
+    /// putting the bar or the buttons back: this follows them, not the reasons.
+    final class Keeper: NSView {
+        var lightsHidden = false { didSet { TrafficLights.apply(lightsHidden, to: window) } }
+        private var observers: [any NSObjectProtocol] = []
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window, let close = window.standardWindowButton(.closeButton), let titlebar = close.superview, let container = titlebar.superview else { return }
+            let views = [container, titlebar, close]
+            for v in views { v.postsFrameChangedNotifications = true }
+            let watched: [(Notification.Name, NSObject)] = views.map { (NSView.frameDidChangeNotification, $0) } + [(NSWindow.didExitFullScreenNotification, window)]
+            observers = watched.map { name, object in
+                NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.follow() } }
+            }
+            follow()
+        }
+
+        private var again = false
+        /// At once, and when AppKit is done with this turn: the rest of its moves come without a word.
+        private func follow() {
+            guard !TrafficLights.applying else { return }
+            TrafficLights.apply(lightsHidden, to: window)
+            guard !again else { return }
+            again = true
+            RunLoop.main.perform(inModes: [.common]) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.again = false
+                    TrafficLights.apply(self.lightsHidden, to: self.window)
                 }
             }
         }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var observers: [any NSObjectProtocol] = [] }
-
-    /// Something made AppKit lay the title bar out again.
-    static func keep(in window: NSWindow?) {
-        Task { @MainActor [weak window] in apply(window?.standardWindowButton(.closeButton)?.isHidden ?? false, to: window) }
-    }
+    private static var applying = false
 
     private static func apply(_ hidden: Bool, to window: NSWindow?) {
-        guard let window, !window.styleMask.contains(.fullScreen),
+        guard !applying, let window, !window.styleMask.contains(.fullScreen),
               let titlebar = window.standardWindowButton(.closeButton)?.superview, let container = titlebar.superview else { return }
+        applying = true // its own moves are told about too
+        defer { applying = false }
         let height = center * 2
         container.frame = NSRect(x: 0, y: window.frame.height - height, width: window.frame.width, height: height)
         titlebar.frame = container.bounds

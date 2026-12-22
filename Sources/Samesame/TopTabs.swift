@@ -61,7 +61,7 @@ struct TopTabs: View {
 /// by the tabs too, instead of dragging them: it is told not to while the row is there.
 private struct WindowHandle: NSViewRepresentable {
     final class Handle: NSView {
-        override func viewWillMove(toWindow new: NSWindow?) { for (w, on) in [(window, true), (new, false)] { w?.isMovable = on; TrafficLights.keep(in: w) } }
+        override func viewWillMove(toWindow new: NSWindow?) { for (w, on) in [(window, true), (new, false)] { w?.isMovable = on } }
         override func mouseDown(with event: NSEvent) { if event.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: event) } }
     }
     func makeNSView(context: Context) -> Handle { Handle() }
