@@ -1,0 +1,129 @@
+import SwiftUI
+import WebKit
+
+/// Little window: a small quick window (⌘⌥N, and where links from other apps open).
+/// Plain AppKit window so it can be opened from anywhere, including the URL event handler.
+@MainActor
+enum Little {
+    private static var window: NSWindow?
+
+    static func open(_ url: URL?, browser: Browser) {
+        window?.close()
+        let tab = Tab(url: url)
+        tab.browser = browser
+        _ = tab.webView
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 640),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                         backing: .buffered, defer: false)
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        w.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: LittleView(tab: tab) { [weak w] in w?.close() }.environment(browser).textContentType(.URL))
+        host.sizingOptions = [] // keep our size; otherwise SwiftUI stretches the window to the web view's ideal height
+        w.contentView = host
+        w.setContentSize(NSSize(width: 760, height: 640))
+        w.minSize = NSSize(width: 400, height: 300)
+        w.center()
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        window = w
+    }
+}
+
+struct LittleView: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    let close: () -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                TextField("Search or enter URL", text: $text)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onSubmit { if !text.isEmpty { tab.load(Browser.url(from: text)); focused = false } }
+                Button {
+                    browser.add(tab, select: true)
+                    close()
+                    browser.raise()
+                } label: { Icon("arrows-out-simple") }
+                .tip(L("Open in IKB"))
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .disabled(tab.url == nil)
+            }
+            .padding(.leading, 78).padding(.trailing, 12)
+            .frame(height: 30)
+            WebViewHost(webView: tab.webView)
+                .clipShape(.rect(cornerRadius: 8))
+                .padding([.horizontal, .bottom], 6)
+        }
+        .background(.ultraThinMaterial)
+        .ignoresSafeArea(.container, edges: .top) // URL row sits beside the traffic lights
+        .onAppear { if tab.url == nil { focused = true } }
+        .onChange(of: tab.url, initial: true) { if !focused { text = tab.url?.absoluteString ?? "" } }
+    }
+}
+
+/// Links from other apps (once IKB is the default browser) open in a Little window.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) {
+        DiskWriter.shared.flushNow()
+        MainActor.assumeIsolated { Updates.shared.install() }
+    }
+
+    /// Closing the window keeps IKB running (tabs stay loaded); the Dock icon brings it back.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            guard QuitGuard.shouldQuit() else { return .terminateCancel }
+            guard let b = Agent.browser else { return .terminateNow }
+            Task {
+                for t in b.tabs where !(await withCheckedContinuation { c in t.leave { c.resume(returning: $0) } }) {
+                    return sender.reply(toApplicationShouldTerminate: false) // unsaved text, and the user stays
+                }
+                b.store.quitting = true // windows closing now stay in the session
+                b.save()
+                // Never longer than a moment: a quit must quit.
+                let late = Task { try? await Task.sleep(for: .seconds(3)); if !Task.isCancelled { sender.reply(toApplicationShouldTerminate: true) } }
+                await KeptSignIns.keep()
+                await b.pauseDownloads()
+                late.cancel()
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
+    }
+
+    // SwiftUI may install its own GetURL handler during launch; installing ours after launch wins.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { Prefs.applyAppearance() }
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(handleURL(_:reply:)),
+            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
+
+    /// Path SwiftUI uses when it handles the event itself (e.g. URLs that arrive during launch).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        urls.forEach(openLittle)
+    }
+
+    @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let s = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue, let url = URL(string: s) else { return }
+        openLittle(url)
+    }
+
+    private func openLittle(_ url: URL) {
+        MainActor.assumeIsolated {
+            guard let browser = Agent.browser else { return }
+            if Prefs.linksInLittle {
+                Little.open(url, browser: browser)
+            } else {
+                browser.add(Tab(url: url), select: true)
+                browser.raise()
+            }
+        }
+    }
+}

@@ -1,0 +1,118 @@
+import Testing
+import Translation
+import WebKit
+@testable import Samesame
+
+/// What pages keep in frames, add later, or hide in their data: sound, selections, late text, YouTube's ads.
+@MainActor extension AgentReachTests {
+    func until(_ seconds: Double = 5, _ ok: @MainActor () async throws -> Bool) async throws -> Bool {
+        for _ in 0..<Int(seconds * 20) { if try await ok() { return true }; try await Task.sleep(for: .milliseconds(50)) }
+        return false
+    }
+
+    func load(_ html: String, _ base: String? = nil) async throws -> Samesame.Tab {
+        Agent.browser = b
+        Web.reinstall()
+        let t = Samesame.Tab(url: nil, lazy: true)
+        b.add(t, select: false)
+        Stage.hold(t)
+        let before = Agent.mark(t)
+        t.webView.loadHTMLString(html, baseURL: base.flatMap(URL.init))
+        await Agent.settle(t, since: before)
+        return t
+    }
+
+    @Test func youtubeAds() async throws {
+        let html = """
+            <script>var ytInitialPlayerResponse = {"adPlacements":[1],"playerAds":[1],"videoDetails":{"title":"Blue"}};</script>
+            <div class="html5-video-player"><video></video><button class="ytp-skip-ad-button" onclick="window.skipped = true"></button></div>
+            """
+        let look = """
+            const later = JSON.parse('[{"playerResponse":{"adSlots":[1],"videoDetails":{"title":"Next"}}},{"page":"watch"}]');
+            const fetched = await new Response('{"adPlacements":[1],"streamingData":1}').json();
+            document.querySelector('video').dispatchEvent(new Event('playing')); const early = !!window.skipped;
+            document.querySelector('.html5-video-player').classList.add('ad-showing');
+            document.querySelector('video').dispatchEvent(new Event('playing'));
+            return [JSON.stringify(ytInitialPlayerResponse), JSON.stringify(later), JSON.stringify(fetched), early + ' ' + !!window.skipped, JSON.parse.toString().includes('native code') + ''];
+            """
+        let t = try await load(html, "https://www.youtube.com/watch?v=1")
+        #expect(try await t.webView.callAsyncJavaScript(look, contentWorld: .page) as? [String]
+            == [#"{"videoDetails":{"title":"Blue"}}"#, #"[{"playerResponse":{"videoDetails":{"title":"Next"}}},{"page":"watch"}]"#, #"{"streamingData":1}"#, "false true", "true"])
+        // Other sites keep their data as it is.
+        let other = try await load(html, "https://notyoutube.com/")
+        #expect(try #require(await other.webView.callAsyncJavaScript(look, contentWorld: .page) as? [String])[0].contains("adPlacements"))
+    }
+
+    @Test func soundInFrames() async throws {
+        // A second of silence, looped: playing, and nothing to hear while the tests run.
+        let frame = "<audio loop></audio><script>const n = 8000, b = new DataView(new ArrayBuffer(44 + n)); const w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt()));"
+            + "w(0, 'RIFF'); b.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); w(36, 'data'); b.setUint32(40, n, true);"
+            + "for (let i = 0; i < n; i++) b.setUint8(44 + i, 128); document.querySelector('audio').src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));</script>"
+        let t = try await load("<p>story</p><iframe srcdoc=\"\(frame.replacingOccurrences(of: "\"", with: "&quot;"))\"></iframe>", "https://news.example/")
+        for _ in 0..<100 where await t.frameInfos().isEmpty { try await Task.sleep(for: .milliseconds(20)) } // a busy Mac shows the frame later
+        let info = try #require(await t.frameInfos().first)
+        #expect(!t.isPlaying)
+        _ = try await t.webView.callAsyncJavaScript("await document.querySelector('audio').play()", in: info, contentWorld: .page)
+        #expect(try await until { t.isPlaying && t.hasMedia })
+        #expect(await t.mediaState()?.playing == true)
+        t.toggleMedia()
+        #expect(try await until { !t.isPlaying && t.pausedByUs })
+        t.toggleMedia()
+        #expect(try await until { t.isPlaying })
+        b.toggleMute(t)
+        #expect(try await until { try await t.webView.callAsyncJavaScript("return document.querySelector('audio').muted", in: info, contentWorld: .page) as? Bool == true })
+        #expect(t.isPlaying) // still in the player
+        b.toggleMute(t)
+        #expect(try await until { t.media.values.contains(where: \.audible) })
+        _ = try await t.webView.evaluateJavaScript("document.querySelector('iframe').remove()")
+        #expect(try await until { !t.isPlaying })
+    }
+
+    @Test func selectionInFrames() async throws {
+        let t = try await load("<p>outside</p><iframe srcdoc=\"<textarea>five miles</textarea>\"></iframe>", "https://news.example/")
+        let info = try #require(await t.frameInfos().first)
+        _ = try await t.webView.callAsyncJavaScript("const a = document.querySelector('textarea'); a.focus(); a.setSelectionRange(0, 4)", in: info, contentWorld: .page)
+        let s = await Selection.take(t)
+        #expect(s?.text == "five" && s?.editable == true)
+        #expect(await Selection.replace(t, with: "six"))
+        #expect(try await t.webView.callAsyncJavaScript("return document.querySelector('textarea').value", in: info, contentWorld: .page) as? String == "six miles")
+    }
+
+    @Test func lateText() async throws {
+        let t = try await load("<h1> one </h1><p id=clock>at 1 am</p><code>let x</code>")
+        t.translation = .init(target: .init(identifier: "ru"))
+        var asked = 0
+        let work = Task { await Translate.run(t, b) { texts in asked += texts.count; return Dictionary(uniqueKeysWithValues: texts.map { ($0.0, $0.1.uppercased()) }) } }
+        func text() async throws -> String { try await t.webView.evaluateJavaScript("document.body.textContent") as? String ?? "" }
+        #expect(try await until { try await text() == " ONE AT 1 AMlet x" })
+        _ = try await t.webView.evaluateJavaScript("document.body.insertAdjacentHTML('beforeend', '<div><b>two</b> three</div>'); 1")
+        #expect(try await until { try await text().hasSuffix("let xTWO THREE") })
+        _ = try await t.webView.evaluateJavaScript("clock.firstChild.nodeValue = 'at 2 am'; 1")
+        #expect(try await until { try await text().contains("AT 2 AM") })
+        #expect(asked == 5) // its own writing isn't new text
+        Translate.toggle(t, b)
+        #expect(try await until { try await text() == " one at 2 amlet xtwo three" })
+        await work.value
+        #expect(!t.translated && t.translation == nil)
+    }
+}
+
+/// YOUTUBE=<video id>: the real site. What it sent, what its player got, and whether the video itself runs.
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["YOUTUBE"] != nil)) func youtubeLive() async throws {
+    let b = Browser(persist: false)
+    Agent.browser = b
+    Web.reinstall()
+    let t = Samesame.Tab(url: nil, lazy: true)
+    b.add(t, select: false)
+    Stage.hold(t)
+    t.webView.load(URLRequest(url: URL(string: "https://www.youtube.com/watch?v=\(ProcessInfo.processInfo.environment["YOUTUBE"]!)")!))
+    for i in 1...8 {
+        try await Task.sleep(for: .seconds(3))
+        if i == 2 { _ = try? await t.webView.callAsyncJavaScript("const v = document.querySelector('video'); v.muted = true; v.play()", contentWorld: .page) }
+        print("YOUTUBE", i * 3, try await t.webView.evaluateJavaScript("""
+            (() => { const v = document.querySelector('video'), p = document.querySelector('.html5-video-player'); return JSON.stringify({ title: document.title,
+              sent: [...document.scripts].some(s => s.textContent.includes('"adPlacements"') || s.textContent.includes('"adSlots"')), got: Object.keys(window.ytInitialPlayerResponse || {}).filter(k => /^ad|playerAds/.test(k)),
+              status: window.ytInitialPlayerResponse?.playabilityStatus?.status, ad: p?.classList.contains('ad-showing'), at: v?.currentTime, of: v?.duration }) })()
+            """) as? String ?? "")
+    }
+}

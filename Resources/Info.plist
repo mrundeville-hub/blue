@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.samesame.browser</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleName</key><string>IKB</string>
+<key>CFBundleDisplayName</key><string>IKB</string>
+<key>CFBundleExecutable</key><string>ikb</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>__VERSION__</string>
+<key>CFBundleVersion</key><string>__BUILD__</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSCameraUsageDescription</key><string>Websites you allow can use the camera, e.g. for video calls.</string>
+<key>NSMicrophoneUsageDescription</key><string>Websites you allow can use the microphone, e.g. for calls and voice input.</string>
+<key>NSLocationUsageDescription</key><string>Websites you allow can see where you are, e.g. for maps and delivery.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>Websites you allow can see where you are, e.g. for maps and delivery.</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
+<key>CFBundleURLTypes</key><array><dict>
+  <key>CFBundleURLName</key><string>Web site URL</string>
+  <key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array>
+</dict></array>
+</dict></plist>

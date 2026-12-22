@@ -1,0 +1,534 @@
+import SwiftUI
+
+/// Highlight: active items sit on a solid white chip with a soft shadow; idle ones are translucent.
+/// In dark mode a white chip would sit under white text, so it becomes a light frosted tint instead.
+struct SidebarChip: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let active: Bool
+    let idle: Double
+
+    func body(content: Self.Content) -> some View {
+        let dark = scheme == .dark
+        content.background {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(.white.opacity(active ? (dark ? 0.3 : 0.92) : (dark ? idle * 0.4 : idle)))
+                .shadow(color: .black.opacity(active && !dark ? 0.08 : 0), radius: 2, y: 1)
+        }
+    }
+}
+
+extension View {
+    func sidebarChip(active: Bool, idle: Double = 0) -> some View { modifier(SidebarChip(active: active, idle: idle)) }
+}
+
+struct Sidebar: View {
+    @Environment(Browser.self) private var browser
+    @State private var showDownloads = false
+    private var look = Look()
+    @AppStorage(Prefs.newTabPlace) private var place = "top"
+
+    /// Stands where the new tab will.
+    private var newTab: some View {
+        Button { browser.newTab() } label: {
+            Label { Text("New tab") } icon: { Icon("plus", size: 15) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8).frame(height: look.rowHeight)
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            NavRow()
+
+            ScrollViewReader { scroll in ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    FavoritesGrid()
+                    ForEach(browser.subfolders(of: nil)) { FolderRow(folder: $0) }
+                    ForEach(browser.sidebarRows(browser.pinned(in: nil))) { TabRow(tab: $0) }
+                    TodayDivider()
+                    if place != "bottom" { newTab }
+                    ForEach(browser.sidebarRows(browser.today)) { TabRow(tab: $0) }
+                    if place == "bottom" { newTab }
+                    // Drop below the last Today tab.
+                    Color.clear.frame(height: 40).dropTabs { browser.move($0, before: nil, kind: .today) }
+                }
+            }
+            .onChange(of: browser.selectedID) { if let id = browser.selectedID { withAnimation(.snappy) { scroll.scrollTo(id) } } }
+            }
+
+            NowPlaying()
+            AgentPill()
+            if Updates.replaces, let r = Updates.shared.new { UpdateBar(version: r.version, stage: Updates.shared.ready != nil ? .ready : Updates.shared.checking ? .coming : .failed) }
+
+            // Bottom bar: downloads on the left, new tab on the right.
+            HStack {
+                Button { showDownloads.toggle() } label: {
+                    Icon(browser.downloads.contains(where: \.running) ? "arrow-circle-down-fill" : "download-simple")
+                }
+                .tip(L("Downloads"))
+                .popover(isPresented: $showDownloads, arrowEdge: .top) { DownloadList().appScheme() }
+                Spacer()
+                if let r = Updates.shared.new, !Updates.replaces {
+                    Button { browser.add(Tab(url: r.page), select: true) } label: {
+                        Text("IKB \(r.version)").font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                            .padding(.horizontal, 7).frame(height: 18).background(AgentMark.blue, in: .capsule)
+                    }
+                    .tip(L("A new version is out"))
+                    Spacer()
+                }
+                Button { browser.newTab() } label: { Icon("plus") }.tip(L("New tab"))
+            }
+            .buttonStyle(.plain).foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.bottom, 10)
+        }
+        .font(.system(size: look.text))
+        .padding(.leading, 12).padding(.trailing, 8)
+    }
+}
+
+struct NavRow: View {
+    // Nav buttons live in each page's address bar now; this row is the traffic-light drag area.
+    var body: some View {
+        Color.clear.frame(height: 40).contentShape(.rect).gesture(WindowDragGesture())
+    }
+}
+
+struct FavoritesGrid: View {
+    @Environment(Browser.self) private var browser
+    @AppStorage("favoriteColumns") private var columns = 4
+
+    var body: some View {
+        let favorites = browser.favorites
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: columns), spacing: 9) {
+            ForEach(favorites) { tab in
+                let partner = browser.partner(of: tab)
+                Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate, size: 18)
+                    .frame(maxWidth: .infinity).frame(height: 34)
+                    .sidebarChip(active: browser.isActive(tab), idle: 0.35)
+                    .overlay(alignment: .bottomTrailing) {
+                        if partner != nil {
+                            Icon("square-split-horizontal", size: 10).foregroundStyle(.secondary).padding(4)
+                        }
+                    }
+                    .contentShape(.rect)
+                    .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
+                    .onTapGesture { browser.click(tab) }
+                    .contextMenu { TabMenu(tab: tab) }
+                    .draggable(tab.id.uuidString)
+                    .dropTabs(.before) { browser.move($0, before: tab.id, kind: .favorite) }
+            }
+        }
+        // Empty grid still accepts drops so the first favorite can be dragged in.
+        .frame(minHeight: favorites.isEmpty ? 8 : nil)
+        .dropTabs(.into) { browser.move($0, before: nil, kind: .favorite) }
+        .padding(.bottom, favorites.isEmpty ? 0 : 8)
+    }
+}
+
+/// The "——— ↓ Clear" line between pinned and Today tabs. Dropping on it pins.
+struct TodayDivider: View {
+    @Environment(Browser.self) private var browser
+
+    @State private var hover = false
+
+    /// "Kept tabs above, today's below": a plain hairline; "Clear" shows only on hover.
+    var body: some View {
+        HStack(spacing: 6) {
+            Rectangle().fill(.primary.opacity(0.1)).frame(height: 1)
+            if browser.tidying { Text("Tidying…").font(.caption).foregroundStyle(.secondary) }
+            else if hover, let undo = browser.undoTidy { Button("Undo", action: undo).buttonStyle(.plain).font(.caption).foregroundStyle(.secondary).tip(L("Put the tidied tabs back")) }
+            else if hover, browser.today.count >= 4, Prefs.on(Browse.tabs), AI.level != .off {
+                Button("Tidy") { Task { await browser.tidyTabs() } }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary).tip(L("Into folders by subject"))
+            }
+            if hover, !browser.today.isEmpty {
+                Button("Clear") { withAnimation { browser.clearToday() } }
+                    .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(height: 14)
+        .onHover { hover = $0 }
+        .padding(.horizontal, 8)
+        .contentShape(.rect)
+        .dropTabs { browser.move($0, before: nil, kind: .pinned) }
+        .contextMenu { Button("New Folder") { browser.newFolder() } }
+    }
+}
+
+struct TabRow: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    @State private var hover = false
+    private let look = Look()
+
+    var body: some View {
+        let right = browser.rowPartner(tab)
+        let partner = browser.partner(of: tab)
+        let selected = browser.isActive(tab)
+        HStack(spacing: 8) {
+            Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate)
+                .overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
+            if tab.isPrivate { Icon("eye-slash", size: 13).foregroundStyle(.secondary).tip(L("Private")) }
+            Text(tab.displayTitle).lineLimit(1)
+                .foregroundStyle(.primary)
+            if let right {
+                // Split View pair shown as one row: "A | B".
+                Rectangle().fill(.secondary.opacity(0.4)).frame(width: 1, height: 14)
+                Favicon(url: right.faviconURL)
+                Text(right.displayTitle).lineLimit(1)
+            }
+            if right == nil, let partner {
+                // Split partner sits in another section (e.g. a favorite): mark the row instead.
+                Icon("square-split-horizontal", size: 13).foregroundStyle(.secondary)
+                    .tip(L("Split View with \(partner.displayTitle)"))
+            }
+            Spacer(minLength: 0)
+            if tab.isPlaying || tab.pausedByUs {
+                Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 14) }
+                    .tip(tab.isPlaying ? L("Pause") : L("Resume"))
+            }
+            if hover {
+                // Pinned: ✕ unloads, "−" resets a pinned tab that wandered from its home URL.
+                if tab.kind != .today, tab.homeURL != nil, tab.url != tab.homeURL {
+                    Button { browser.resetToHome(tab) } label: { Icon("arrow-u-up-left", size: 14) }
+                        .tip(L("Back to pinned URL"))
+                }
+                Button { browser.close(tab, remove: true) } label: { Icon("x", size: 14) }
+                    .tip(L("Close tab"))
+            }
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary)
+        .padding(.horizontal, 8).frame(height: look.rowHeight)
+        .sidebarChip(active: selected, idle: hover ? 0.35 : 0)
+        .overlay {
+            let _ = browser.siteVersion
+            if SiteControls.has(.developer, tab.url) {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(.yellow.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            }
+        }
+        .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
+        .contentShape(.rect)
+        .onHover { hover = $0; if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
+        .tabPreview(tab)
+        .onTapGesture { browser.click(tab) }
+        .contextMenu { TabMenu(tab: tab) }
+        .draggable(tab.id.uuidString) { Text(tab.displayTitle).padding(6) }
+        .dropTabs { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
+    }
+}
+
+struct TabMenu: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+
+    var body: some View {
+        if browser.marked.count > 1, browser.marked.contains(tab.id) { MarkedMenu() } else { one }
+    }
+
+    @ViewBuilder private var one: some View {
+        Button("Copy Link") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(tab.url?.absoluteString ?? "", forType: .string)
+        }
+        Button("Duplicate") { browser.duplicate(tab) }
+        Button("Rename…") { Task { await RenameTab.ask(tab, browser) } }
+        if browser.partner(of: tab) != nil {
+            Button("Separate Split View") { browser.unsplit(tab) }
+        } else if let current = browser.selected, current.id != tab.id {
+            Button("Open in Split View") { browser.split(current, with: tab) }
+        }
+        Divider()
+        Button(tab.kind == .favorite ? "Remove from Favorites" : "Add to Favorites") {
+            browser.setKind(tab, tab.kind == .favorite ? .today : .favorite)
+        }
+        Button(tab.kind == .pinned ? "Unpin" : "Pin") { browser.setKind(tab, tab.kind == .pinned ? .today : .pinned) }
+        Menu("Move to Folder") {
+            ForEach(browser.folders) { f in
+                Button(browser.path(f)) { browser.move(tab.id, before: nil, kind: .pinned, folder: f.id) }
+            }
+            if !browser.folders.isEmpty { Divider() }
+            Button("New Folder") { browser.newFolder(with: tab) }
+        }
+        if tab.folder != nil {
+            Button("Remove from Folder") { browser.move(tab.id, before: nil, kind: .pinned) }
+        }
+        if tab.kind != .today, tab.url != tab.homeURL {
+            Button("Back to Pinned URL") { browser.resetToHome(tab) }
+        }
+        Divider()
+        if tab.kind != .today, tab.isLoaded {
+            Button("Unload") { browser.close(tab) } // keep it in the sidebar, free its memory
+        }
+        if !tab.agent, tab.url != nil { Button("Move to New Window") { browser.newWindow(with: tab) } }
+        if tab.agent { Button("Keep (move to Today)") { (tab.agent, tab.windowID) = (false, browser.id); browser.save() } }
+        Button("Close") { browser.close(tab, remove: true) }
+        if tab.kind == .today, !tab.agent, browser.today.count > 1 {
+            Button("Close Other Tabs") { browser.closeOtherTabs(than: tab) }
+            if browser.today.last !== tab { Button("Close Tabs Below") { browser.closeTabsBelow(tab) } }
+        }
+    }
+}
+
+struct ArchiveList: View {
+    @Environment(Browser.self) private var browser
+    @State private var query = ""
+
+    var body: some View {
+        let items = browser.archive.filter {
+            query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.url.absoluteString.localizedCaseInsensitiveContains(query)
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Search archive", text: $query).textFieldStyle(.roundedBorder)
+            if items.isEmpty {
+                Text("Nothing archived").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding()
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(items) { item in
+                        HStack(spacing: 8) {
+                            Favicon(url: item.url.host().flatMap { URL(string: "https://\($0)/favicon.ico") })
+                            Text(item.title).lineLimit(1)
+                            Spacer()
+                            Text(item.date, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 6).frame(height: 28)
+                        .contentShape(.rect)
+                        .onTapGesture { browser.unarchive(item) }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 360, height: 400)
+    }
+}
+
+/// Small colored dot marking a tab's profile (none for the default profile).
+struct ProfileDot: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+
+    var body: some View {
+        if let p = browser.profile(tab.profile) {
+            Circle().fill(Color(hex: p.color) ?? .gray).frame(width: 7, height: 7)
+                .overlay { Circle().stroke(.white, lineWidth: 1) }
+                .offset(x: 3, y: 3)
+                .tip(p.name)
+        }
+    }
+}
+
+struct Favicon: View {
+    let url: URL?
+    /// Private tabs: keep the icon in memory only (no disk cache, no shared URL cache).
+    var ephemeral = false
+    var size: CGFloat = 16
+    @AppStorage(Prefs.tabIcons) private var icons = "site"
+
+    var body: some View {
+        Group {
+            if icons == "letters", let letter = Self.letter(url) {
+                Text(letter.0).font(.system(size: size * 0.68, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+                    .frame(width: size, height: size).background(letter.1, in: .rect(cornerRadius: size * 0.25))
+            } else if url?.scheme == "samesame" {
+                Icon(["history": "clock-counter-clockwise", "bookmarks": "bookmark-simple", "agents": "file-text"][url?.host()] ?? "gear")
+            } else if let image = Favicons.shared.image(for: url, ephemeral: ephemeral) {
+                Image(nsImage: image).resizable().interpolation(.high)
+            } else {
+                Icon("globe-simple").foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    /// The site's first letter on a color of its own, the same every time (Settings → Appearance).
+    static func letter(_ url: URL?) -> (String, Color)? {
+        guard url?.scheme?.hasPrefix("http") == true, let c = Tab.site(url).first else { return nil }
+        let hue = Double(Tab.site(url).unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % 360) / 360
+        return (c.uppercased(), Color(hue: hue, saturation: 0.55, brightness: 0.68))
+    }
+}
+
+extension View {
+    func dropTabs(_ mark: DropTabs.Mark = .above, _ perform: @escaping (UUID) -> Void) -> some View { modifier(DropTabs(mark: mark, perform: perform)) }
+}
+
+/// A pinned folder: collapsible, drop tabs on it, rename inline.
+struct FolderRow: View {
+    @Environment(Browser.self) private var browser
+    let folder: Folder
+    @State private var renaming = false
+    @State private var choosing = false
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        // A collapsed folder still shows its selected tab.
+        let tabs = browser.pinned(in: folder.id).filter { folder.open || $0.id == browser.selectedID }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Icon(folder.icon ?? (folder.open ? "folder-open" : "folder-fill")).frame(width: 16)
+                if renaming {
+                    TextField("Folder", text: $name).textFieldStyle(.plain).focused($focused)
+                        .onSubmit { commit() }
+                        .onChange(of: focused) { if !focused { commit() } }
+                } else {
+                    Text(folder.name).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if let n = folder.items?.filter({ !$0.read }).count, n > 0 { Text("\(n)").font(.caption).monospacedDigit() }
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8).frame(height: 32)
+            .contentShape(.rect)
+            // Single tap only (a double-tap handler would delay every click); rename is in the context menu.
+            .onTapGesture { withAnimation(.snappy) { browser.updateFolder(folder.id) { $0.open.toggle() } } }
+            .contextMenu {
+                Button("Rename") { startRename() }
+                Button("Change Icon…") { choosing = true }
+                if AI.level != .off, folder.feed == nil, !browser.pinned(in: folder.id).isEmpty { Button("Name from Its Tabs") { Task { await browser.nameFolder(folder.id) } } }
+                if folder.feed != nil {
+                    Button("Refresh") { browser.refreshFeeds(only: folder.id) }
+                    Button("Mark All as Read") { browser.updateFolder(folder.id) { f in f.items = f.items?.map { var i = $0; i.read = true; return i } } }
+                }
+                Button("New Folder Inside") { browser.newFolder(in: folder.id) }
+                Button("Delete Folder") { browser.deleteFolder(folder.id) }
+            }
+            .dropTabs(.into) { browser.move($0, before: nil, kind: .pinned, folder: folder.id) }
+            .popover(isPresented: $choosing, arrowEdge: .trailing) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 4), count: 6), spacing: 4) {
+                    ForEach(Icon.forFolders, id: \.self) { name in
+                        let own = name == "folder-fill" ? nil : name // the plain folder opens and closes
+                        Button { browser.updateFolder(folder.id) { $0.icon = own }; choosing = false } label: {
+                            Icon(name, size: 18).frame(width: 32, height: 32)
+                                .background(folder.icon == own ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 8)).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(10)
+            }
+
+            ForEach(browser.subfolders(of: folder.id).filter { folder.open || browser.folder($0.id, holds: browser.selectedID) }) {
+                FolderRow(folder: $0).padding(.leading, 14)
+            }
+            ForEach(browser.sidebarRows(tabs)) { TabRow(tab: $0).padding(.leading, 14) }
+            if folder.open { ForEach(folder.items ?? []) { FeedRow(item: $0, folder: folder.id).padding(.leading, 14) } }
+        }
+        .onAppear {
+            if browser.freshFolder == folder.id {
+                browser.freshFolder = nil
+                startRename()
+            }
+        }
+    }
+
+    private func startRename() {
+        name = folder.name
+        renaming = true
+        focused = true
+    }
+
+    private func commit() {
+        guard renaming else { return }
+        renaming = false
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if !n.isEmpty { browser.updateFolder(folder.id) { $0.name = n } }
+    }
+}
+
+struct DownloadList: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Downloads").font(.headline)
+                Spacer()
+                Button("Clear") { browser.downloads.removeAll(where: \.done) }
+                    .disabled(!browser.downloads.contains(where: \.done))
+            }
+            if browser.downloads.isEmpty {
+                Text("No downloads").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding()
+            }
+            ForEach(browser.downloads) { DownloadRow(item: $0) }
+        }
+        .padding(12)
+        .frame(width: 320)
+    }
+}
+
+/// Hover card: rest the pointer on a tab and its title and site show beside it.
+struct TabPreview: ViewModifier {
+    let tab: Tab
+    @State private var shown = false
+    @State private var overTab = false
+    @State private var overCard = false
+    @State private var pending: Task<Void, Never>?
+
+    /// Opens after a rest on the tab; stays while the pointer travels into the card (its Play/Pause is clickable).
+    private func update() {
+        pending?.cancel()
+        let want = overTab || overCard
+        guard want != shown else { return }
+        pending = Task {
+            try? await Task.sleep(for: .milliseconds(want ? 650 : 250))
+            if !Task.isCancelled { shown = want }
+        }
+    }
+
+    func body(content: Self.Content) -> some View { // Self.: `Content` alone is our page view
+        content
+            .onHover { overTab = $0; update() }
+            .popover(isPresented: $shown, arrowEdge: .trailing) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(tab.displayTitle).font(.system(size: 14, weight: .medium)).lineLimit(2)
+                    HStack(spacing: 6) {
+                        Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate)
+                        Text(tab.url.map { AddressBar.parts($0) }.map { $0.0 + $0.1 } ?? "")
+                            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    if tab.hasMedia || tab.isPlaying || tab.pausedByUs { MediaRow(tab: tab) }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(maxWidth: 320, alignment: .leading)
+                .onHover { overCard = $0; update() }
+                .onDisappear { overCard = false }
+                .appScheme()
+            }
+    }
+}
+
+/// "Paused · 3m left" + Play/Pause, read from the page when the card opens.
+private struct MediaRow: View {
+    let tab: Tab
+    @State private var state: (playing: Bool, left: Double)?
+
+    var body: some View {
+        HStack {
+            if let state {
+                Text(state.playing ? "Playing" : "Paused") + Text(Self.left(state.left).map { " · \($0)" } ?? "")
+            }
+            Spacer(minLength: 16)
+            Button(state?.playing == true ? "Pause" : "Play") {
+                tab.playPause()
+                Task { try? await Task.sleep(for: .milliseconds(250)); state = await tab.mediaState() }
+            }
+            .buttonStyle(.bordered).controlSize(.large)
+        }
+        .font(.callout).foregroundStyle(.secondary)
+        .padding(.top, 8)
+        .task { state = await tab.mediaState() }
+    }
+
+    static func left(_ s: Double) -> String? {
+        guard s >= 0 else { return nil }
+        let m = Int(s / 60)
+        return m >= 60 ? L("\(m / 60)h \(m % 60)m left") : m > 0 ? L("\(m)m left") : L("\(Int(s))s left")
+    }
+}
+
+extension View {
+    func tabPreview(_ tab: Tab) -> some View { modifier(TabPreview(tab: tab)) }
+}

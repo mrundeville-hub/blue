@@ -1,0 +1,144 @@
+import Foundation
+import SQLite3
+
+/// Browsing history in SQLite (history.db): a page load writes one row instead of re-encoding the whole
+/// history, and nothing but query results lives in memory.
+@MainActor
+final class HistoryStore {
+    private var db: OpaquePointer?
+    private static let keep = 20_000
+
+    /// `":memory:"` for tests.
+    init(path: String) {
+        guard sqlite3_open(path, &db) == SQLITE_OK else { return }
+        exec("""
+            PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
+            CREATE TABLE IF NOT EXISTS visits (url TEXT PRIMARY KEY, host TEXT, title TEXT, count INTEGER, last REAL, key TEXT);
+            CREATE INDEX IF NOT EXISTS visits_last ON visits(last);
+            CREATE TABLE IF NOT EXISTS steps (id INTEGER PRIMARY KEY, at REAL, session TEXT, agent TEXT, task TEXT, tool TEXT, what TEXT, url TEXT, title TEXT, result TEXT, detail TEXT, key TEXT);
+            DELETE FROM visits WHERE url IN (SELECT url FROM visits ORDER BY last DESC LIMIT -1 OFFSET \(Self.keep));
+            """)
+    }
+
+    /// Lowercased "title url", made in Swift: SQLite's lower() only knows ASCII (Cyrillic titles).
+    private static func key(_ url: URL, _ title: String) -> String { (title + " " + url.absoluteString).lowercased() }
+
+    func record(_ url: URL, title: String, now: Date = .now) {
+        run("""
+            INSERT INTO visits VALUES (?1, ?2, ?3, 1, ?4, ?5) ON CONFLICT(url) DO UPDATE SET count = count + 1, last = ?4,
+            title = CASE WHEN ?3 <> '' THEN ?3 ELSE title END, key = CASE WHEN ?3 <> '' THEN ?5 ELSE key END
+            """, [url.absoluteString, url.host()?.lowercased() ?? "", title, now.timeIntervalSince1970, Self.key(url, title)])
+    }
+
+    /// Imported visits: counts add up, the later time wins. Returns how many URLs were new.
+    @discardableResult func merge(_ visits: [Visit]) -> Int {
+        let before = count
+        exec("BEGIN")
+        for v in visits {
+            run("""
+                INSERT INTO visits VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(url) DO UPDATE SET count = count + ?4, last = max(last, ?5)
+                """, [v.url.absoluteString, v.url.host()?.lowercased() ?? "", v.title, v.count, v.last.timeIntervalSince1970, Self.key(v.url, v.title)])
+        }
+        exec("COMMIT")
+        return count - before
+    }
+
+    /// Address-bar matches: host-prefix matches first ("gi" → github.com), then the most visited.
+    func search(_ q: String, limit: Int = 8) -> [Visit] {
+        select("""
+            SELECT url, title, count, last FROM visits WHERE instr(key, ?1) > 0
+            ORDER BY (instr(host, ?1) = 1 OR instr(host, 'www.' || ?1) = 1) DESC, count DESC LIMIT ?2
+            """, [q.lowercased(), limit])
+    }
+
+    /// The most visited sites since `since`, each by its most visited page.
+    func frequent(since: Date = .now - 30 * 86400, limit: Int = 12) -> [Visit] {
+        select("SELECT url, title, max(count), last FROM visits WHERE last > ?1 AND host <> '' GROUP BY host ORDER BY sum(count) DESC LIMIT ?2",
+               [since.timeIntervalSince1970, limit])
+    }
+
+    /// The History page: newest first, optionally filtered.
+    func recent(matching q: String = "", limit: Int = 5000) -> [Visit] {
+        select("SELECT url, title, count, last FROM visits WHERE ?1 = '' OR instr(key, ?1) > 0 ORDER BY last DESC LIMIT ?2",
+               [q.lowercased(), limit])
+    }
+
+    func delete(_ urls: Set<URL>) {
+        exec("BEGIN")
+        for u in urls { for t in ["visits", "steps"] { run("DELETE FROM \(t) WHERE url = ?1", [u.absoluteString]) } }
+        exec("COMMIT")
+    }
+
+    /// Pages last seen since then, and what agents did there: the same addresses are in it.
+    func clear(since: Date = .distantPast) {
+        run("DELETE FROM visits WHERE last >= ?1", [since.timeIntervalSince1970])
+        run("DELETE FROM steps WHERE at >= ?1", [since.timeIntervalSince1970])
+    }
+
+    var count: Int {
+        guard let s = prepare("SELECT count(*) FROM visits", []) else { return 0 }
+        defer { sqlite3_finalize(s) }
+        return sqlite3_step(s) == SQLITE_ROW ? Int(sqlite3_column_int64(s, 0)) : 0
+    }
+
+    // MARK: What agents did (Journal)
+
+    func add(_ s: AgentStep) {
+        run("INSERT INTO steps VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            [s.date.timeIntervalSince1970, s.session, s.agent, s.task, s.tool, s.what, s.url, s.title, s.result, s.detail, [s.words, s.agent, s.task, s.title, s.url].joined(separator: " ").lowercased()])
+    }
+
+    /// Newest first.
+    func steps(matching q: String = "", limit: Int = 2000) -> [AgentStep] {
+        guard let s = prepare("SELECT id, at, session, agent, task, tool, what, url, title, result, detail FROM steps WHERE ?1 = '' OR instr(key, ?1) > 0 ORDER BY id DESC LIMIT ?2", [q.lowercased(), limit]) else { return [] }
+        defer { sqlite3_finalize(s) }
+        func text(_ i: Int32) -> String { sqlite3_column_text(s, i).map { String(cString: $0) } ?? "" }
+        var out: [AgentStep] = []
+        while sqlite3_step(s) == SQLITE_ROW {
+            out.append(AgentStep(id: sqlite3_column_int64(s, 0), date: Date(timeIntervalSince1970: sqlite3_column_double(s, 1)), session: text(2), agent: text(3), task: text(4),
+                                 tool: text(5), what: text(6), url: text(7), title: text(8), result: text(9), detail: text(10)))
+        }
+        return out
+    }
+
+    /// Without a date: all of them.
+    func clearSteps(before: Date = .distantFuture) { run("DELETE FROM steps WHERE at < ?1", [before.timeIntervalSince1970]) }
+
+    // MARK: SQLite
+
+    private func exec(_ sql: String) { sqlite3_exec(db, sql, nil, nil, nil) }
+
+    private func prepare(_ sql: String, _ args: [Any]) -> OpaquePointer? {
+        var s: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &s, nil) == SQLITE_OK else { return nil }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        for (i, a) in args.enumerated() {
+            let n = Int32(i + 1)
+            switch a {
+            case let v as String: sqlite3_bind_text(s, n, v, -1, transient)
+            case let v as Int: sqlite3_bind_int64(s, n, Int64(v))
+            case let v as Double: sqlite3_bind_double(s, n, v)
+            default: sqlite3_bind_null(s, n)
+            }
+        }
+        return s
+    }
+
+    private func run(_ sql: String, _ args: [Any]) {
+        let s = prepare(sql, args)
+        sqlite3_step(s)
+        sqlite3_finalize(s)
+    }
+
+    private func select(_ sql: String, _ args: [Any]) -> [Visit] {
+        guard let s = prepare(sql, args) else { return [] }
+        defer { sqlite3_finalize(s) }
+        var out: [Visit] = []
+        while sqlite3_step(s) == SQLITE_ROW {
+            guard let u = sqlite3_column_text(s, 0), let url = URL(string: String(cString: u)) else { continue }
+            out.append(Visit(url: url, title: sqlite3_column_text(s, 1).map { String(cString: $0) } ?? "",
+                             count: Int(sqlite3_column_int64(s, 2)), last: Date(timeIntervalSince1970: sqlite3_column_double(s, 3))))
+        }
+        return out
+    }
+}
