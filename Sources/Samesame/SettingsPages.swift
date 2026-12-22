@@ -362,6 +362,7 @@ struct TabsSettings: View {
     @AppStorage(Prefs.archiveHours) private var archive = 12
     @AppStorage(Prefs.sleepMinutes) private var sleep = 10
     @AppStorage(Prefs.newTabPlace) private var place = "top"
+    @AppStorage(Prefs.nestTabs) private var nest = false
     @AppStorage(Prefs.peekKey) private var peek = "shift"
     @AppStorage(Prefs.agentTabMinutes) private var agentTabs = 60
     @AppStorage("autoPiP") private var autoPiP = true
@@ -380,6 +381,8 @@ struct TabsSettings: View {
                     Text("At the bottom").tag("bottom")
                     Text("After the current one").tag("after")
                 } label: { Named(L("New tabs open"), L("Links opened in a new tab too.")) }
+                Toggle(isOn: $nest) { Named(L("Nest links under their page"), L("A link opened in a new tab stands under the tab it came from. Click the arrow to fold them away.")) }
+                    .onChange(of: nest) { if !nest { Agent.browser?.store.windows.forEach { $0.flatten() } } }
             }
             Section {
                 Picker(selection: $archive) {

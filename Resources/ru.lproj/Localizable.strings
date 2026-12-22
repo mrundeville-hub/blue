@@ -1091,7 +1091,7 @@
 "ai off on chat line ask artificial intelligence" = "ии выключить включить чат строка спросить нейросеть искусственный интеллект";
 "answer OK to “%@”" = "ответить «ОК» на «%@»";
 "answer the page in tab %lld" = "ответить странице во вкладке %lld";
-"new tab position top bottom next archive sleep picture in picture pip tidy titles energy saver battery awake peek agent close media player" = "новая вкладка место сверху снизу после архив сон картинка в картинке заголовки батарея закрыть плеер агент подглядывать";
+"new tab position top bottom next nested tree archive sleep picture in picture pip tidy titles energy saver battery awake peek agent close media player" = "новая вкладка место сверху снизу после вложенные дерево архив сон картинка в картинке заголовки батарея закрыть плеер агент подглядывать";
 "bringing things from other sites" = "перенос с других сайтов";
 "buttons it can't name" = "кнопки без названия";
 "camera" = "камера";
@@ -1105,7 +1105,7 @@
 "close your tab “%@”" = "закрыть вашу вкладку «%@»";
 "cookies history cache camera microphone location certificates sign-ins fraud phishing safe browsing" = "cookies куки история кэш камера микрофон мошенники фишинг безопасность геопозиция сертификаты вход";
 "css js custom site" = "свой сайт стили скрипт";
-"dark light theme color tint gradient glass grain sidebar right left width density text size corners margin favorites preset style look bookmarks bar letters icons" = "тёмная светлая тема цвет стекло зерно панель справа слева ширина плотность размер текста углы поля избранное закладки буквы значки обои";
+"dark light theme color tint gradient glass grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons" = "тёмная светлая тема цвет стекло зерно панель справа слева сверху горизонтальные ширина плотность размер текста углы поля избранное закладки буквы значки обои";
 "default browser downloads folder login startup awake sleep quit warn hotkey show hide" = "основной по умолчанию загрузки папка вход запуск сон выход предупреждать клавиши показать скрыть язык русский английский";
 "deleting" = "удаление";
 "everything" = "всё";
@@ -1274,3 +1274,9 @@
 "Fastest" = "Очень быстро";
 "Clear the Last Hour of History" = "Очистить историю за последний час";
 "Open Beside" = "Открыть рядом";
+"Nest links under their page" = "Ссылки под своей страницей";
+"A link opened in a new tab stands under the tab it came from. Click the arrow to fold them away." = "Ссылка, открытая в новой вкладке, встаёт под той, откуда пришла. Стрелка сворачивает их.";
+"Show nested tabs" = "Показать вложенные вкладки";
+"Hide nested tabs" = "Скрыть вложенные вкладки";
+"Close with Nested Tabs" = "Закрыть вместе с вложенными";
+"Top" = "Сверху";

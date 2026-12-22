@@ -1,0 +1,132 @@
+import SwiftUI
+
+// Settings → Appearance → Side → Top: the tabs in one row over the page, instead of the sidebar.
+
+struct TopTabs: View {
+    static let height: CGFloat = 44
+    @Environment(Browser.self) private var browser
+    @State private var showDownloads = false
+    private var look = Look()
+
+    /// Tabs share the row; narrower than this they scroll.
+    static func width(_ room: CGFloat, _ count: Int) -> CGFloat { min(200, max(84, (room - 34) / CGFloat(max(count, 1)) - 4)) }
+
+    var body: some View {
+        let kept = browser.favorites + browser.sidebarRows(browser.pinned(in: nil)), folders = browser.subfolders(of: nil)
+        HStack(spacing: 4) {
+            ForEach(kept) { TopTab(tab: $0, width: nil) }
+            ForEach(folders) { TopFolder(folder: $0) }
+            if !kept.isEmpty || !folders.isEmpty { Rectangle().fill(.primary.opacity(0.12)).frame(width: 1, height: 16).padding(.horizontal, 4) }
+            GeometryReader { g in
+                let today = browser.sidebarRows(browser.today), width = Self.width(g.size.width, today.count)
+                HStack(spacing: 4) {
+                    ScrollViewReader { scroll in
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 4) { ForEach(today) { TopTab(tab: $0, width: width) } }.frame(height: g.size.height)
+                        }
+                        .scrollIndicators(.never)
+                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                        .frame(width: max(0, min(g.size.width - 32, CGFloat(today.count) * (width + 4) - 4)))
+                        .onChange(of: browser.selectedID) { if let id = browser.selectedID { withAnimation(.snappy) { scroll.scrollTo(id) } } }
+                    }
+                    Button { browser.newTab() } label: { Icon("plus", size: 15).frame(width: 28, height: 28).contentShape(.rect) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).tip(L("New tab"))
+                        .dropTabs(.before) { browser.move($0, before: nil, kind: .today) }
+                }
+                .frame(height: g.size.height)
+            }
+            AgentPill(top: true).frame(maxWidth: 160).fixedSize(horizontal: true, vertical: false)
+            if let r = Updates.shared.new, !Updates.replaces || Updates.shared.ready != nil {
+                Button { if Updates.replaces { Updates.shared.restart() } else { browser.add(Tab(url: r.page), select: true) } } label: {
+                    Text(Updates.replaces ? L("Restart") : "Blue \(r.version)").font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                        .padding(.horizontal, 8).frame(height: 20).background(AgentMark.blue, in: .capsule)
+                }
+                .tip(Updates.replaces ? L("Blue \(r.version) is ready") : L("A new version is out"))
+            }
+            Button { showDownloads.toggle() } label: {
+                Icon(browser.downloads.contains(where: \.running) ? "arrow-circle-down-fill" : "download-simple").frame(width: 28, height: 28).contentShape(.rect)
+            }
+            .foregroundStyle(.secondary).tip(L("Downloads"))
+            .popover(isPresented: $showDownloads, arrowEdge: .bottom) { DownloadList().appScheme() }
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: look.text - 1))
+        .padding(.leading, 86).padding(.trailing, 10) // the traffic lights stand at the left
+        .padding(.top, 8).frame(height: Self.height)
+        .background { WindowHandle() }
+    }
+}
+
+/// The row's empty places move the window. The row lies where a title bar would be, so macOS itself would move the window
+/// by the tabs too, instead of dragging them: it is told not to while the row is there.
+private struct WindowHandle: NSViewRepresentable {
+    final class Handle: NSView {
+        override func viewWillMove(toWindow new: NSWindow?) { for (w, on) in [(window, true), (new, false)] { w?.isMovable = on; TrafficLights.keep(in: w) } }
+        override func mouseDown(with event: NSEvent) { if event.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: event) } }
+    }
+    func makeNSView(context: Context) -> Handle { Handle() }
+    func updateNSView(_ view: Handle, context: Context) {}
+}
+
+/// `width: nil`: only the icon, for favorites and pinned tabs.
+private struct TopTab: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    let width: CGFloat?
+    @State private var hover = false
+
+    var body: some View {
+        let active = browser.isActive(tab), partner = browser.rowPartner(tab)
+        HStack(spacing: 6) {
+            Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate).overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
+            if let partner { Favicon(url: partner.faviconURL, ephemeral: partner.isPrivate) }
+            if width != nil {
+                if tab.isPrivate { Icon("eye-slash", size: 12).foregroundStyle(.secondary) }
+                Text(tab.displayTitle).lineLimit(1)
+                Spacer(minLength: 0)
+                if tab.isPlaying || tab.pausedByUs {
+                    Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 13) }
+                        .foregroundStyle(.secondary).accessibilityLabel(tab.isPlaying ? "Pause" : "Resume")
+                }
+                if hover || active { Button { browser.close(tab, remove: true) } label: { Icon("x", size: 12) }.foregroundStyle(.secondary).accessibilityLabel("Close tab") }
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8).frame(width: width, height: 28)
+        .sidebarChip(active: active, idle: hover || width == nil ? 0.35 : 0)
+        .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
+        .contentShape(.rect)
+        .onHover { hover = $0; if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
+        .tabPreview(tab, edge: .bottom)
+        .onTapGesture { browser.click(tab) }
+        .contextMenu { TabMenu(tab: tab) }
+        .draggable(tab.id.uuidString) { Text(tab.displayTitle).padding(6) }
+        .dropTabs(.before) { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
+        .accessibilityElement(children: .contain).accessibilityLabel(tab.displayTitle)
+    }
+}
+
+/// A folder opens under its name, as it looks in the sidebar.
+private struct TopFolder: View {
+    @Environment(Browser.self) private var browser
+    let folder: Folder
+    @State private var open = false
+
+    private func show() {
+        if !folder.open { browser.updateFolder(folder.id) { $0.open = true } }
+        open = true
+    }
+
+    var body: some View {
+        Button(action: show) {
+            HStack(spacing: 6) { Icon(folder.icon ?? "folder-fill"); Text(folder.name).lineLimit(1).frame(maxWidth: 90).fixedSize() }
+                .foregroundStyle(.secondary).padding(.horizontal, 8).frame(height: 28)
+                .sidebarChip(active: browser.folder(folder.id, holds: browser.selectedID), idle: 0.35).contentShape(.rect)
+        }
+        .dropTabs(.into) { browser.move($0, before: nil, kind: .pinned, folder: folder.id) }
+        .onAppear { if browser.freshFolder == folder.id { show() } } // its name waits to be typed
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            ScrollView { FolderRow(folder: folder).padding(8) }.frame(width: 280).frame(maxHeight: 420).fixedSize(horizontal: false, vertical: true).appScheme()
+        }
+    }
+}

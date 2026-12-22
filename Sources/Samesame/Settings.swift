@@ -32,6 +32,8 @@ enum Prefs {
     static let videoTranslation = "videoTranslation"
     static let littleAnywhere = "littleAnywhere" // the New Little Window keys work in any app
     static let peekKey = "peekKey" // "shift" | "option" | "off"
+    static let nestTabs = "nestTabs"
+    static var nestsTabs: Bool { d.bool(forKey: nestTabs) }
     static let newTabPlace = "newTabPlace" // "top" | "bottom" | "after"
     static let agentTabMinutes = "agentTabMinutes" // 0 = never
     static let mediaPlayer = "mediaPlayer"
@@ -314,10 +316,10 @@ struct SettingsView: View {
             switch self {
             case .general: "default browser downloads folder login startup awake sleep quit warn hotkey show hide"
             case .field: "search engine google yandex suggestions site search calculator emoji recent frequent address bar"
-            case .appearance: "dark light theme color tint gradient glass grain sidebar right left width density text size corners margin favorites preset style look bookmarks bar letters icons"
+            case .appearance: "dark light theme color tint gradient glass grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons"
             case .websites: "page size zoom font minimum translate video vot voice subtitles smooth 120 hz scrolling frame rate notifications"
             case .reading: "reader mode theme sepia paper font spacing justify margins wide article"
-            case .tabs: "new tab position top bottom next archive sleep picture in picture pip tidy titles energy saver battery awake peek agent close media player"
+            case .tabs: "new tab position top bottom next nested tree archive sleep picture in picture pip tidy titles energy saver battery awake peek agent close media player"
             case .shortcuts: "keyboard keys hotkey"
             case .ai: "ai off on chat line ask artificial intelligence"
             case .models: "models claude api key command code codex mcp effort provider subscription"

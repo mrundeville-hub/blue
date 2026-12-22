@@ -48,7 +48,7 @@ struct Sidebar: View {
                     ForEach(browser.sidebarRows(browser.pinned(in: nil))) { TabRow(tab: $0) }
                     TodayDivider()
                     if place != "bottom" { newTab }
-                    ForEach(browser.sidebarRows(browser.today)) { TabRow(tab: $0) }
+                    ForEach(browser.todayRows) { r in TabRow(tab: r.tab, inside: r.inside).padding(.leading, CGFloat(min(r.depth, 4)) * 14) }
                     if place == "bottom" { newTab }
                     // Drop below the last Today tab.
                     Color.clear.frame(height: 40).dropTabs { browser.move($0, before: nil, kind: .today) }
@@ -159,6 +159,8 @@ struct TodayDivider: View {
 struct TabRow: View {
     @Environment(Browser.self) private var browser
     let tab: Tab
+    /// Tabs standing under it.
+    var inside = 0
     @State private var hover = false
     private let look = Look()
 
@@ -187,6 +189,12 @@ struct TabRow: View {
             if tab.isPlaying || tab.pausedByUs {
                 Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 14) }
                     .tip(tab.isPlaying ? L("Pause") : L("Resume"))
+            }
+            if inside > 0, hover || tab.collapsed {
+                Button { withAnimation(.snappy) { tab.collapsed.toggle() }; browser.save() } label: {
+                    HStack(spacing: 2) { if tab.collapsed { Text("\(inside)").font(.caption).monospacedDigit() }; Icon(tab.collapsed ? "caret-down" : "caret-up", size: 12) }.contentShape(.rect)
+                }
+                .tip(tab.collapsed ? L("Show nested tabs") : L("Hide nested tabs"))
             }
             if hover {
                 // Pinned: ✕ unloads, "−" resets a pinned tab that wandered from its home URL.
@@ -263,6 +271,8 @@ struct TabMenu: View {
         if !tab.agent, tab.url != nil { Button("Move to New Window") { browser.newWindow(with: tab) } }
         if tab.agent { Button("Keep (move to Today)") { (tab.agent, tab.windowID) = (false, browser.id); browser.save() } }
         Button("Close") { browser.close(tab, remove: true) }
+        let nested = tab.kind == .today ? browser.nested(in: tab) : []
+        if !nested.isEmpty { Button("Close with Nested Tabs") { (nested.reversed() + [tab]).forEach { browser.close($0) } } }
         if tab.kind == .today, !tab.agent, browser.today.count > 1 {
             Button("Close Other Tabs") { browser.closeOtherTabs(than: tab) }
             if browser.today.last !== tab { Button("Close Tabs Below") { browser.closeTabsBelow(tab) } }
@@ -462,6 +472,7 @@ struct DownloadList: View {
 /// Hover card: rest the pointer on a tab and its title and site show beside it.
 struct TabPreview: ViewModifier {
     let tab: Tab
+    var edge = Edge.trailing
     @State private var shown = false
     @State private var overTab = false
     @State private var overCard = false
@@ -481,7 +492,7 @@ struct TabPreview: ViewModifier {
     func body(content: Self.Content) -> some View { // Self.: `Content` alone is our page view
         content
             .onHover { overTab = $0; update() }
-            .popover(isPresented: $shown, arrowEdge: .trailing) {
+            .popover(isPresented: $shown, arrowEdge: edge) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(tab.displayTitle).font(.system(size: 14, weight: .medium)).lineLimit(2)
                     HStack(spacing: 6) {
@@ -530,5 +541,5 @@ private struct MediaRow: View {
 }
 
 extension View {
-    func tabPreview(_ tab: Tab) -> some View { modifier(TabPreview(tab: tab)) }
+    func tabPreview(_ tab: Tab, edge: Edge = .trailing) -> some View { modifier(TabPreview(tab: tab, edge: edge)) }
 }

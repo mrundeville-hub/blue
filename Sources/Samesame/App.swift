@@ -206,35 +206,42 @@ struct BrowserView: View {
     }
 
     var body: some View {
-        let sidebarRight = look.sidebarRight, margin = look.margin
+        let sidebarRight = look.sidebarRight, margin = look.margin, top = look.onTop
+        let docked = browser.showSidebar && !top
         GeometryReader { g in
             // Chat takes about a third of the window, 280–380pt, so the page keeps most of the room.
             let chatWidth = min(380, max(280, g.size.width * 0.32))
-            HStack(spacing: 0) {
-                // Never animate anything that changes the page's size: WebKit lays the whole page out again on
-                // every frame (⌘S took 0.6 s and 20 relayouts; without animation 40 ms and one).
-                if browser.showSidebar && !sidebarRight { sidebar }
-                Content()
-                    .frame(minWidth: 0, maxWidth: .infinity) // squeezes instead of pushing the sidebar off-screen
-                    .padding(margin)
-                    .padding(sidebarRight ? .trailing : .leading, browser.showSidebar ? -margin : 0)
-                if browser.chatOpen {
-                    ChatView()
-                        .frame(width: chatWidth)
-                        .background(.background, in: .rect(cornerRadius: look.corners)) // a card like the page's
-                        .overlay { RoundedRectangle(cornerRadius: look.corners).stroke(.black.opacity(0.1), lineWidth: 0.5) }
-                        .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
-                        .padding(.vertical, margin)
-                        .padding(.trailing, browser.showSidebar && sidebarRight ? 0 : margin)
-                        .padding(.leading, browser.showSidebar && sidebarRight ? margin : 0)
+            VStack(spacing: 0) {
+                if top && browser.showSidebar { TopTabs().environment(\.colorScheme, look.paint.scheme(scheme)).zIndex(1) } // its lists hang over the page
+                HStack(spacing: 0) {
+                    // Never animate anything that changes the page's size: WebKit lays the whole page out again on
+                    // every frame (⌘S took 0.6 s and 20 relayouts; without animation 40 ms and one).
+                    if docked && !sidebarRight { sidebar }
+                    Content()
+                        .frame(minWidth: 0, maxWidth: .infinity) // squeezes instead of pushing the sidebar off-screen
+                        .padding(margin)
+                        .padding(sidebarRight ? .trailing : .leading, docked ? -margin : 0)
+                    if browser.chatOpen {
+                        ChatView()
+                            .frame(width: chatWidth)
+                            .background(.background, in: .rect(cornerRadius: look.corners)) // a card like the page's
+                            .overlay { RoundedRectangle(cornerRadius: look.corners).stroke(.black.opacity(0.1), lineWidth: 0.5) }
+                            .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+                            .padding(.vertical, margin)
+                            .padding(.trailing, docked && sidebarRight ? 0 : margin)
+                            .padding(.leading, docked && sidebarRight ? margin : 0)
+                    }
+                    if docked && sidebarRight { sidebar }
                 }
-                if browser.showSidebar && sidebarRight { sidebar }
             }
         }
         // Hidden sidebar appears, at once, when the pointer touches its window edge.
-        .overlay(alignment: sidebarRight ? .trailing : .leading) {
+        .overlay(alignment: top ? .top : sidebarRight ? .trailing : .leading) {
             if !browser.showSidebar {
-                if sidebarPeek {
+                if sidebarPeek, top {
+                    TopTabs().padding(.bottom, 6).background(.regularMaterial).shadow(radius: 12)
+                        .onHover { if !$0 { sidebarPeek = false } }
+                } else if sidebarPeek {
                     Sidebar()
                         .frame(width: look.sidebarWidth)
                         .background(.regularMaterial, in: .rect(cornerRadius: 12))
@@ -242,7 +249,7 @@ struct BrowserView: View {
                         .padding(6)
                         .onHover { if !$0 { sidebarPeek = false } }
                 } else {
-                    Color.clear.frame(width: 6).contentShape(.rect)
+                    Color.clear.frame(width: top ? nil : 6, height: top ? 6 : nil).contentShape(.rect)
                         .onHover { if $0 { sidebarPeek = true } }
                 }
             }
@@ -267,7 +274,7 @@ struct BrowserView: View {
         .overlay(alignment: .bottom) {
             Group { if let r = browser.textResult { TextResultCard(result: r) } else if let p = browser.linkPreview { LinkPreviewCard(preview: p) } else if browser.askLine { AskLine() } }
                 .padding(.horizontal, 12)
-                .padding(sidebarRight ? .trailing : .leading, browser.showSidebar ? sidebarWidth : 0) // over the page, not the sidebar
+                .padding(sidebarRight ? .trailing : .leading, docked ? sidebarWidth : 0) // over the page, not the sidebar
         }
         // An outside agent (MCP / CLI) wants to act: a card, answered here.
         .overlay(alignment: .bottom) {
@@ -279,7 +286,7 @@ struct BrowserView: View {
             } else if let h = browser.handoffs.first(where: { $0.tab.id == browser.selectedID }) ?? browser.handoffs.first {
                 HandoffCard(handoff: h)
                     .padding(.horizontal, 12)
-                    .padding(sidebarRight ? .trailing : .leading, browser.showSidebar ? sidebarWidth : 0) // over the page, not the sidebar
+                    .padding(sidebarRight ? .trailing : .leading, docked ? sidebarWidth : 0) // over the page, not the sidebar
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -804,6 +811,7 @@ struct AddressBar: View {
     let split: Bool
     @State private var hoverURL = false
     @AppStorage("sidebarRight") private var sidebarRight = false
+    @AppStorage("tabsOnTop") private var onTop = false
 
     var body: some View {
         let color = tab.themeColor?.usingColorSpace(.sRGB) ?? NSColor.windowBackgroundColor.usingColorSpace(.sRGB)
@@ -851,7 +859,7 @@ struct AddressBar: View {
                 Button { tab.webView.goBack() } label: { Icon("arrow-left", size: 17) }.accessibilityLabel("Back").modifier(KeyTip(Shortcuts.shared.tip(.back), leading: true))
                     .contextMenu { StepsMenu(tab: tab, back: true) }
                     .disabled(!tab.canGoBack)
-                    .padding(.leading, sidebarRight && browser.showSidebar ? 64 : 0) // room for the traffic lights
+                    .padding(.leading, sidebarRight && !onTop && browser.showSidebar ? 64 : 0) // room for the traffic lights
                 Button { tab.webView.goForward() } label: { Icon("arrow-right", size: 17) }.accessibilityLabel("Forward").modifier(KeyTip(Shortcuts.shared.tip(.forward), leading: true))
                     .contextMenu { StepsMenu(tab: tab, back: false) }
                     .disabled(!tab.canGoForward)
@@ -1084,6 +1092,11 @@ struct TrafficLights: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     final class Coordinator { var observers: [any NSObjectProtocol] = [] }
+
+    /// Something made AppKit lay the title bar out again.
+    static func keep(in window: NSWindow?) {
+        Task { @MainActor [weak window] in apply(window?.standardWindowButton(.closeButton)?.isHidden ?? false, to: window) }
+    }
 
     private static func apply(_ hidden: Bool, to window: NSWindow?) {
         guard let window, !window.styleMask.contains(.fullScreen),

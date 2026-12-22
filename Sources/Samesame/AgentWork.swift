@@ -149,6 +149,8 @@ struct AgentMark: View {
 
 /// The pill at the bottom of the sidebar. Resting the pointer on it opens the list; a click keeps the list open.
 struct AgentPill: View {
+    /// In the row over the page: the list opens downwards.
+    var top = false
     @Environment(Browser.self) private var browser
     @State private var open = false
     @State private var pinned = false
@@ -192,11 +194,12 @@ struct AgentPill: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Agents at work")
             .onHover { overPill = $0; update() }
-            .overlay(alignment: .bottom) {
+            .overlay(alignment: top ? .topTrailing : .bottom) {
                 if open {
                     AgentList(tasks: tasks, tabs: tabs, earlier: earlier, pin: { pinned = true }, close: close)
                         .onHover { overList = $0; update() }
-                        .padding(.bottom, 34)
+                        .frame(width: top ? 280 : nil)
+                        .padding(top ? .top : .bottom, 34)
                 }
             }
             .zIndex(1)

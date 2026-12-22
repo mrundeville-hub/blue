@@ -5,6 +5,8 @@ import SwiftUI
 extension Browser {
     /// Settings → Tabs: a new tab goes to the top, to the bottom, or after the one on screen.
     func place(for tab: Tab, _ where: String? = UserDefaults.standard.string(forKey: Prefs.newTabPlace)) -> Int {
+        // Under the page it came from, after the ones already there.
+        if let parent = tab.parent, let i = tabs.lastIndex(where: { $0.parent == parent || $0.id == parent }) { return i + 1 }
         switch `where` {
         case "bottom": return tabs.count
         case "after":
@@ -38,7 +40,7 @@ extension Browser {
     }
 
     /// What the sidebar shows, top to bottom: nothing out of sight gets marked.
-    private var rows: [Tab] { favorites + pinnedRows(closed: false) + today }
+    private var rows: [Tab] { favorites + pinnedRows(closed: false) + todayRows.map(\.tab) }
 
     /// Both sides of a split in one row go together.
     var markedTabs: [Tab] {

@@ -115,7 +115,7 @@ extension Browser {
 
     /// Siblings in the same sidebar list (same section and folder), in order.
     private func siblings(of tab: Tab) -> [Tab] {
-        ordered.filter { $0.kind == tab.kind && $0.folder == tab.folder && $0.agent == tab.agent }
+        ordered.filter { $0.kind == tab.kind && $0.folder == tab.folder && $0.agent == tab.agent && $0.parent == tab.parent }
     }
 
     func closeOtherTabs(than tab: Tab? = nil) {
@@ -134,6 +134,8 @@ extension Browser {
         guard let i = list.firstIndex(where: { $0.id == tab.id }) else { return }
         let j = i + offset
         guard list.indices.contains(j) else { return }
+        let parent = tab.parent
+        defer { if tab.parent != parent { tab.parent = parent; save() } }
         // Before the neighbor when going up; before the one after it when going down (nil = end).
         let target = offset < 0 ? list[j].id : (list.indices.contains(j + 1) ? list[j + 1].id : nil)
         if target == nil, let last = list.last, last.id != tab.id {

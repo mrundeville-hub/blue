@@ -45,6 +45,9 @@ final class Tab: NSObject, Identifiable {
     var splitWith: Tab.ID?
     /// Pinned tabs can live in a folder.
     var folder: Folder.ID?
+    /// The tab it stands under (Nesting.swift), and whether what stands under this one is out of sight.
+    var parent: Tab.ID?
+    var collapsed = false
     var isPlaying = false
     /// A video/audio has started here (still true while paused) — the hover card shows its controls.
     var hasMedia = false
@@ -303,7 +306,9 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
               let url = action.request.url, let browser else { return (.allow, preferences) }
         // ⌘-click and the middle button; with ⇧ the new tab comes to the front.
         if action.modifierFlags.contains(.command) || action.buttonNumber == Self.middle {
-            browser.add(sibling(url), select: action.modifierFlags.contains(.shift))
+            let tab = sibling(url)
+            nest(tab)
+            browser.add(tab, select: action.modifierFlags.contains(.shift))
             return (.cancel, preferences)
         }
         // Peek: shift-click (Settings → Tabs), or a favorite/pinned tab leaving its site.
@@ -369,6 +374,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         let tab = sibling(nil, configuration: configuration)
         tab.agentName = agentName
         tab.agent = agent // what an agent's tab opens is the agent's, and doesn't take over the user's screen
+        nest(tab)
         browser?.add(tab, select: !agent)
         if agent {
             Stage.hold(tab)
@@ -721,7 +727,7 @@ final class Browser {
     var selected: Tab? { tabs.first { $0.id == selectedID } }
     var favorites: [Tab] { tabs.filter { $0.kind == .favorite } }
     var pinned: [Tab] { tabs.filter { $0.kind == .pinned } }
-    var today: [Tab] { tabs.filter { $0.kind == .today && !$0.agent && $0.windowID == id } }
+    var today: [Tab] { Self.tree(tabs.filter { $0.kind == .today && !$0.agent && $0.windowID == id }).map(\.tab) }
     var agentTabs: [Tab] { tabs.filter(\.agent) }
     var agentsRest: Task<Void, Never>? { get { store.agentsRest } set { store.agentsRest = newValue } }
 
@@ -1018,6 +1024,7 @@ final class Browser {
         if extensionsOn { Extensions.shared.closed(tab) }
         if tab.kind == .today || remove {
             if let url = tab.url, !tab.isPrivate { closed.append((url, tab.title)) }
+            liftNested(from: tab)
             tabs.removeAll { $0.id == tab.id }
             // Last private tab gone: drop the in-memory store, so the next private tab starts clean.
             if tab.isPrivate, !tabs.contains(where: \.isPrivate) { Web.resetPrivate() }
@@ -1067,6 +1074,7 @@ final class Browser {
         tab.kind = kind
         if kind == .today { tab.windowID = id }
         if kind != .pinned { tab.folder = nil }
+        if kind != .today { liftNested(from: tab); tab.parent = nil }
         tab.homeURL = kind == .today ? nil : tab.url
         save()
     }
@@ -1075,7 +1083,10 @@ final class Browser {
     func move(_ id: Tab.ID, before target: Tab.ID?, kind: TabKind, folder: Folder.ID? = nil) {
         guard id != target, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
         if kind == .today, tabs[from].kind == .today, tabs[from].windowID != self.id { take(over: tabs[from]) } // dragged over from another window
+        let above = target.flatMap { t in tabs.first { $0.id == t } }
+        if kind == .today, let above, nested(in: tabs[from]).contains(where: { $0 === above }) { return } // not under itself
         let tab = tabs.remove(at: from)
+        tab.parent = kind == .today && above?.kind == .today ? above?.parent : nil
         if let target, let to = tabs.firstIndex(where: { $0.id == target }) { tabs.insert(tab, at: to) } else { tabs.append(tab) }
         if tab.kind != kind { setKind(tab, kind) }
         tab.folder = kind == .pinned ? folder : nil
@@ -1312,6 +1323,7 @@ final class Browser {
         archive.removeAll { a in entries.contains { $0.url == a.url } }
         archive.insert(contentsOf: entries, at: 0)
         archive = Array(archive.prefix(500))
+        list.forEach(liftNested)
         tabs.removeAll { ids.contains($0.id) }
         write(archive, to: "archive.json")
         save()
@@ -1394,6 +1406,8 @@ final class Browser {
         var name: String?
         var num: Int?
         var window: UUID?
+        var parent: Int?
+        var collapsed: Bool?
     }
     fileprivate struct SavedWindow: Codable { var id: UUID; var selected: Int?; var frame: String? }
     /// `selected` is the main window's; the others are in `windows`.
@@ -1412,7 +1426,8 @@ final class Browser {
             tabs: live.map { t in
                 SavedTab(url: t.url!, title: t.title, kind: t.kind, home: t.homeURL, lastActive: t.lastActive,
                          split: t.splitWith.flatMap { id in live.firstIndex { $0.id == id } }, folder: t.folder,
-                         profile: t.profile, name: t.customTitle, num: t.num, window: t.windowID)
+                         profile: t.profile, name: t.customTitle, num: t.num, window: t.windowID,
+                         parent: t.parent.flatMap { id in live.firstIndex { $0.id == id } }, collapsed: t.collapsed ? true : nil)
             },
             selected: live.firstIndex { $0.id == store.windows[0].selectedID },
             folders: folders,
@@ -1446,6 +1461,8 @@ final class Browser {
         folders = session.folders ?? []
         for (i, saved) in session.tabs.enumerated() {
             if let j = saved.split, tabs.indices.contains(j) { tabs[i].splitWith = tabs[j].id }
+            if let j = saved.parent, tabs.indices.contains(j) { tabs[i].parent = tabs[j].id }
+            tabs[i].collapsed = saved.collapsed ?? false
         }
         if let i = session.selected, tabs.indices.contains(i) {
             selectedID = tabs[i].id

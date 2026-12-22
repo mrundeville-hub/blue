@@ -14,6 +14,7 @@ struct Look: DynamicProperty {
     @AppStorage("pageCorners") var corners = 10.0
     @AppStorage("pageMargin") var margin = 8.0
     @AppStorage("sidebarRight") var sidebarRight = false
+    @AppStorage("tabsOnTop") var onTop = false
     @AppStorage("sidebarWidth") var sidebarWidth = Look.usualWidth
     static let usualWidth = 230.0, widths = 180.0...480.0
     /// The sidebar's width while its inner edge is dragged sideways.
@@ -28,7 +29,7 @@ struct Look: DynamicProperty {
     /// Rows grow with the text.
     var rowHeight: CGFloat { (density == "comfortable" ? 34 : 28) + max(0, text - 14) }
     static let keys = [Prefs.theme, "theme2", Prefs.paintStrength, "glass", "grain", "siteTint", "pageCorners", "pageMargin",
-                       "sidebarRight", "sidebarWidth", Prefs.density, "sidebarText", "favoriteColumns", Prefs.appearance, Prefs.tabIcons, Prefs.bookmarksBar]
+                       "sidebarRight", "tabsOnTop", "sidebarWidth", Prefs.density, "sidebarText", "favoriteColumns", Prefs.appearance, Prefs.tabIcons, Prefs.bookmarksBar]
 
     func apply(_ p: Paint) { (color, second, strength, glass, grain) = (p.color, p.second, p.strength, p.glass, p.grain) }
 }
@@ -186,12 +187,13 @@ struct AppearanceSettings: View {
                     Toggle(isOn: $bookmarksBar) { Named(L("Bookmarks bar"), L("A thin row under the address bar.")) }
                 }
                 Section("Sidebar") {
-                    Picker("Side", selection: look.$sidebarRight) {
-                        Text("Left").tag(false)
-                        Text("Right").tag(true)
+                    Picker("Side", selection: Binding(get: { look.onTop ? "top" : look.sidebarRight ? "right" : "left" }, set: { (look.onTop, look.sidebarRight) = ($0 == "top", $0 == "right") })) {
+                        Text("Left").tag("left")
+                        Text("Right").tag("right")
+                        Text("Top").tag("top")
                     }
                     .pickerStyle(.segmented)
-                    held(L("Width"), $width, look.$sidebarWidth, Look.widths)
+                    held(L("Width"), $width, look.$sidebarWidth, Look.widths).disabled(look.onTop)
                     Picker("Rows", selection: look.$density) {
                         Text("Compact").tag("compact")
                         Text("Comfortable").tag("comfortable")
@@ -279,18 +281,33 @@ private struct BrowserPreview: View {
         .padding(8).frame(width: width * k)
         .environment(\.colorScheme, paint.scheme(scheme))
 
-        HStack(spacing: 0) {
-            if !look.sidebarRight { sidebar }
-            VStack(spacing: 0) {
-                Text("blue").font(.system(size: 7, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 14).background(.primary.opacity(0.04))
-                AgentMark(size: 44).frame(maxWidth: .infinity, maxHeight: .infinity)
+        let strip = HStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { _ in Circle().fill(.primary.opacity(0.2)).frame(width: 5, height: 5) }
+            ForEach(Array(["Blue", "Yves Klein", "Monochrome"].enumerated()), id: \.offset) { i, name in
+                HStack(spacing: 4) { AgentMark(size: 6).opacity(1 - Double(i) * 0.22); Text(name).font(.system(size: look.text * k * 1.15)).lineLimit(1); Spacer(minLength: 0) }
+                    .padding(.horizontal, 4).frame(width: 76, height: 12)
+                    .background { if i == 0 { RoundedRectangle(cornerRadius: 3).fill(.white.opacity(paint.scheme(scheme) == .dark ? 0.3 : 0.92)) } }
             }
-            .background(.background)
-            .clipShape(.rect(cornerRadius: look.corners * k))
-            .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-            .padding(margin * k)
-            .padding(look.sidebarRight ? .trailing : .leading, -margin * k)
-            if look.sidebarRight { sidebar }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8).padding(.top, 5)
+        .environment(\.colorScheme, paint.scheme(scheme))
+
+        VStack(spacing: 0) {
+            if look.onTop { strip }
+            HStack(spacing: 0) {
+                if !look.sidebarRight, !look.onTop { sidebar }
+                VStack(spacing: 0) {
+                    Text("blue").font(.system(size: 7, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 14).background(.primary.opacity(0.04))
+                    AgentMark(size: 44).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .background(.background)
+                .clipShape(.rect(cornerRadius: look.corners * k))
+                .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                .padding(margin * k)
+                .padding(look.onTop ? .top : look.sidebarRight ? .trailing : .leading, look.onTop ? 0 : -margin * k)
+                if look.sidebarRight, !look.onTop { sidebar }
+            }
         }
         .background { WindowPaint(paint: paint, site: look.siteTint ? NSColor(AgentMark.blue) : nil) }
         .background(.background)
