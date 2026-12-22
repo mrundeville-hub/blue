@@ -22,6 +22,9 @@ final class Tab: NSObject, Identifiable {
     /// Waits for the page's word on whether it may be closed (SiteAsks.swift).
     @ObservationIgnored var leaving: (@MainActor (Bool) -> Void)?
     @ObservationIgnored var left = false
+    /// The last address taken clean of tracking marks here, and whether a script opened this tab (CleanLinks.swift).
+    @ObservationIgnored var cleanedLast: (url: URL, at: Date)?
+    @ObservationIgnored var scripted = false
     @ObservationIgnored var asking = false
     @ObservationIgnored var leavings = 0
     /// The window whose Today it is in; nil = the main one.
@@ -165,6 +168,7 @@ final class Tab: NSObject, Identifiable {
     }
 
     func load(_ url: URL) {
+        let url = CleanLinks.opened(url)
         self.url = url
         asleep = nil
         guard !isInternal else { return }
@@ -300,10 +304,16 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         // …and ad blocking off for it, frames included.
         AdBlock.allow(!SiteControls.has(.adblockOff, action.targetFrame?.isMainFrame == false ? url : action.request.url), preferences)
         if action.shouldPerformDownload { return (.download, preferences) }
+        let clean = cleaned(action)
+        func go(_ clean: URLRequest?) -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+            guard let clean else { return (.allow, preferences) }
+            webView.load(clean)
+            return (.cancel, preferences)
+        }
         if action.targetFrame?.isMainFrame != false { hasVideos = false }
         await Extensions.shared.video(action.request.url, in: self)
         guard action.navigationType == .linkActivated, action.targetFrame?.isMainFrame != false,
-              let url = action.request.url, let browser else { return (.allow, preferences) }
+              let url = clean?.url ?? action.request.url, let browser else { return go(clean) }
         // ⌘-click and the middle button; with ⇧ the new tab comes to the front.
         if action.modifierFlags.contains(.command) || action.buttonNumber == Self.middle {
             let tab = sibling(url)
@@ -317,7 +327,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             browser.openPeek(sibling(url))
             return (.cancel, preferences)
         }
-        return (.allow, preferences)
+        return go(clean)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -372,6 +382,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if offline { stayed(action); return nil }
         let tab = sibling(nil, configuration: configuration)
+        tab.scripted = action.navigationType != .linkActivated
         tab.agentName = agentName
         tab.agent = agent // what an agent's tab opens is the agent's, and doesn't take over the user's screen
         nest(tab)
@@ -529,6 +540,7 @@ final class FocusWebView: WKWebView {
         func has(_ id: String) -> Bool { menu.items.contains { $0.identifier?.rawValue == id && $0.isEnabled } }
         var own: [NSMenuItem] = []
         func add(_ title: String, _ sub: NSMenu) { own.append(NSMenuItem(title: title, action: nil, keyEquivalent: "")); own.last!.submenu = sub }
+        CleanLinks.replaceCopy(in: menu)
         if has("WKMenuItemIdentifierCopy") { add(L("Text Commands"), TextCommands.menu(tab, browser)) }
         if has("WKMenuItemIdentifierPaste"), !Snippets.all.isEmpty { add(L("Snippets"), Snippets.menu(tab, browser)) }
         if !own.isEmpty { menu.items = own + [.separator()] + menu.items }
@@ -817,6 +829,7 @@ final class Browser {
             MainActor.assumeIsolated {
                 self?.sleepIdleTabs()
                 self?.archiveStale()
+                TabCopies.keep(after: 4 * 3600)
                 if KeptSignIns.stale { Task { await KeptSignIns.keep() } } // in case Blue never gets to quit properly
                 Extensions.shared.dropVideos()
                 Updates.shared.regularly()
@@ -1261,7 +1274,7 @@ final class Browser {
     func copyURL() {
         guard let url = selected?.url else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        NSPasteboard.general.setString(CleanLinks.shared(url).absoluteString, forType: .string)
         show(L("Copied URL"))
     }
 
@@ -1394,7 +1407,7 @@ final class Browser {
 
     // MARK: Persistence
 
-    fileprivate struct SavedTab: Codable {
+    struct SavedTab: Codable {
         var url: URL
         var title: String
         var kind: TabKind?
@@ -1409,9 +1422,9 @@ final class Browser {
         var parent: Int?
         var collapsed: Bool?
     }
-    fileprivate struct SavedWindow: Codable { var id: UUID; var selected: Int?; var frame: String? }
+    struct SavedWindow: Codable { var id: UUID; var selected: Int?; var frame: String? }
     /// `selected` is the main window's; the others are in `windows`.
-    fileprivate struct Session: Codable { var tabs: [SavedTab]; var selected: Int?; var folders: [Folder]?; var windows: [SavedWindow]? }
+    struct Session: Codable { var tabs: [SavedTab]; var selected: Int?; var folders: [Folder]?; var windows: [SavedWindow]? }
 
     /// Tabs, history, bookmarks. Named for the app's first name on purpose, like the bundle id, the Keychain items and
     /// the "samesame://" pages: renaming any of them would leave the user's data behind.
@@ -1420,7 +1433,7 @@ final class Browser {
     func save() { write(makeSession(), to: "session.json") }
 
     /// What survives a restart: everything except blank and private tabs.
-    fileprivate func makeSession() -> Session {
+    func makeSession() -> Session {
         let live = tabs.filter { $0.url != nil && !$0.isPrivate && !$0.agent }
         return Session(
             tabs: live.map { t in
@@ -1446,7 +1459,7 @@ final class Browser {
         profiles = Self.read([Profile].self, from: "profiles.json") ?? []
         restoreDownloads()
         Web.install(boosts: boosts)
-        guard let session = Self.read(Session.self, from: "session.json") else { return }
+        guard let session = lastSession() else { return }
         for saved in session.tabs {
             let tab = Tab(url: saved.url, title: saved.title, lazy: true, profile: saved.profile, num: saved.num)
             tab.kind = saved.kind ?? .today

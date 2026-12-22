@@ -442,6 +442,7 @@ struct TabsSettings: View {
                     .fixedSize()
                 }
             }
+            TabCopiesSection()
         }
         .formStyle(.grouped)
     }
@@ -581,6 +582,7 @@ struct AdBlockSettings: View {
 struct PrivacySettings: View {
     @Environment(Browser.self) private var browser
     @AppStorage(Prefs.fraudWarning) private var fraud = true
+    @AppStorage(CleanLinks.key) private var cleanLinks = true
     @State private var permissions = SitePermissions.all
     @State private var confirmClear = false
     @State private var certificates = Certificates.all.keys.sorted()
@@ -591,6 +593,7 @@ struct PrivacySettings: View {
             Section {
                 Toggle(isOn: $fraud) { Named(L("Warn about fraudulent sites"), L("WebKit checks addresses against known phishing, as Safari does.")) }
                     .onChange(of: fraud) { for t in browser.tabs where t.isLoaded { t.webView.configuration.preferences.isFraudulentWebsiteWarningEnabled = fraud } }
+                Toggle(isOn: $cleanLinks) { Named(L("Clean links"), L("Takes off what an address carries only to track you, like utm_source and fbclid: when a page opens and when you copy its link. Not on sites where blocking is off.")) }
             }
             Section("Browsing Data") {
                 LabeledContent("History") {

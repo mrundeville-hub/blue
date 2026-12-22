@@ -63,7 +63,7 @@ extension Browser {
 
     func copyLinks(_ tabs: [Tab]) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(tabs.compactMap { $0.url?.absoluteString }.joined(separator: "\n"), forType: .string)
+        NSPasteboard.general.setString(tabs.compactMap { $0.url.map(CleanLinks.shared)?.absoluteString }.joined(separator: "\n"), forType: .string)
     }
 }
 

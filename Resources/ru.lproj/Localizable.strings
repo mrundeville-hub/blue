@@ -1091,7 +1091,7 @@
 "ai off on chat line ask artificial intelligence" = "ии выключить включить чат строка спросить нейросеть искусственный интеллект";
 "answer OK to “%@”" = "ответить «ОК» на «%@»";
 "answer the page in tab %lld" = "ответить странице во вкладке %lld";
-"new tab position top bottom next nested tree archive sleep picture in picture pip tidy titles energy saver battery awake peek agent close media player" = "новая вкладка место сверху снизу после вложенные дерево архив сон картинка в картинке заголовки батарея закрыть плеер агент подглядывать";
+"new tab position top bottom next nested tree backup copies restore archive sleep picture in picture pip tidy titles energy saver battery awake peek agent close media player" = "новая вкладка место сверху снизу после вложенные дерево копии вернуть восстановить архив сон картинка в картинке заголовки батарея закрыть плеер агент подглядывать";
 "bringing things from other sites" = "перенос с других сайтов";
 "buttons it can't name" = "кнопки без названия";
 "camera" = "камера";
@@ -1103,7 +1103,7 @@
 "click “%@”" = "нажать «%@»";
 "click “%@”, a button without a name" = "нажать «%@», кнопку без названия";
 "close your tab “%@”" = "закрыть вашу вкладку «%@»";
-"cookies history cache camera microphone location certificates sign-ins fraud phishing safe browsing" = "cookies куки история кэш камера микрофон мошенники фишинг безопасность геопозиция сертификаты вход";
+"cookies history cache camera microphone location certificates sign-ins fraud phishing safe browsing clean links tracking utm" = "cookies куки история кэш камера микрофон мошенники фишинг безопасность геопозиция сертификаты вход чистые ссылки слежка метки";
 "css js custom site" = "свой сайт стили скрипт";
 "dark light theme color tint gradient glass grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons" = "тёмная светлая тема цвет стекло зерно панель справа слева сверху горизонтальные ширина плотность размер текста углы поля избранное закладки буквы значки обои";
 "default browser downloads folder login startup awake sleep quit warn hotkey show hide" = "основной по умолчанию загрузки папка вход запуск сон выход предупреждать клавиши показать скрыть язык русский английский";
@@ -1280,3 +1280,14 @@
 "Hide nested tabs" = "Скрыть вложенные вкладки";
 "Close with Nested Tabs" = "Закрыть вместе с вложенными";
 "Top" = "Сверху";
+"Clean links" = "Чистые ссылки";
+"Takes off what an address carries only to track you, like utm_source and fbclid: when a page opens and when you copy its link. Not on sites where blocking is off." = "Убирает из адреса метки, которые нужны только для слежки, например utm_source и fbclid: когда страница открывается и когда вы копируете ссылку. Не действует на сайтах, где блокировка выключена.";
+"Copies of Your Tabs" = "Копии ваших вкладок";
+"Made at every start and every four hours, kept for two weeks on this Mac. Bringing one back adds the tabs that are missing and closes nothing." = "Делаются при каждом запуске и раз в четыре часа, хранятся две недели на этом Mac. При возврате добавятся недостающие вкладки, открытые не закроются.";
+"The first copy is made at the next start." = "Первая копия появится при следующем запуске.";
+"Bring Back" = "Вернуть";
+"All of these tabs are here already" = "Все эти вкладки уже здесь";
+"Tabs brought back: %lld" = "Возвращено вкладок: %lld";
+"Tabs: %lld" = "Вкладок: %lld";
+"Tabs: %lld, folders: %lld" = "Вкладок: %lld, папок: %lld";
+"The file with your tabs was damaged, so they came from the last copy" = "Файл с вкладками был повреждён, поэтому они взяты из последней копии";

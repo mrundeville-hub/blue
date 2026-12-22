@@ -906,7 +906,7 @@ struct AddressBar: View {
         .popover(isPresented: Binding(get: { browser.sitePanel == tab.id }, set: { if !$0, browser.sitePanel == tab.id { browser.sitePanel = nil } }),
                  arrowEdge: .bottom) { SitePanel(tab: tab) }
         .popover(isPresented: Binding(get: { browser.qrTab == tab.id }, set: { if !$0 { browser.qrTab = nil } }), arrowEdge: .bottom) {
-            if let url = tab.url { QRCodeView(url: url) }
+            if let url = tab.url { QRCodeView(url: CleanLinks.shared(url)) }
         }
         BarButton(icon: split ? "arrow-square-out" : "square-split-horizontal", help: Shortcuts.shared.tip(.split, split ? L("Separate from Split View") : nil), fg: fg) { browser.toggleSplit(tab) }
         if split {
@@ -918,13 +918,13 @@ struct AddressBar: View {
     static func share(_ tab: Tab) {
         guard let url = tab.url, let window = tab.webView.window, let view = window.contentView else { return }
         let point = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        NSSharingServicePicker(items: [url]).show(relativeTo: NSRect(origin: point, size: .zero), of: view, preferredEdge: .minY)
+        NSSharingServicePicker(items: [CleanLinks.shared(url)]).show(relativeTo: NSRect(origin: point, size: .zero), of: view, preferredEdge: .minY)
     }
 
     private func copyLink() {
         guard let url = tab.url else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        NSPasteboard.general.setString(CleanLinks.shared(url).absoluteString, forType: .string)
         browser.show(L("Copied link"))
     }
 

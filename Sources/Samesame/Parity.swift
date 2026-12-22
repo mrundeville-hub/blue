@@ -43,7 +43,7 @@ extension Browser {
         guard let tab = selected, let url = tab.url else { return }
         let title = tab.displayTitle.replacingOccurrences(of: "]", with: "\\]")
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("[\(title)](\(url.absoluteString))", forType: .string)
+        NSPasteboard.general.setString("[\(title)](\(CleanLinks.shared(url).absoluteString))", forType: .string)
         show(L("Copied Markdown link"))
     }
 

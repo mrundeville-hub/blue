@@ -237,7 +237,7 @@ struct TabMenu: View {
     @ViewBuilder private var one: some View {
         Button("Copy Link") {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(tab.url?.absoluteString ?? "", forType: .string)
+            NSPasteboard.general.setString(tab.url.map(CleanLinks.shared)?.absoluteString ?? "", forType: .string)
         }
         Button("Duplicate") { browser.duplicate(tab) }
         Button("Rename…") { Task { await RenameTab.ask(tab, browser) } }
