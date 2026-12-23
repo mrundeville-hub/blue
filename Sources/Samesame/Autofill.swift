@@ -133,16 +133,18 @@ enum Autofill {
 
     static let lockedText = L("Blue couldn't read them from the Keychain, so changes here aren't kept. Quit Blue and open it again.")
 
-    static var active: Bool { Prefs.on(on) && wallet != Wallet() }
+    static var active: Bool { Prefs.on(on) && (wallet != Wallet() || MailCode.expected) }
 
     static func codes(for host: String) -> [CodeSource] { wallet.codes.filter { registrable($0.host) == registrable(host) } }
 
+    typealias Offer = (title: String, icon: String, locked: Bool, fields: @MainActor () -> [String: String])
     /// What the page may have once the user picked it from the menu.
-    static func offer(_ kind: String, host: String) -> [(title: String, icon: String, locked: Bool, fields: @MainActor () -> [String: String])] {
+    static func offer(_ kind: String, host: String, in tab: Tab? = nil) -> [Offer] {
         switch kind {
         case "person": wallet.people.map { p in ([p.name, p.street.isEmpty ? p.email : p.street].filter { !$0.isEmpty }.joined(separator: " · "), "user-circle", false, { p.fields }) }
         case "card": wallet.cards.map { c in ("•••• \(c.last4) · \(c.month)/\(c.year.suffix(2))", "key", true, { c.fields }) }
         case "code": codes(for: host).map { c in (L("Code for \(c.user.isEmpty ? c.host : c.user)"), "key", true, { ["one-time-code": c.code()] }) }
+            + (tab.map { MailCode.offers(for: host, in: $0) } ?? []).map { c -> Offer in (L("Code \(c.code) from \(c.from)"), "key", false, { ["one-time-code": c.use()] }) }
         default: []
         }
     }
@@ -156,7 +158,7 @@ enum Autofill {
       const known = ['name','given-name','family-name','email','tel','organization','street-address','address-line1','address-line2','address-level2','address-level1','postal-code','country','country-name',
                      'cc-name','cc-number','cc-exp','cc-exp-month','cc-exp-year','one-time-code'];
       const guess = [
-        ['one-time-code', /one.?time|\b(otp|totp|2fa|mfa)\b|verification.?code|auth.*code|код (подтверждения|из приложения)/i],
+        ['one-time-code', /one.?time|\b(otp|totp|2fa|mfa)\b|verification.?code|auth.*code|^(enter )?(the )?(\d.digit )?code$|(email|sms|login|sign.?in|confirm\w*).?code|^код$|код (подтверждения|из (приложения|письма|смс|sms))/i],
         ['cc-number', /card.?(num|no\b)|cc.?num|номер карты/i], ['cc-name', /(name|holder).*card|card.*(name|holder)|cc.?name|владелец карты|имя на карте/i],
         ['cc-exp-month', /exp.*(month|mm)|(month|mm).*exp|cc.?month/i], ['cc-exp-year', /exp.*(year|yy)|cc.?year/i], ['cc-exp', /expir|exp.?date|срок действия|мм ?\/ ?гг|mm ?\/ ?yy/i],
         ['email', /e.?mail|почт/i], ['tel', /phone|mobile|\btel\b|телефон/i], ['postal-code', /zip|post.?(al)?.?code|индекс/i],
@@ -211,6 +213,8 @@ enum Autofill {
         }
         f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true }));
       };
+      // Whether the user stands in an empty field for a code.
+      window.__ssAf = () => { const f = document.activeElement; return usable(f) && !f.value && what(f) === 'one-time-code'; };
       const offered = new Set();
       document.addEventListener('mousedown', async e => {
         const f = e.target;
@@ -219,10 +223,12 @@ enum Autofill {
         if (!k || offered.has(k) || k === 'person' && form.querySelector('input[type=password]')) return;
         offered.add(k);
         const fields = await window.webkit.messageHandlers.ssAutofill.postMessage(k);
+        if (fields === false) offered.delete(k); // nothing yet: a code may still come
         if (!fields) return;
         const wanted = [...form.querySelectorAll('input, select, textarea')].filter(g => usable(g) && kind(what(g)) === k && fields[what(g)] && (g === f || !g.value || g instanceof HTMLSelectElement));
         // All looked at before the first is filled: the page hears of each and could move things.
-        for (const [g, w] of seenOf(wanted).map(g => [g, what(g)])) set(g, fields[w]);
+        const list = seenOf(wanted).map(g => [g, what(g)]), boxes = k === 'code' && list.length > 1 && list.every(([g]) => g.maxLength === 1);
+        list.forEach(([g, w], i) => { if (k === 'code') g.__ssCode = true; set(g, boxes ? fields[w][i] || '' : fields[w]); }); // agents see dots there
       }, true);
     })();
     """#, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient)
@@ -234,8 +240,8 @@ final class AutofillHandler: NSObject, WKScriptMessageHandlerWithReply {
         let origin = message.frameInfo.securityOrigin
         guard let kind = message.body as? String, let webView = message.webView, let window = webView.window,
               origin.protocol == "https" || origin.host == "localhost", !Stage.holds(webView) else { return (nil, nil) }
-        let offers = Autofill.offer(kind, host: origin.host)
-        guard !offers.isEmpty else { return (nil, nil) }
+        let offers = Autofill.offer(kind, host: origin.host, in: (webView as? FocusWebView)?.tab)
+        guard !offers.isEmpty else { return (kind == "code" ? false : nil, nil) }
         var picked: Int?
         let menu = NSMenu()
         // A frame from another site says so: a shop's card form is often its bank's.

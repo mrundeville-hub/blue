@@ -7,6 +7,8 @@ import SQLite3
 final class HistoryStore {
     private var db: OpaquePointer?
     private static let keep = 20_000
+    /// The last row when Blue started: rows after it are pages first seen since.
+    private var start = 0
 
     /// `":memory:"` for tests.
     init(path: String) {
@@ -20,6 +22,7 @@ final class HistoryStore {
             CREATE TRIGGER IF NOT EXISTS steps_gone AFTER DELETE ON steps BEGIN DELETE FROM steps_more WHERE step = old.id; END;
             DELETE FROM visits WHERE url IN (SELECT url FROM visits ORDER BY last DESC LIMIT -1 OFFSET \(Self.keep));
             """)
+        start = lastRow
         // The words of pages (PageText.swift), by the visit's rowid; they go when the visit goes, and nothing of them stays in the file.
         exec("""
             PRAGMA secure_delete = ON;
@@ -83,11 +86,27 @@ final class HistoryStore {
                [q.lowercased(), limit])
     }
 
+    private var lastRow: Int {
+        guard let s = prepare("SELECT max(rowid) FROM visits", []) else { return 0 }
+        defer { sqlite3_finalize(s) }
+        return sqlite3_step(s) == SQLITE_ROW ? Int(sqlite3_column_int64(s, 0)) : 0
+    }
+
+    /// Every host there is, how often, and whether it was there before today (FirstTime.swift): the visit under way doesn't count.
+    func hosts(now: Date = .now) -> [(host: String, count: Int, before: Bool)] {
+        guard let s = prepare("SELECT host, sum(count), min(last) < ?1 OR min(rowid) <= ?2 FROM visits WHERE host <> '' GROUP BY host", [now.timeIntervalSince1970 - 86400, start]) else { return [] }
+        defer { sqlite3_finalize(s) }
+        var out: [(host: String, count: Int, before: Bool)] = []
+        while sqlite3_step(s) == SQLITE_ROW { out.append((String(cString: sqlite3_column_text(s, 0)), Int(sqlite3_column_int64(s, 1)), sqlite3_column_int(s, 2) != 0)) }
+        return out
+    }
+
     func delete(_ urls: Set<URL>) {
         before = [:]
         exec("BEGIN")
         for u in urls { for t in ["visits", "steps"] { run("DELETE FROM \(t) WHERE url = ?1", [u.absoluteString]) } }
         exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")
+        start = min(start, lastRow) // numbers set free are given again
     }
 
     /// Pages last seen since then, and what agents did there: the same addresses are in it.
@@ -95,6 +114,7 @@ final class HistoryStore {
         before = [:]
         run("DELETE FROM visits WHERE last >= ?1", [since.timeIntervalSince1970])
         run("DELETE FROM steps WHERE at >= ?1", [since.timeIntervalSince1970])
+        start = min(start, lastRow)
         exec("PRAGMA wal_checkpoint(TRUNCATE)")
     }
 

@@ -84,6 +84,7 @@ struct Sidebar: View {
             HiddenSign()
             AgentPill()
             if Updates.replaces, let r = Updates.shared.new { UpdateBar(version: r.version, stage: Updates.shared.ready != nil ? .ready : Updates.shared.checking ? .coming : .failed) }
+            else if let r = Updates.shared.news { WhatsNew(release: r) }
 
             // Bottom bar: downloads on the left, new tab on the right.
             HStack {
