@@ -300,6 +300,7 @@ struct TabMenu: View {
         if tab.kind != .today, tab.isLoaded {
             Button("Unload") { browser.close(tab) } // keep it in the sidebar, free its memory
         }
+        RuleMenu(tab: tab)
         if !tab.agent, tab.url != nil { Button("Move to New Window") { browser.newWindow(with: tab) } }
         if tab.agent { Button("Keep (move to Today)") { (tab.agent, tab.windowID) = (false, browser.id); browser.save() } }
         Button("Close") { browser.close(tab, remove: true) }
@@ -326,7 +327,7 @@ struct ArchiveList: View {
                 EmptyNote(icon: "archive", title: query.isEmpty ? "Nothing archived" : "Nothing found", text: query.isEmpty ? "Tabs you haven't opened for a while come here." : nil).padding(.top, 60)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(items) { item in
                         HStack(spacing: 8) {
                             Favicon(url: item.url.host().flatMap { URL(string: "https://\($0)/favicon.ico") })

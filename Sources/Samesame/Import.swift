@@ -1,6 +1,7 @@
 import CommonCrypto
 import SQLite3
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 
 /// Data from other browsers on this Mac: the Chromium family (Chrome, Brave, Edge, Arc, Dia, …),
@@ -457,7 +458,7 @@ struct ImportView: View {
                 Picker("From", selection: $selected) {
                     ForEach(sources) { Text($0.name).tag(Optional($0)) }
                 }
-                if available.contains(.sidebar) { toggle(.sidebar, L("Favorites, pinned tabs and folders")) }
+                if available.contains(.sidebar) { toggle(.sidebar, L("Favorites, tabs and folders")) }
                 if available.contains(.boosts) { toggle(.boosts, L("Boosts")) }
                 toggle(.bookmarks, L("Bookmarks"))
                 toggle(.history, L("History"))
@@ -474,6 +475,7 @@ struct ImportView: View {
             }
             if let status { Text(status).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             HStack {
+                Button("From Arc's Export File…", action: openExport).disabled(working)
                 Spacer()
                 if let next { Button(status == nil ? "Skip" : "Continue", action: next).disabled(working) }
                 else { Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
@@ -495,6 +497,17 @@ struct ImportView: View {
             .disabled(!available.contains(part))
     }
 
+    /// "Arc Data Export.md", for someone who has only that left of Arc.
+    private func openExport() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md"), .plainText].compactMap(\.self)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let n = browser.importSidebar(try ArcSidebar.read(export: String(contentsOf: url, encoding: .utf8)), mixed: true)
+            status = L("Imported \(L("\(n) sidebar tabs")) from \(url.lastPathComponent).")
+        } catch { status = error.localizedDescription }
+    }
+
     private func run() {
         guard let source = selected else { return }
         working = true
@@ -506,7 +519,12 @@ struct ImportView: View {
             switch result {
             case .success(let r):
                 var done: [String] = []
-                if parts.contains(.sidebar) { done.append(L("\(browser.importSidebar(r.sidebar)) sidebar tabs")) }
+                if parts.contains(.sidebar) {
+                    done.append(L("\(browser.importSidebar(r.sidebar)) sidebar tabs"))
+                    let open = browser.importOpen(r.sidebar.open)
+                    if open.tabs > 0 { done.append(L("\(open.tabs) open tabs")) }
+                    if open.archived > 0 { done.append(L("\(open.archived) older ones into the archive")) }
+                }
                 if parts.contains(.boosts) { done.append(L("\(browser.importBoosts(r.boosts)) boosts")) }
                 if parts.contains(.bookmarks) { done.append(L("\(browser.importBookmarks(r.bookmarks)) bookmarks")) }
                 if parts.contains(.history) { done.append(L("\(browser.importHistory(r.history)) history items")) }

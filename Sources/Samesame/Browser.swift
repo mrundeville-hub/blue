@@ -364,7 +364,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
               let url = clean?.url ?? action.request.url, let browser else { return go(clean) }
         // ⌘-click and the middle button; with ⇧ the new tab comes to the front.
         if action.modifierFlags.contains(.command) || action.buttonNumber == Self.middle {
-            let tab = sibling(url)
+            let tab = linked(url)
             nest(tab)
             browser.add(tab, select: action.modifierFlags.contains(.shift))
             return (.cancel, preferences)
@@ -372,9 +372,10 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         // Peek: shift-click (Settings → Tabs), or a favorite/pinned tab leaving its site.
         let leavesSite = kind != .today && Self.site(url) != Self.site(webView.url)
         if browser.peek !== self, Prefs.peeks(action.modifierFlags) || leavesSite {
-            browser.openPeek(sibling(url))
+            browser.openPeek(linked(url))
             return (.cancel, preferences)
         }
+        if followsRule(action, url) { return (.cancel, preferences) }
         return go(clean)
     }
 
@@ -1337,6 +1338,7 @@ final class Browser {
         }
         profiles.removeAll { $0.id == id }
         write(profiles, to: "profiles.json")
+        forgetRules { $0.profile == id }
         KeptSignIns.stale = true // without its own
         Task { await Web.removeProfileData(id) }
     }
@@ -1462,6 +1464,9 @@ final class Browser {
         }
     }
 
+    /// Room for everything someone had open in another browser (ImportArc.swift).
+    static let archiveLimit = 2000
+
     func archiveTabs(_ list: [Tab]) {
         guard !list.isEmpty else { return }
         list.forEach(unsplit)
@@ -1469,7 +1474,7 @@ final class Browser {
         let entries = list.filter { !$0.isPrivate }.compactMap { t in t.url.map { Archived(url: $0, title: t.displayTitle, date: .now, profile: t.profile) } }
         archive.removeAll { a in entries.contains { $0.id == a.id } }
         archive.insert(contentsOf: entries, at: 0)
-        archive = Array(archive.prefix(500))
+        archive = Array(archive.prefix(Self.archiveLimit))
         list.forEach(liftNested)
         tabs.removeAll { ids.contains($0.id) }
         write(archive, to: "archive.json")
@@ -1623,6 +1628,7 @@ final class Browser {
         bookmarks = load("bookmarks.json")
         boosts = load("boosts.json")
         profiles = load("profiles.json")
+        linkRules = load("links.json")
         restoreDownloads()
         Web.install(boosts: boosts)
         let session = lastSession()
