@@ -247,11 +247,13 @@ struct PermissionRow: View {
         Removable(help: L("Forget"), remove: { set(nil) }) {
             Favicon(url: URL(string: "https://\(parts[0])"))
             Text(parts[0])
-            if showsKind { Text(named(String(parts.last ?? ""))).foregroundStyle(.secondary) }
+            if showsKind { Text(kind(String(parts.last ?? ""))).foregroundStyle(.secondary) }
             Spacer()
             Toggle("Allow", isOn: Binding(get: { all[key] == true }, set: { set($0) })).labelsHidden().controlSize(.mini)
         }
     }
+
+    private func kind(_ k: String) -> String { k.hasPrefix(AppLinks.kind) ? L("“\(String(k.dropFirst(AppLinks.kind.count)))” links") : named(k) }
 
     private func set(_ allowed: Bool?) {
         SitePermissions.set(key, allowed)
@@ -625,7 +627,7 @@ struct PrivacySettings: View {
                 if keys.count > 1 {
                     HStack { Spacer(); Button("Forget All") { keys.forEach { SitePermissions.set($0, nil) }; permissions = SitePermissions.all } }
                 }
-            } header: { Text("Camera, Microphone and Location") }
+            } header: { Text("Camera, Microphone, Location and Other Apps") }
             if !certificates.isEmpty {
                 Section("Trusted Certificates") {
                     ForEach(certificates, id: \.self) { place in

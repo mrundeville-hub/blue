@@ -8,10 +8,14 @@ import WebKit
 @MainActor
 enum Input {
     enum Mouse { case move, click }
+    /// These events are an agent's, not the user's.
+    private(set) static var sending = false
 
     /// `x`,`y` in the page's CSS pixels; `width` is the page's innerWidth, so page zoom is accounted for.
     static func mouse(_ kind: Mouse, _ view: WKWebView, x: Double, y: Double, width: Double) {
         guard let window = view.window, width > 0 else { return }
+        sending = true
+        defer { sending = false }
         let scale = view.bounds.width / width
         let point = view.convert(NSPoint(x: x * scale, y: y * scale), to: nil)
         func event(_ type: NSEvent.EventType, _ clicks: Int) -> NSEvent? {
@@ -61,6 +65,8 @@ enum Input {
     static func press(_ key: String, _ view: WKWebView) throws {
         let (code, text, flags) = try parse(key)
         guard let window = view.window else { return }
+        sending = true
+        defer { sending = false }
         window.makeFirstResponder(view)
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,

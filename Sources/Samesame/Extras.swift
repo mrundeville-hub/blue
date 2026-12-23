@@ -43,6 +43,7 @@ enum Web {
         // Without the Safari token some sites (Google etc.) serve degraded pages.
         c.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         c.preferences.isElementFullscreenEnabled = true
+        c.preferences.javaScriptCanOpenWindowsAutomatically = false // only in answer to a click
         c.preferences.minimumFontSize = Prefs.minimumFontSize
         c.preferences.isFraudulentWebsiteWarningEnabled = Prefs.on(Prefs.fraudWarning)
         setFonts(c.preferences)

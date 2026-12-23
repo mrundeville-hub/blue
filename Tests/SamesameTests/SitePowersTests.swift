@@ -144,4 +144,162 @@ import WebKit
         #expect(try await until { await jar.allCookies().count < 4 })
         #expect(Set(await jar.allCookies().map(\.domain)) == ["netflix.com", "x.com.example"])
     }
+
+    // MARK: What a site does by itself
+
+    private static let sound = """
+        <script>const wav = () => { const n = 8000, b = new DataView(new ArrayBuffer(44 + n)), w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt()));
+        w(0, 'RIFF'); b.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); w(36, 'data'); b.setUint32(40, n, true);
+        for (let i = 0; i < n; i++) b.setUint8(44 + i, 128); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })) };
+        window.said = []; const play = (name, muted) => { const a = window[name] = new Audio(wav()); a.muted = !!muted; document.body.append(a); a.play().then(() => said.push(name), e => said.push('no ' + name)); };</script>
+        """
+
+    @Test func soundWaitsForTheUser() async throws {
+        let (p, _, port) = try await serve(["/a": ["<title>A</title><body><p>story</p>\(Self.sound)<script>play('loud'); play('silent', true)</script>"], "/b": ["<title>B</title><body>\(Self.sound)<script>play('next')</script>"]])
+        defer { p.terminate() }
+        Agent.browser = b
+        let site = "http://127.0.0.1:\(port)"
+        let t = Samesame.Tab(url: URL(string: site + "/a")!)
+        b.add(t, select: true)
+        let w = FrontWindow(t.webView)
+        defer { w.close() }
+        #expect(try await until(10) { await js(t, "said.toSorted()") == "no loud,silent" })
+        // Blue's own play button works all the same.
+        _ = try await t.webView.evaluateJavaScript("silent.remove(); loud.currentTime = 0.1; 1")
+        t.playPause()
+        #expect(try await until { await js(t, "loud.paused") == "false" })
+        // An agent's click isn't the user's.
+        Input.mouse(.click, t.webView, x: 200, y: 150, width: t.webView.bounds.width)
+        #expect(t.clicked == nil && t.touched == nil)
+        // The user's lets later sounds in (a chat's ping), and the next page of the same site start.
+        press(t, 200, 150)
+        try await Task.sleep(for: .milliseconds(100))
+        quietly(t, "play('ping')")
+        #expect(try await until { await js(t, "said").contains("ping") })
+        #expect(await !js(t, "said").contains("no ping"))
+        quietly(t, "location.href = '/b'")
+        try await show(t, "B")
+        #expect(try await until { await js(t, "said") == "next" })
+        // Another site starts silent again; opened from here by a click, a page of this one doesn't.
+        t.load(URL(string: "http://localhost:\(port)/b")!)
+        #expect(try await until { await js(t, "location.hostname + said") == "localhostno next" })
+        let new = t.sibling(URL(string: site + "/b")!)
+        b.add(new, select: true)
+        let other = FrontWindow(new.webView)
+        defer { other.close() }
+        #expect(try await until { await js(new, "said") == "next" })
+    }
+
+    @Test func popupsNeedAClick() async throws {
+        let (p, _, port) = try await serve(["/a": ["<title>A</title><body style='margin:0'><button style='width:300px;height:100px' onclick=\"fetch('/x').then(() => { w = window.open('/in'); w.name = 'mine' })\">Sign in</button><script>setTimeout(() => { window.w = window.open('/ad'); document.title = 'A ' + (w === null) }, 100)</script>"],
+                                            "/in": ["<title>In</title><script>opener.said = 'hello'</script>"]])
+        defer { p.terminate() }
+        let t = Samesame.Tab(url: URL(string: "http://127.0.0.1:\(port)/a")!)
+        b.add(t, select: true)
+        let w = FrontWindow(t.webView)
+        defer { w.close() }
+        try await show(t, "A true")
+        #expect(b.tabs.count == 1)
+        press(t)
+        #expect(try await until { b.tabs.count == 2 && b.tabs.contains { $0.title == "In" } })
+        #expect(await js(t, "said") == "hello") // the page and its window still know each other
+    }
+
+    // MARK: Other apps
+
+    @Test func linksToAppsAreAsked() async throws {
+        let before = SitePermissions.all, (app, launch) = (AppLinks.app, AppLinks.launch)
+        var opened: [String] = [], asked: [String] = [], always = false
+        defer { UserDefaults.standard.set(before, forKey: Prefs.sitePermissions); NSAlert.answer = nil; (AppLinks.app, AppLinks.launch) = (app, launch) }
+        AppLinks.app = { $0.scheme == "nobody" ? nil : URL(filePath: $0.scheme == "odd" ? "/System/Applications/Utilities/Terminal.app" : "/System/Applications/Calculator.app") }
+        AppLinks.launch = { opened.append($0.absoluteString) }
+        NSAlert.answer = { asked.append($0.messageText); if always { $0.suppressionButton?.state = .on }; return .alertFirstButtonReturn }
+        let link = { (href: String, more: String) in "<a \(more) href='\(href)' style='display:block;height:20px'>x</a>" }
+        let (p, _, port) = try await serve([
+            "/a": ["<title>A</title><body style='margin:0'>" + link("mailto:a@b.example?subject=Hi", "") + link("meet:1", "target=_blank") + link("nobody:1", "") + link("ssh:x", "") + link("odd:x", "")
+                   + link("/meeting", "") + "<iframe style='border:0;height:20px;display:block' src='http://localhost:PORT/frame'></iframe>" + link("/away", "target=_blank")
+                   + "<script>setTimeout(() => { location.href = 'meet:by-itself'; window.open('meet:window') }, 50)</script>"],
+            "/meeting": ["<title>Meeting</title><script>setTimeout(() => { location.href = 'meet:2' }, 100); setTimeout(() => { location.href = 'meet:3' }, 600)</script>"],
+            "/frame": ["<body style='margin:0'>" + link("meet:framed", "") + "<script>onmessage = () => { location.href = 'meet:frame-alone' }</script>"],
+            "/away": ["Status: 302", "Location: meet:redirected", ""],
+        ])
+        defer { p.terminate() }
+        let site = URL(string: "http://127.0.0.1:\(port)/a")!
+        Agent.browser = b
+        let t = Samesame.Tab(url: site)
+        t.clicked = nil // not opened by anyone
+        b.add(t, select: true)
+        let w = FrontWindow(t.webView)
+        defer { w.close() }
+        try await show(t, "A")
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(asked.isEmpty && opened.isEmpty && b.tabs.count == 1)
+
+        press(t, 10, 10)
+        #expect(try await until { opened == ["mailto:a@b.example?subject=Hi"] })
+        #expect(asked == ["127.0.0.1 wants to open Calculator"])
+        #expect(t.loadError == nil && t.title == "A" && t.url == site && t.clicked == nil) // the page stays
+        always = true
+        press(t, 10, 30)
+        #expect(try await until { opened.last == "meet:1" })
+        #expect(b.tabs.count == 1 && asked.count == 2)
+        press(t, 10, 30) // "always": no question any more
+        #expect(try await until { opened.count == 3 })
+        #expect(asked.count == 2 && SitePermissions.all["127.0.0.1|open:meet"] == true)
+
+        // Nobody opens it, or it would run something: said, not done.
+        for (y, word) in [(50.0, "nobody"), (70, "ssh"), (90, "odd")] {
+            press(t, 10, y)
+            #expect(try await until { b.toast?.contains(word) == true }, "\(word)")
+        }
+        #expect(opened.count == 3 && asked.count == 2)
+
+        // A frame: when the click was in it, not after one elsewhere.
+        always = false
+        press(t, 10, 130)
+        #expect(try await until { opened.last == "meet:framed" })
+        #expect(asked.last == "localhost wants to open Calculator")
+        press(t, 200, 190)
+        quietly(t, "document.querySelector('iframe').contentWindow.postMessage(1, '*')")
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(opened.count == 4)
+
+        // A new tab that only led there closes again.
+        press(t, 10, 150)
+        #expect(try await until { opened.last == "meet:redirected" && b.tabs.count == 1 })
+        // The page a click opened may go there, once.
+        press(t, 10, 110)
+        try await show(t, "Meeting")
+        #expect(try await until { opened.last == "meet:2" })
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(opened.count == 6)
+
+        // An agent's tab never.
+        t.load(site)
+        try await show(t, "A")
+        t.agent = true
+        press(t, 10, 10)
+        #expect(try await until { t.notes.contains { $0.contains("mailto") } })
+        // Nor an agent's click in the user's own tab.
+        t.agent = false
+        Input.mouse(.click, t.webView, x: 10, y: 10, width: t.webView.bounds.width)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(opened.count == 6)
+    }
+
+    // MARK: Pages and files
+
+    @Test func httpsIsTriedAndPrivacyAsked() async throws {
+        for (address, tried) in [("http://example.com/", true), ("http://localhost:3000/", false), ("http://192.168.1.1/", false), ("http://8.8.8.8/", false), ("http://nas.local/", false), ("http://router/", false), ("http://[::1]/", false)] {
+            #expect(Samesame.Tab.triesHTTPS(URL(string: address)) == tried, "\(address)")
+        }
+        guard #available(macOS 27, *) else { return }
+        let (p, _, port) = try await serve(["/a": ["<title>A</title>"]])
+        defer { p.terminate() }
+        let t = Samesame.Tab(url: URL(string: "http://localhost:\(port)/a")!)
+        b.add(t, select: true)
+        try await show(t, "A")
+        #expect(t.url?.scheme == "http" && t.preferences?.preferredHTTPSNavigationPolicy == .keepAsRequested)
+        #expect(await js(t, "navigator.globalPrivacyControl") == "true")
+    }
 }
