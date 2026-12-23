@@ -236,16 +236,20 @@ enum ElementHider {
       };
     """#
 
-    static let js = #"""
-    (() => {
-      if (window.__ssHide) return; window.__ssHide = true;
+    static var js: String {
+        let hide = "const s = selector(target); target.style.setProperty('display', 'none', 'important'); window.webkit.messageHandlers.ssHide.postMessage(s);"
+        return "(() => {\(selectorJS)\(picker(L("Click to hide · Esc when done"), hide))})()"
+    }
+
+    /// Outlines what is under the pointer; `picked` runs on a click, with `target`, and `left` on Esc.
+    static func picker(_ hint: String, _ picked: String, left: String = "") -> String { #"""
+      if (window.__ssHide) { \#(left) return; } window.__ssHide = true;
       const box = document.createElement('div');
       box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;background:rgba(255,59,48,.18);outline:2px solid #ff3b30;border-radius:3px;transition:all .05s';
       const tip = document.createElement('div');
-      tip.textContent = \#(Boost.json(L("Click to hide · Esc when done")));
+      tip.textContent = \#(Boost.json(hint));
       tip.style.cssText = 'position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%);background:#111;color:#fff;font:13px -apple-system;padding:6px 12px;border-radius:8px;pointer-events:none';
       document.documentElement.append(box, tip);
-      \#(selectorJS)
       let target = null;
       const move = e => {
         target = e.target; const r = target.getBoundingClientRect();
@@ -254,18 +258,15 @@ enum ElementHider {
       const click = e => {
         e.preventDefault(); e.stopPropagation();
         if (!target) return;
-        const s = selector(target);
-        target.style.setProperty('display', 'none', 'important');
-        window.webkit.messageHandlers.ssHide.postMessage(s);
+        \#(picked)
       };
-      const done = e => { if (e.key !== 'Escape') return; stop(); };
+      const done = e => { if (e.key !== 'Escape') return; stop(); \#(left) };
       const stop = () => {
         removeEventListener('mousemove', move, true); removeEventListener('click', click, true); removeEventListener('keydown', done, true);
         box.remove(); tip.remove(); window.__ssHide = false;
       };
       addEventListener('mousemove', move, true); addEventListener('click', click, true); addEventListener('keydown', done, true);
-    })();
-    """#
+    """# }
 }
 
 final class HideHandler: NSObject, WKScriptMessageHandler {

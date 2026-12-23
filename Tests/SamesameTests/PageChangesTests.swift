@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import UserNotifications
 import WebKit
 @testable import Samesame
 
@@ -107,6 +108,18 @@ private let plans = """
     // Never more than so many.
     for i in 0..<HistoryStore.said + 20 { let u = URL(string: "https://example.org/\(i)")!; h.record(u, title: ""); h.keep(.init(lines: "x", at: day + Double(i)), of: u, in: nil) }
     #expect(h.said(URL(string: "https://example.org/19")!, in: nil) == nil && h.said(URL(string: "https://example.org/20")!, in: nil) != nil)
+}
+
+@Test func watchesComeDue() {
+    var w = Watch(url: URL(string: "https://example.org/")!, title: "", last: Date(timeIntervalSince1970: 0))
+    func due(_ hours: Double, _ battery: Bool = false) -> Bool { w.isDue(now: Date(timeIntervalSince1970: hours * 3600), battery: battery) }
+    #expect(!due(5.9) && due(6) && !due(6, true) && due(12, true))
+    w.fails = 1
+    #expect(due(1)) // it may have been a passing trouble
+    w.fails = 5
+    #expect(!due(1) && due(6))
+    w.on = false
+    #expect(!due(100))
 }
 
 @MainActor extension AgentReachTests {
@@ -322,5 +335,106 @@ private let plans = """
         t.load(gone)
         #expect(try await until(15) { t.loadError != nil })
         #expect(t.loadError?.offline == true || t.loadError?.nowhere == true && t.copyHere?.title == "Gone")
+    }
+
+    @Test func watchedPagesTell() async throws {
+        let (p, seen, at, write) = try await site(["plans": Self.html(), "never": ""])
+        let deliver = Watching.deliver
+        var told: [(String, String)] = []
+        Watching.deliver = { told.append(($0.content.title, $0.content.body)) }
+        Watching.pause = .milliseconds(100)
+        defer { p.terminate(); (Watching.deliver, Watching.pause) = (deliver, .seconds(8)) }
+        let own = Browser(persist: false), u = URL(string: at + "plans")!, t = Samesame.Tab(url: u)
+        own.add(t, select: true)
+        try await show(t, "Plans")
+        Watching.start(t, own)
+        func watch() -> Watch { own.watches[0] }
+        func look() async { await Watching.look(watch().id, own) }
+        #expect(try await until(20) { Watching.busy == nil && watch().said != nil })
+        #expect(own.watches.count == 1 && told.isEmpty && watch().title == "Plans")
+        let visits = own.historyStore.recent().map(\.count)
+
+        try write("plans", Self.html(views: 77)) // counters and "ago"
+        await look()
+        #expect(told.isEmpty && watch().news == nil && own.tabs.count == 1)
+        try write("plans", Self.html("$12"))
+        await look()
+        #expect(told.count == 1 && told.last?.0 == "Plans" && told.last?.1 == "“$9 / month” → “$12 / month”", "\(told)")
+        await look()
+        #expect(told.count == 1)
+        #expect(own.historyStore.recent().map(\.count) == visits) // not a visit
+        #expect(Watching.news(own).count == 1)
+
+        // The click opens the page with the change on it.
+        Watching.open(watch().id, own)
+        #expect(try await until(12) { t.news?.painted == true })
+        #expect(t.news?.list.map(\.was) == ["$9 / month"] && watch().news == nil && own.tabs.count == 1)
+
+        // A page that is down, or asks to sign in, isn't a change. Said once, the third time.
+        try write("plans", "404 nothing")
+        for _ in 0..<4 { await look() }
+        #expect(told.count == 2 && watch().trouble == .failed)
+        try write("plans", "<form><input type=password></form>")
+        await look()
+        #expect(told.count == 2 && watch().trouble == .signIn && watch().news == nil)
+        try write("plans", Self.html("$12"))
+        await look()
+        #expect(told.count == 2 && watch().trouble == nil && watch().on)
+        // Clearing the history takes the text with it.
+        own.clearHistory()
+        #expect(watch().said == nil && watch().last == .distantPast)
+        Watching.stop(watch().id, own)
+        #expect(own.watches.isEmpty && seen.all.contains("/plans"))
+    }
+
+    @Test func watchedPartsAndNoise() async throws {
+        let (p, seen, at, write) = try await site(["plans": Self.html()])
+        let deliver = Watching.deliver
+        var told: [String] = []
+        Watching.deliver = { told.append($0.content.body) }
+        Watching.pause = .milliseconds(100)
+        defer { p.terminate(); (Watching.deliver, Watching.pause) = (deliver, .seconds(8)) }
+        let own = Browser(persist: false), t = Samesame.Tab(url: URL(string: at + "plans")!)
+        own.add(t, select: true)
+        try await show(t, "Plans")
+        func begin(_ part: Part?) async throws { Watching.start(t, own, part: part); #expect(try await until(20) { Watching.busy == nil && own.watches[0].last != .distantPast }) }
+        func look() async { await Watching.look(own.watches[0].id, own) }
+
+        // Chosen with the pointer.
+        Watching.choosePart(t, own)
+        #expect(try await until(10) { try await t.webView.evaluateJavaScript("window.__ssHide === true", in: nil, contentWorld: .defaultClient) as? Bool == true })
+        _ = try await t.webView.evaluateJavaScript("for (const n of ['mousemove', 'click']) document.getElementById('p1').dispatchEvent(new MouseEvent(n, {bubbles: true, cancelable: true})); 1")
+        #expect(try await until(20) { Watching.busy == nil && own.watches.first.map { $0.last != .distantPast } == true })
+        #expect(own.watches[0].part == Part(path: "#p1", tag: "span") && own.watches[0].said == "$9")
+        try write("plans", Self.html("$9", "<p>Something else entirely was added to this page today.</p>"))
+        await look()
+        #expect(told.isEmpty)
+        try write("plans", Self.html("$11"))
+        await look()
+        #expect(told == ["“$9” → “$11”"])
+        // The part is no longer there: that is said, not a change.
+        try write("plans", Self.html().replacing("id=p1", with: ""))
+        for _ in 0..<3 { await look() }
+        #expect(told.count == 2 && own.watches[0].trouble == .missing && own.watches[0].news == "“$9” → “$11”", "\(told) \(own.watches[0])")
+
+        // Different on every loading: said at once, and no more looks.
+        try write("plans", Self.html("<script>document.write(Math.random())</script>"))
+        try await begin(Part(path: "#p1", tag: "span"))
+        #expect(own.watches.count == 1 && own.watches[0].trouble == .restless && !own.watches[0].on)
+        // On a whole page only that place is left out.
+        try await begin(nil)
+        #expect(own.watches[0].trouble == nil && own.watches[0].on)
+        told = []
+        await look()
+        #expect(told.isEmpty)
+        try write("plans", Self.html("<script>document.write(Math.random())</script>").replacing("within 30 days", with: "within 3 days"))
+        await look()
+        #expect(told.count == 1 && told[0].contains("3 days"), "\(told)")
+        // Nothing the page tries by itself reaches the user.
+        let before = seen.all.count
+        try write("plans", Self.html() + "<script>window.open('/popup'); alert(1); if (confirm(2) || prompt(3)) fetch('/said-yes'); location.href = 'mailto:a@example.org'; fetch('/state-' + document.visibilityState)</script>")
+        await look()
+        #expect(own.tabs.count == 1 && seen.all.dropFirst(before).contains("/state-hidden") && !seen.all.contains("/popup") && !seen.all.contains("/said-yes"))
+        own.watches = []
     }
 }

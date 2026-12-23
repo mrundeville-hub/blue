@@ -9,7 +9,7 @@ A light, native web browser for macOS: WebKit, vertical tabs, and a safe way in 
 - **Tabs in a sidebar**, or in a row on top: favorites, pinned tabs, folders, nested tabs, split view. Unused tabs sleep.
 - **One window for everything**: ⌘T searches, switches tabs and does sums; Tab there lists every action.
 - **Built in**: ad blocking, reader, page and video translation, capture, floating video, passwords in the Keychain, import from other browsers.
-- **Pages remembered**: what changed on a page since your last visit, and the last text of a page that is gone. Compared on your Mac, without AI.
+- **Pages remembered**: what changed on a page since your last visit, a word when a page you watch changes, and the last text of a page that is gone. Compared on your Mac, without AI.
 - **Agents**: Claude Code, Codex and others work in tabs of their own over MCP or the `blue` command. You decide who gets in and how far; banks and the like are closed to them from the start, and they can never pay.
 - English and Russian.
 
@@ -81,6 +81,7 @@ And these only when you use them:
 
 - **Search suggestions**: what you type goes to your search engine. Off until you turn them on.
 - **Live folders**: the feed or the GitHub list you added, every half hour.
+- **Watched pages**: each is loaded again every six hours, or as often as you choose, signed in as you are.
 - **Link previews**: ⇧ over a link shows its address; only Space then fetches the page, without cookies.
 - **Password checkup**: the first five characters of each password's SHA-1 go to Have I Been Pwned, never the password or the site.
 - **Exchange rates** for a price you selected: open.er-api.com, once a day at most. The amount isn't sent.

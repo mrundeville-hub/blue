@@ -113,6 +113,8 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var copyFor: URL?
     /// Pages that answered with an error, and which. By address: Back shows them again without asking.
     @ObservationIgnored var refused: [String: Int] = [:]
+    /// The watched page this was opened for (Watching.swift).
+    @ObservationIgnored var awaited: PageNews?
     /// What the page waits for from the network, while an agent works on it (AgentPage.swift).
     @ObservationIgnored let loads = Loads()
     @ObservationIgnored private var _webView: WKWebView?
@@ -947,7 +949,7 @@ final class Browser {
                 self?.tidyTasks()
                 ChatHistory.tidy()
                 self?.refreshFeeds()
-                if let front = self?.store.front { Routines.runDue(front) }
+                if let front = self?.store.front { Routines.runDue(front); Watching.runDue(front) }
             }
         }
         // macOS is short on memory: put every background tab to sleep now instead of waiting for the timer.
@@ -1347,6 +1349,7 @@ final class Browser {
         }
         profiles.removeAll { $0.id == id }
         write(profiles, to: "profiles.json")
+        watches.removeAll { $0.profile == id }
         KeptSignIns.stale = true // without its own
         Task { await Web.removeProfileData(id) }
     }
@@ -1496,11 +1499,13 @@ final class Browser {
 
     func deleteHistory(_ urls: Set<URL>) {
         historyStore.delete(urls)
+        Watching.startOver(self) { urls.contains($0.url) }
         historyVersion += 1
     }
 
     func clearHistory(since: Date = .distantPast) {
         historyStore.clear(since: since)
+        Watching.startOver(self) { $0.last >= since }
         historyVersion += 1
         store.journalVersion += 1
         show(L("History cleared"))
@@ -1528,6 +1533,7 @@ final class Browser {
         guard !tab.isPrivate, let url = tab.url, ["http", "https"].contains(url.scheme) else { return }
         KeptSignIns.stale = true
         guard !tab.agent else { return } // what agents open is in their journal
+        if let news = tab.awaited { tab.awaited = nil; present(news, in: tab) }
         if !missed(tab, url, title: title) { visited(tab, url, title: title) }
     }
 
@@ -1570,7 +1576,7 @@ final class Browser {
         let open = Set(tabs.compactMap { $0.url?.host() })
         let often = !Prefs.on(Prefs.fieldFrequent) ? [] : historyStore.frequent().filter { !open.contains($0.url.host() ?? "") }.prefix(4)
             .map { Suggestion(url: $0.url, title: $0.title) }
-        return Routines.news(self) + recentTabs() + often
+        return Watching.news(self) + Routines.news(self) + recentTabs() + often
     }
 
     func recentTabs() -> [Suggestion] {
@@ -1637,6 +1643,7 @@ final class Browser {
         bookmarks = load("bookmarks.json")
         boosts = load("boosts.json")
         profiles = load("profiles.json")
+        store.watches = load("watches.json")
         restoreDownloads()
         Web.install(boosts: boosts)
         let session = lastSession()

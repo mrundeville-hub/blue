@@ -212,10 +212,11 @@ struct RoutinesSettings: View {
                     routines.append(r)
                     open = r.id
                 }
-            } footer: {
+            } header: { Text("For the Agent") } footer: {
                 Text("The agent does these at their time while Blue is open, on its own billing, and they appear in the sidebar's list of tasks. It asks you the same things as always; with nobody to answer, it's a no. One missed while Blue was closed is done once.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            WatchedPages()
             let ideas = Routines.ideas(hosts).filter { i in !routines.contains { $0.prompt == i.prompt } }
             if !ideas.isEmpty {
                 Section {

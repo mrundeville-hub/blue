@@ -703,6 +703,7 @@ struct CommandBar: View {
             ("Read Aloud", { if let tab { ReadAloud.toggle(tab, b) } }),
             ("Translate Page", { if let tab { Translate.toggle(tab, b) } }),
             ("Boost This Site", { b.editingBoost = true }),
+            ("Watch This Page", { if let tab { Watching.start(tab, b) } }),
             ("Print", { b.printPage() }),
             ("Find in Page", { b.findOpen = true }),
             ("Focus Mode", { b.focusMode.toggle() }),
