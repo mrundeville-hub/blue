@@ -1502,3 +1502,6 @@
 "This is **%@**." = "А это **%@**.";
 "Click the field for the code from %@" = "Щёлкните поле: есть код с %@";
 "Code %@ from %@" = "Код %@ с %@";
+"Picture" = "Картинка";
+"The picture you copied" = "Скопированная картинка";
+"Attach" = "Прикрепить";

@@ -145,13 +145,18 @@ final class Capture {
         guard let png else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setData(png, forType: .png)
+        if !tab.isPrivate { Recent.keep(id, name, png) }
     }
 
     private var png: Data? { result.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) } }
 
+    private let id = UUID(), at = Date.now
+    private var name: String {
+        "\(Browser.boostHost(tab.url) ?? "page") \(at.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) at \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)", timeZone: .current, calendar: .current))).png"
+    }
+
     func savePicture() {
         guard let png else { return }
-        let name = "\(Browser.boostHost(tab.url) ?? "page") \(Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) at \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)", timeZone: .current, calendar: .current))).png"
         dismissal?.cancel()
         guard Prefs.asksWhereToSave, let window = tab.webView.window else { return write(png, to: Prefs.downloadsDir.appending(path: name)) }
         let panel = NSSavePanel()
@@ -168,6 +173,7 @@ final class Capture {
     private func write(_ png: Data, to file: URL) {
         do {
             try png.write(to: file, options: .atomic)
+            Recent.saved(id, file)
             close()
             browser.show(L("Saved \(file.lastPathComponent)"))
         } catch { browser.show(error.localizedDescription) }
