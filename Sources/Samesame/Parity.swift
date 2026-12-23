@@ -56,7 +56,7 @@ extension Browser {
         let store = tab.webView.configuration.websiteDataStore
         Task {
             let types = WKWebsiteDataStore.allWebsiteDataTypes()
-            let records = await store.dataRecords(ofTypes: types).filter { $0.displayName.hasSuffix(domain) }
+            let records = await store.dataRecords(ofTypes: types).filter { $0.displayName == domain || $0.displayName.hasSuffix("." + domain) }
             await store.removeData(ofTypes: types, for: records)
             tab.webView.reloadFromOrigin()
             show(L("Cleared \(domain)"))
@@ -98,16 +98,15 @@ extension Browser {
         }
     }
 
-    /// The page's current HTML in a new tab.
+    /// The page's current HTML in a new tab like this one (private stays private), and nowhere on disk.
     func viewSource() {
         guard let tab = selected, let url = tab.url else { return }
         Task {
             guard let html = try? await tab.webView.evaluateJavaScript("document.documentElement.outerHTML") as? String else { return }
-            let file = FileManager.default.temporaryDirectory.appending(path: "source-\(url.host() ?? "page")-\(Int(Date.now.timeIntervalSince1970)).txt")
-            try? ("<!-- \(url.absoluteString) -->\n" + html).write(to: file, atomically: true, encoding: .utf8)
-            let t = Tab(url: nil)
+            let t = tab.sibling(nil)
+            t.title = L("Source of \(url.host() ?? tab.displayTitle)")
             add(t, select: true)
-            t.webView.loadFileURL(file, allowingReadAccessTo: file)
+            t.webView.load(Data("<!-- \(url.absoluteString) -->\n\(html)".utf8), mimeType: "text/plain", characterEncodingName: "utf-8", baseURL: URL(string: "about:blank")!)
         }
     }
 

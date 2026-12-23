@@ -4,8 +4,10 @@ import WebKit
 
 /// Site notifications (Slack, Gmail, Telegram Web…): WKWebView has the Notification API but nothing
 /// shows them, so the page's `Notification` is replaced with a bridge to macOS notifications.
-/// Each site asks once (remembered in Settings → Privacy); clicking a notification opens its tab.
-/// ponytail: only while the tab is open — WKWebView has no Push API / background service workers.
+/// Each site asks once (remembered in Settings → Privacy); clicking a notification opens its tab. What a page shows
+/// through its service worker's registration comes the same way.
+/// ponytail: only while the tab is open — WKWebView has no Push API, and a worker's own script isn't reached, so what it
+/// shows by itself, and its `notificationclick`, don't work.
 @MainActor
 enum Notify {
     static let kind = "notifications"
@@ -18,52 +20,60 @@ enum Notify {
         }
     }
 
-    /// Page-world script: the replacement `Notification` class, seeded with this site's current answer.
-    static var script: WKUserScript {
-        let answers = Dictionary(uniqueKeysWithValues: SitePermissions.all.compactMap { key, allowed in
-            key.hasSuffix("|\(kind)") ? (String(key.dropLast(kind.count + 1)), allowed ? "granted" : "denied") : nil
-        })
-        let map = String(decoding: try! JSONEncoder().encode(answers), as: UTF8.self)
-        return WKUserScript(source: """
+    /// Page-world scripts: the replacement `Notification` class, knowing this site's answer from the start. A page can look into
+    /// what runs in it, so the answers of other sites never come along: they only decide which of the three it gets.
+    static var scripts: [WKUserScript] {
+        let hosts = Dictionary(grouping: SitePermissions.all.keys.filter { $0.hasSuffix("|\(kind)") }.map { String($0.dropLast(kind.count + 1)) }, by: permission)
+        let answered = hosts.compactMap { answer, hosts in WKUserScript.only(script(answer), at: .atDocumentStart, on: hosts) }
+        // Without the SPI everyone gets this one, and hears the answer when it asks.
+        return answered + [WKUserScript.only(script("default"), at: .atDocumentStart, except: hosts.values.flatMap(\.self))
+            ?? WKUserScript(source: script("default"), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)]
+    }
+
+    private static func script(_ answer: String) -> String { """
         (() => {
-          let permission = (\(map))[location.host] || 'default';
-          const live = new Map();
+          const handler = window.webkit && window.webkit.messageHandlers.ssNotify; if (!handler) return;
+          const send = handler.postMessage.bind(handler);
+          let permission = '\(answer)';
+          const tell = (on, type) => { const e = new Event(type); on.dispatchEvent(e); on['on' + type] && on['on' + type](e); };
+          const shown = new Set(); // through a service worker's registration
           class Notification extends EventTarget {
             constructor(title, options = {}) {
               super();
               Object.assign(this, { title: String(title), body: String(options.body || ''), tag: String(options.tag || ''),
                                     icon: String(options.icon || ''), data: options.data, onclick: null, onclose: null, onshow: null, onerror: null });
-              if (permission !== 'granted') { setTimeout(() => this.onerror && this.onerror(new Event('error'))); return; }
+              if (permission !== 'granted') { setTimeout(() => tell(this, 'error')); return; }
               this._id = Math.random().toString(36).slice(2);
-              live.set(this._id, this);
-              window.webkit.messageHandlers.ssNotify.postMessage({ type: 'show', id: this._id, title: this.title, body: this.body, tag: this.tag });
-              setTimeout(() => { const e = new Event('show'); this.dispatchEvent(e); this.onshow && this.onshow(e); });
+              // The answer comes when it is clicked.
+              send({ type: 'show', id: this._id, title: this.title, body: this.body, tag: this.tag }).then(() => { shown.delete(this); tell(this, 'click'); }, () => {});
+              setTimeout(() => tell(this, 'show'));
             }
             close() {
               if (!this._id) return;
-              live.delete(this._id);
-              window.webkit.messageHandlers.ssNotify.postMessage({ type: 'close', id: this._id });
-              const e = new Event('close'); this.dispatchEvent(e); this.onclose && this.onclose(e);
+              shown.delete(this);
+              send({ type: 'close', id: this._id, tag: this.tag }).catch(() => {});
+              tell(this, 'close');
             }
             static get permission() { return permission; }
             static requestPermission(callback) {
-              return window.webkit.messageHandlers.ssNotifyPermission.postMessage(location.host).then(answer => {
-                permission = answer; if (callback) callback(answer); return answer;
-              });
+              return send({ type: 'ask' }).then(answer => { permission = answer; if (callback) callback(answer); return answer; });
             }
           }
           Object.defineProperty(window, 'Notification', { value: Notification, writable: true, configurable: true });
-          window.__ssNotificationClicked = id => {
-            const n = live.get(id); if (!n) return;
-            const e = new Event('click'); n.dispatchEvent(e); n.onclick && n.onclick(e);
-          };
+          if (window.ServiceWorkerRegistration) Object.assign(ServiceWorkerRegistration.prototype, {
+            async showNotification(title, options) {
+              if (permission !== 'granted') throw new TypeError('No notification permission has been granted for this origin.');
+              const n = new Notification(title, options);
+              if (n.tag) for (const old of shown) if (old.tag === n.tag) shown.delete(old);
+              shown.add(n);
+            },
+            async getNotifications(filter) { return [...shown].filter(n => !filter?.tag || n.tag === filter.tag); },
+          });
         })();
-        """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
-    }
+        """ }
 
     static func register(on controller: WKUserContentController) {
-        controller.add(NotifyHandler(), contentWorld: .page, name: "ssNotify")
-        controller.addScriptMessageHandler(NotifyPermissionHandler(), contentWorld: .page, name: "ssNotifyPermission")
+        controller.addScriptMessageHandler(NotifyHandler(), contentWorld: .page, name: "ssNotify")
         // UNUserNotificationCenter throws outside an app bundle (swift test, the CLI).
         if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = NotifyDelegate.shared }
     }
@@ -81,9 +91,16 @@ enum Notify {
         return allowed ? "granted" : "denied"
     }
 
-    static func show(id: String, title: String, body: String, tag: String, from webView: WKWebView) {
-        guard let host = webView.url?.host(), permission(host) == "granted",
-              let tab = Agent.browser?.tabs.first(where: { $0.owns(webView) }) else { return }
+    /// Notifications on screen → what tells the page they were clicked. The oldest go first.
+    private static var clicks: [(id: String, tell: (Any?, String?) -> Void)] = []
+
+    static func clicked(_ id: String) { clicks.first { $0.id == id }?.tell(true, nil); forget(id) }
+    static func forget(_ id: String) { clicks.removeAll { $0.id == id } }
+
+    /// `host` is whose it is: the page's, or its frame's own.
+    static func show(id: String, title: String, body: String, tag: String, host: String, from webView: WKWebView, clicked: @escaping (Any?, String?) -> Void) {
+        guard permission(host) == "granted", let tab = Agent.browser?.tabs.first(where: { $0.owns(webView) }) else { return clicked(nil, "not allowed") }
+        clicks = clicks.suffix(99) + [(id, clicked)]
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -91,28 +108,37 @@ enum Notify {
         content.sound = .default
         content.threadIdentifier = host
         content.userInfo = ["tab": tab.id.uuidString, "id": id]
-        // A tag replaces the site's earlier notification with the same tag, as on the web.
-        let identifier = tag.isEmpty ? id : "\(host)|\(tag)"
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+        deliver(UNNotificationRequest(identifier: name(id, tag, host), content: content, trigger: nil))
     }
+
+    /// A tag replaces the site's earlier notification with the same tag, as on the web.
+    static func name(_ id: String, _ tag: String, _ host: String) -> String { tag.isEmpty ? id : "\(host)|\(tag)" }
+
+    /// Tests look here instead of at the screen.
+    static var deliver: (UNNotificationRequest) -> Void = { UNUserNotificationCenter.current().add($0) }
+    static var withdraw: (String) -> Void = { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [$0]) }
 }
 
-final class NotifyHandler: NSObject, WKScriptMessageHandler {
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let m = message.body as? [String: Any], let id = m["id"] as? String, let webView = message.webView else { return }
-        if m["type"] as? String == "close" {
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])
+/// Whose word it is comes from the frame WebKit names, never from the page: a frame speaks for its own site, and only the page's own site may ask.
+final class NotifyHandler: NSObject, WKScriptMessageHandlerWithReply {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
+        let host = message.frameInfo.securityOrigin.host
+        guard let m = message.body as? [String: Any], let webView = message.webView else { return replyHandler(nil, "?") }
+        if m["type"] as? String == "ask" {
+            let now = Notify.permission(host)
+            guard now == "default" else { return replyHandler(now, nil) }
+            guard message.frameInfo.isMainFrame || host == webView.url?.host(), !host.isEmpty, !Stage.holds(webView) else { return replyHandler("denied", nil) }
+            Task { replyHandler(await Notify.ask(host, in: webView.window), nil) }
             return
         }
-        Notify.show(id: id, title: m["title"] as? String ?? "", body: m["body"] as? String ?? "", tag: m["tag"] as? String ?? "", from: webView)
-    }
-}
-
-final class NotifyPermissionHandler: NSObject, WKScriptMessageHandlerWithReply {
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard let host = message.webView?.url?.host() else { return ("denied", nil) }
-        let current = Notify.permission(host)
-        return (current == "default" ? await Notify.ask(host, in: message.webView?.window) : current, nil)
+        guard let id = m["id"] as? String else { return replyHandler(nil, "?") }
+        let tag = m["tag"] as? String ?? ""
+        if m["type"] as? String == "close" {
+            Notify.withdraw(Notify.name(id, tag, host))
+            Notify.forget(id)
+            return replyHandler(nil, nil)
+        }
+        Notify.show(id: id, title: m["title"] as? String ?? "", body: m["body"] as? String ?? "", tag: tag, host: host, from: webView, clicked: replyHandler)
     }
 }
 
@@ -139,7 +165,7 @@ final class NotifyDelegate: NSObject, UNUserNotificationCenterDelegate, @uncheck
             guard let browser = Agent.browser, let tab = browser.tabs.first(where: { $0.id.uuidString == tabID }) else { return }
             browser.selectedID = tab.id
             NSApp.activate()
-            tab.webView.evaluateJavaScript("window.__ssNotificationClicked && window.__ssNotificationClicked(\(String(decoding: try! JSONEncoder().encode(id), as: UTF8.self)))")
+            Notify.clicked(id)
         }
     }
 }

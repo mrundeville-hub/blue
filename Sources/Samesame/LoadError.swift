@@ -16,6 +16,12 @@ struct LoadError: Equatable {
         (title, detail) = (L("This page is cut off from the internet"), L("An agent's script ran on it, so nothing can be sent from here. Load the page again to go on."))
     }
 
+    /// Its process died again and again.
+    init(crashing page: URL?) {
+        (url, offline) = (page, false)
+        (title, detail) = (L("This page keeps crashing"), L("Blue stopped loading it again by itself."))
+    }
+
     /// nil for what isn't a failure: a stopped load, a new one taking over, a link that became a download.
     init?(_ error: any Error, tried: URL?) {
         let e = error as NSError

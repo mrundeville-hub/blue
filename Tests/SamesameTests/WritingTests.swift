@@ -127,6 +127,62 @@ import WebKit
     #expect(asked == ["person", "card"])
 }
 
+/// The name field is clicked; the page would also like what it doesn't show.
+@MainActor @Test func hiddenFieldsStayEmpty() async throws {
+    let person = Person(name: "Yves Klein", email: "y@k.example", phone: "+33 1", company: "IKB", street: "Rue 1", more: "4", city: "Nice", region: "PACA", zip: "06000", country: "France").fields
+    func fill(_ fields: String) async throws -> [String: String] {
+        let page = try await Page(Autofill.script, "ssAutofill", "<style>.cover { position: absolute; left: 0; width: 400px; height: 60px }</style><form style='position:relative'><input id=n name=full_name>\(fields)</form>") { _ in person }
+        try await page.run("document.getElementById('n').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))")
+        #expect(try await page.js("scrollY") as? Int == 0)
+        #expect(try await page.js("document.adoptedStyleSheets.length") as? Int == 0)
+        return try await page.js("Object.fromEntries([...document.querySelectorAll('input')].map(i => [i.id, i.value]))") as? [String: String] ?? [:]
+    }
+    let hidden = try await fill("""
+        <input id=right name=email style="position:absolute;left:5000px;top:10px"><input id=above name=email style="position:absolute;top:-900px">
+        <div style="opacity:0"><input id=inside name=phone></div><div style="filter:opacity(0)"><input id=filtered name=phone></div>
+        <div style="height:0;overflow:hidden"><input id=clipped name=zip></div><input id=clip name=street style="clip-path:inset(100%)">
+        <input id=under name=company style="position:absolute;left:0;top:300px"><div class=cover style="top:280px;background:#fff">cover</div>
+        <input id=through name=company style="position:absolute;left:0;top:400px"><div class=cover style="top:380px;background:#fff;pointer-events:none">cover</div>
+        <input id=behind name=city style="position:absolute;left:0;top:200px;z-index:-1"><div class=cover style="top:180px;background:rgb(255 255 255 / 0.9)"></div>
+        <style>#w::after { content: ''; position: absolute; inset: 0; background: #fff }</style><div id=w style="position:absolute;left:0;top:500px;width:300px;height:40px"><input id=pseudo name=city></div>
+        """)
+    #expect(hidden == ["n": "Yves Klein", "right": "", "above": "", "inside": "", "filtered": "", "clipped": "", "clip": "", "under": "", "through": "", "behind": "", "pseudo": ""])
+    // Ordinary looks: a label that floats over the field, an icon in it, a see-through outline on top, a header that sticks, a field far down and one in a box that scrolls.
+    let shown = try await fill("""
+        <style>body { padding-top: 60px }</style><div style="position:relative;width:300px"><label for=e style="position:absolute;left:8px;top:2px;background:#fff">Email</label><input id=e type=email style="width:300px"><svg width=16 height=16 style="position:absolute;right:4px;top:2px"><rect width=16 height=16 /></svg>
+        <fieldset style="position:absolute;inset:0;pointer-events:none"></fieldset></div>
+        <div style="height:80px;overflow:auto"><p style="height:300px">terms</p><input id=c name=city></div>
+        <p style="height:3000px">long</p><input id=z name=zip style="border-radius:12px;opacity:0.8"><p style="height:3000px">long</p><input id=t name=phone>
+        <header style="position:fixed;top:0;left:0;right:0;height:50px;background:#eee">Shop</header>
+        """)
+    #expect(shown == ["n": "Yves Klein", "e": "y@k.example", "c": "Nice", "z": "06000", "t": "+33 1"])
+}
+
+/// What the page's side tells about a sign-in form: the pair once it is sent, and when the form is gone.
+@MainActor @Test func signInFormsAreHeard() async throws {
+    var said: [String] = []
+    let page = try await Page(Passwords.script, "ssPassword", """
+        <form id=f onsubmit="return false"><input id=u type=email name=email value="me@a.example"><input id=p type=password value="half">
+        <button id=eye type=button onclick="p.type = p.type == 'text' ? 'password' : 'text'">Show</button><button id=go>Sign in</button></form>
+        """) { m in
+        let m = m as! [String: String]
+        said.append([m["type"], m["user"], m["pass"]].compactMap(\.self).joined(separator: " "))
+        return nil
+    }
+    try await page.run("document.getElementById('eye').click()")
+    #expect(said.isEmpty) // looking at it isn't signing in
+    try await page.run("const p = document.getElementById('p'); p.value = 'whole'; document.getElementById('go').click()")
+    #expect(Set(said) == ["typed me@a.example whole"]) // and it is heard though it shows as text
+    said = []
+    try await page.run("document.getElementById('p').dispatchEvent(new Event('input', { bubbles: true }))")
+    #expect(said == ["wrong"]) // typing again: that wasn't it
+    try await page.run("document.getElementById('go').click()")
+    said = []
+    try await page.run("document.getElementById('f').remove()")
+    for _ in 0..<60 where said.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(said == ["gone"])
+}
+
 @MainActor @Test func snippetsAreTyped() async throws {
     let page = try await Page(Snippets.script, "ssSnippet", "<textarea id=t></textarea><div id=d contenteditable>hi&nbsp;</div>") { m in
         let m = m as! [String: String]

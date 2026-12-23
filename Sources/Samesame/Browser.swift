@@ -59,6 +59,14 @@ final class Tab: NSObject, Identifiable {
     /// Frames someone typed in since the page came, and whether one is being asked about it (Unfinished.swift).
     @ObservationIgnored var typed: [WKFrameInfo] = []
     @ObservationIgnored var isAskedForText = false
+    /// The user's last click that nothing came of yet, the site they last touched here, and what the page (and the one on its way) was opened with (SiteLimits.swift).
+    @ObservationIgnored var clicked: Date?
+    @ObservationIgnored var touched: String?
+    @ObservationIgnored var preferences: WKWebpagePreferences?
+    @ObservationIgnored var coming: WKWebpagePreferences?
+    /// Typed into a sign-in form, until it is known whether it worked (Passwords.swift).
+    @ObservationIgnored var signIn: Passwords.Attempt?
+    @ObservationIgnored private var crashes: [Date] = []
     /// Where the text last taken from the page was selected; nil = the page itself.
     @ObservationIgnored var selectionFrame: WKFrameInfo?
     /// Navigations started and committed, and the last agent ref used: how agents know a page moved on.
@@ -119,6 +127,7 @@ final class Tab: NSObject, Identifiable {
             popupConfig = configuration
             _ = webView
         } else if let url, !lazy {
+            clicked = .now // someone chose to open it
             load(url)
         }
     }
@@ -200,7 +209,9 @@ final class Tab: NSObject, Identifiable {
 
     /// A new tab in the same profile / private mode as this one (links, popups, Peek).
     func sibling(_ url: URL?, configuration: WKWebViewConfiguration? = nil) -> Tab {
-        Tab(url: url, configuration: configuration, profile: profile, isPrivate: isPrivate)
+        let tab = Tab(url: url, configuration: configuration, profile: profile, isPrivate: isPrivate)
+        tab.touched = touched
+        return tab
     }
 
     func owns(_ webView: WKWebView) -> Bool { _webView === webView }
@@ -304,6 +315,8 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             notes.append("The page wanted to go to \(host), which is closed to agents, so it stayed here. Leave that part to the user.")
             return (.cancel, preferences)
         }
+        if let link = AppLinks.link(action.request.url) { leaveForApp(link, action); return (.cancel, preferences) }
+        limit(preferences, action)
         // Site Controls → JavaScript off for this site.
         if action.targetFrame?.isMainFrame != false { preferences.allowsContentJavaScript = !SiteControls.javaScriptOff(action.request.url) }
         if action.targetFrame?.isMainFrame != false { PageWeight.apply(action.request.url, preferences) }
@@ -337,7 +350,9 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        response.canShowMIMEType ? .allow : .download
+        // "attachment": the site means a file to keep, whatever could be shown of it.
+        let said = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.trimmingCharacters(in: .whitespaces).lowercased()
+        return response.canShowMIMEType && said?.hasPrefix("attachment") != true ? .allow : .download
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -359,6 +374,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         commits += 1
+        preferences = coming
         loads.forget()
         webView.pageZoom = Zoom.level(for: webView.url)
         reader = false
@@ -369,6 +385,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         browser?.didVisit(self)
+        if signIn != nil { Task { await signedIn() } }
         learnFavicon()
         lookAtTop(after: 0.2)
         Task { try? await Task.sleep(for: .seconds(2)); lookAtTop(after: 0) } // apps draw themselves after loading
@@ -387,7 +404,9 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if offline { stayed(action); return nil }
+        if let link = AppLinks.link(action.request.url) { leaveForApp(link, action); return nil }
         let tab = sibling(nil, configuration: configuration)
+        (tab.clicked, clicked) = (clicked, nil)
         tab.scripted = action.navigationType != .linkActivated
         tab.agentName = agentName
         tab.agent = agent // what an agent's tab opens is the agent's, and doesn't take over the user's screen
@@ -411,14 +430,17 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func webViewDidClose(_ webView: WKWebView) {
         if let then = leaving { leaving = nil; return then(true) }
         if left { left = false; return } // already dealt with
+        if signIn != nil { Task { [window = webView.window] in await offerToSave(in: window) } } // a sign-in window that is done
         browser?.shut(self)
     }
 
-    /// The page's process crashed (or was killed for memory): reload if visible, otherwise sleep it.
+    /// The page's process crashed (or was killed for memory): reload if visible, otherwise sleep it. One that keeps crashing stops.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if let then = leaving { leaving = nil; return then(true) }
         if ended { ended = false; return } // our own doing: the next page is on its way
-        if browser?.isActive(self) == true { webView.reload() } else { unload() }
+        guard browser?.isActive(self) == true else { return unload() }
+        crashes = crashes.filter { $0.timeIntervalSinceNow > -300 } + [.now]
+        if crashes.count > 2 { loadError = LoadError(crashing: url) } else { webView.reload() }
     }
 
     func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
@@ -502,6 +524,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
+        defer { closeIfEmpty() }
         let ruled = DownloadRule.folder(for: suggestedFilename, from: [download.originalRequest?.url?.host(), url?.host()]), dir = ruled ?? Prefs.downloadsDir
         if agent, let browser {
             let named = agentName.isEmpty ? "Agent" : agentName
@@ -572,6 +595,10 @@ final class FocusWebView: WKWebView {
         PageMenu.extend(menu, tab, browser, link: menuLink, at: CGPoint(x: p.x / pageZoom, y: p.y / pageZoom))
         menuLink = nil
     }
+
+    override func mouseDown(with event: NSEvent) { tab?.used(); super.mouseDown(with: event) }
+    override func rightMouseDown(with event: NSEvent) { tab?.used(); super.rightMouseDown(with: event) } // Open Link in the menu
+    override func keyDown(with event: NSEvent) { tab?.used(); super.keyDown(with: event) }
 
     // Whoever opens another page here, or this one again, gets it with the network back.
     override func load(_ request: URLRequest) -> WKNavigation? { tab?.goOnline(); return super.load(request) }
@@ -913,6 +940,7 @@ final class Browser {
         let current = selected
         switch commandBar {
         case .edit? where current != nil:
+            current!.clicked = .now
             current!.load(url)
         case .split? where current != nil:
             let tab = current!.sibling(url)
@@ -1500,7 +1528,7 @@ final class Browser {
 
     /// What survives a restart: everything except blank and private tabs.
     func makeSession() -> Session {
-        let live = tabs.filter { $0.url != nil && !$0.isPrivate && !$0.agent }
+        let live = tabs.filter { $0.url != nil && $0.url?.absoluteString != "about:blank" && !$0.isPrivate && !$0.agent }
         return Session(
             tabs: live.map { t in
                 SavedTab(url: t.url!, title: t.title, kind: t.kind, home: t.homeURL, lastActive: t.lastActive,

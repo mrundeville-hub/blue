@@ -126,7 +126,8 @@ enum Autofill {
     }
 
     /// Which field is which: the page's own autocomplete words first, then names and labels in English and Russian.
-    /// Only fields the user can see are filled, and only in the form they clicked.
+    /// Only fields the user can see are filled, or could by scrolling, and only in the form they clicked.
+    /// ponytail: told by styles and by what lies on top. A page out to deceive can still draw a field in its own colour, or mask it: telling that takes a picture.
     static let script = WKUserScript(source: #"""
     (() => {
       if (window.__ssAf) return; window.__ssAf = true;
@@ -142,7 +143,34 @@ enum Autofill {
         ['address-level2', /city|town|город/i], ['address-level1', /state|province|region|область|регион/i], ['country', /country|страна/i], ['name', /full.?name|your.?name|^name$|фио|полное имя/i]];
       const usable = f => (f instanceof HTMLInputElement && /^(text|email|tel|number|search|)$/.test(f.getAttribute('type') || '') || f instanceof HTMLSelectElement || f instanceof HTMLTextAreaElement)
         && !f.disabled && !f.readOnly;
-      const seen = f => { const r = f.getBoundingClientRect(), s = getComputedStyle(f); return r.width > 8 && r.height > 8 && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.right > 0 && r.bottom + scrollY > 0; };
+      const paints = e => e.matches('img, video, canvas, iframe, svg *') || [null, '::before', '::after'].some(part => {
+        const s = getComputedStyle(e, part), c = s.backgroundColor, a = /^rgba|\//.test(c) ? parseFloat(c.split(/[,\/]/).pop()) : 1;
+        return !(part && s.content === 'none') && +s.opacity > 0.3 && (a > 0.3 || s.backgroundImage !== 'none');
+      });
+      // Not covered by anything painted at one of three points. It is brought to the middle for that, away from bars that stay on top, and back before the page is drawn again.
+      const open = f => {
+        const back = [], view = document.scrollingElement;
+        const bring = (box, top, height) => { back.push([box, box.scrollTop]); box.scrollTo({ top: box.scrollTop + f.getBoundingClientRect().top - top - height / 2, behavior: 'instant' }); };
+        for (let p = f.parentElement; p; p = p.parentElement) if (p !== view && p !== document.body && /auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) bring(p, p.getBoundingClientRect().top, p.clientHeight);
+        if (view) bring(view, 0, innerHeight);
+        const r = f.getBoundingClientRect();
+        const ok = [0.5, 0.15, 0.85].some(x => {
+          const all = document.elementsFromPoint(r.left + r.width * x, r.top + r.height / 2), i = all.indexOf(f);
+          return i >= 0 && !all.slice(0, i).some(paints);
+        });
+        for (const [box, top] of back.reverse()) box.scrollTo({ top, behavior: 'instant' });
+        return ok;
+      };
+      const seen = f => {
+        const r = f.getBoundingClientRect();
+        if (r.width <= 8 || r.height <= 8 || !f.checkVisibility({ visibilityProperty: true })) return false;
+        let there = 1;
+        for (let p = f; p; p = p.parentElement) { const s = getComputedStyle(p); there *= /opacity\(0(\.0\d*)?%?\)/.test(s.filter) ? 0 : +s.opacity; }
+        return there > 0.1 && open(f);
+      };
+      // While looking: covers that let clicks through are covers too.
+      const look = new CSSStyleSheet(); look.replaceSync(':not(#a#b#c#d) { pointer-events: auto !important }');
+      const seenOf = list => { document.adoptedStyleSheets = [...document.adoptedStyleSheets, look]; try { return list.filter(seen); } finally { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== look); } };
       const what = f => {
         const words = (f.autocomplete || '').toLowerCase().split(/\s+/), w = words.find(x => known.includes(x));
         if (w) return w === 'country-name' ? 'country' : w;
@@ -170,10 +198,9 @@ enum Autofill {
         offered.add(k);
         const fields = await window.webkit.messageHandlers.ssAutofill.postMessage(k);
         if (!fields) return;
-        for (const g of form.querySelectorAll('input, select, textarea')) {
-          const w = usable(g) && seen(g) && what(g);
-          if (w && kind(w) === k && fields[w] && (g === f || !g.value || g instanceof HTMLSelectElement)) set(g, fields[w]);
-        }
+        const wanted = [...form.querySelectorAll('input, select, textarea')].filter(g => usable(g) && kind(what(g)) === k && fields[what(g)] && (g === f || !g.value || g instanceof HTMLSelectElement));
+        // All looked at before the first is filled: the page hears of each and could move things.
+        for (const [g, w] of seenOf(wanted).map(g => [g, what(g)])) set(g, fields[w]);
       }, true);
     })();
     """#, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient)

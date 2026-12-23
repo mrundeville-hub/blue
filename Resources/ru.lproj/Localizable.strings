@@ -181,7 +181,7 @@
 "Cache" = "Кэш";
 "Cache cleared" = "Кэш очищен";
 "Call with iPhone" = "Позвонить с iPhone";
-"Camera, Microphone and Location" = "Камера, микрофон и геопозиция";
+"Camera, Microphone, Location and Other Apps" = "Камера, микрофон, геопозиция и другие программы";
 "Can't connect to %@" = "Не удаётся подключиться к %@";
 "Can't find %@" = "Не удаётся найти %@";
 "Can't get the exchange rates now" = "Сейчас не удаётся получить курсы валют";
@@ -1363,3 +1363,13 @@
 "Today" = "Сегодня";
 "Expanded" = "Развёрнута";
 "Collapsed" = "Свёрнута";
+"This page keeps crashing" = "Страница всё время падает";
+"Blue stopped loading it again by itself." = "Blue больше не перезагружает её сам.";
+"Source of %@" = "Исходный код %@";
+"No app on this Mac opens “%@” links" = "На этом Mac нет программы для ссылок «%@»";
+"Blue doesn't open “%@” links" = "Blue не открывает ссылки «%@»";
+"Open this link in %@?" = "Открыть ссылку в программе «%@»?";
+"%@ wants to open %@" = "%@ хочет открыть программу «%@»";
+"Open %@" = "Открыть «%@»";
+"Always open “%@” links of this site" = "Всегда открывать ссылки «%@» с этого сайта";
+"“%@” links" = "Ссылки «%@»";

@@ -277,8 +277,11 @@ extension Extensions: WKWebExtensionControllerDelegate {
     func webExtensionController(_ controller: WKWebExtensionController, openNewTabUsing configuration: WKWebExtension.TabConfiguration,
                                 for extensionContext: WKWebExtensionContext) async throws -> (any WKWebExtensionTab)? {
         guard let browser else { return nil }
-        let tab = Tab(url: configuration.url)
+        let own = configuration.url.map { $0.scheme == extensionContext.baseURL.scheme && $0.host() == extensionContext.baseURL.host() } == true
+        // Extension pages need the extension's own configuration to load.
+        let tab = own ? Tab(url: nil, configuration: extensionContext.webViewConfiguration) : Tab(url: configuration.url)
         browser.add(tab, select: configuration.shouldBeActive)
+        if own, let url = configuration.url { tab.load(url) }
         return tab
     }
 
