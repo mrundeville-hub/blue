@@ -200,12 +200,16 @@ enum Sandbox {
 /// "accounts.google.com" → "google.com", but "me.github.io" stays itself: neighbours on a shared domain are strangers.
 /// The public suffix list is the system's own (what WebKit uses for cookies).
 func registrable(_ host: String) -> String {
-    typealias Top = @convention(c) (CFString) -> Bool
     let labels = host.lowercased().split(separator: ".")
-    guard labels.count > 2, let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_CFHostIsDomainTopLevel") else { return host.lowercased() }
-    let isSuffix = unsafeBitCast(f, to: Top.self)
-    for n in 2...labels.count where !isSuffix(labels.suffix(n).joined(separator: ".") as CFString) { return labels.suffix(n).joined(separator: ".") }
+    guard labels.count > 2, Int(labels.last!) == nil else { return host.lowercased() } // an IP address has no parts
+    for n in 2...labels.count { if isPublicSuffix(labels.suffix(n).joined(separator: ".")) == false { return labels.suffix(n).joined(separator: ".") } }
     return host.lowercased()
+}
+
+/// "com", "co.uk", "рф", "github.io": what names are registered under. nil when the system can't say.
+func isPublicSuffix(_ name: String) -> Bool? {
+    typealias Top = @convention(c) (CFString) -> Bool
+    return dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_CFHostIsDomainTopLevel").map { unsafeBitCast($0, to: Top.self)(name as CFString) }
 }
 
 /// An agent asks before it acts: who, where, what, and for a script all of it.

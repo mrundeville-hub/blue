@@ -52,7 +52,7 @@ extension Browser {
     /// This site's cookies and storage gone, then a fresh load (fixes stuck logins and broken pages).
     func clearSiteDataAndReload() {
         guard let tab = selected, let host = tab.url?.host() else { return }
-        let domain = host.split(separator: ".").suffix(2).joined(separator: ".")
+        let domain = registrable(host)
         let store = tab.webView.configuration.websiteDataStore
         Task {
             let types = WKWebsiteDataStore.allWebsiteDataTypes()

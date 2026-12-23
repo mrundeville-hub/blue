@@ -257,10 +257,7 @@ final class Tab: NSObject, Identifiable {
         if let homeURL { url = homeURL }
     }
 
-    // ponytail: last two host labels; wrong for co.uk-style suffixes, use a PSL if that matters
-    static func site(_ url: URL?) -> String {
-        (url?.host() ?? "").split(separator: ".").suffix(2).joined(separator: ".")
-    }
+    static func site(_ url: URL?) -> String { registrable(url?.host(percentEncoded: false) ?? "") }
 
     /// A name the user gave the tab (Rename…), shown instead of the page title.
     var customTitle: String?
@@ -1568,13 +1565,30 @@ final class Browser {
         (try? Data(contentsOf: dir.appending(path: file))).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
 
+    /// Is it a site, or something with a dot in it to look up ("node.js", "README.md", "3.14")? A site's name ends in an ending
+    /// that exists or that home networks use, or has a port. Endings that files have too count as a site's, unless it's a bare
+    /// name with a capital letter or one that such files usually have; with a path or a port it's always the site.
+    nonisolated static func isAddress(_ s: String) -> Bool {
+        let end = s.firstIndex { "/?#".contains($0) } ?? s.endIndex
+        var host = s[..<end].split(separator: "@").last ?? ""
+        if host.last == "." { host.removeLast() }
+        let named = host.replacing(/:\d{1,5}$/, with: "")
+        let labels = named.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count > 1, !labels.contains(""), let ending = labels.last?.lowercased() else { return false }
+        if named.count < host.count || ["local", "lan", "home", "internal", "corp", "test", "localhost"].contains(ending) { return true }
+        guard Int(ending) == nil, isPublicSuffix(ending) ?? true else { return false }
+        guard end == s.endIndex, labels.count == 2, ["md", "rs", "py", "sh", "pl", "cc", "ps", "so", "zip", "mov"].contains(ending) else { return true }
+        return !labels[0].contains(where: \.isUppercase)
+            && !["readme", "changelog", "contributing", "license", "todo", "main", "lib", "mod", "setup", "install", "run", "build", "test"].contains(labels[0])
+    }
+
     /// "github.com" → https, "localhost:3000" and "192.168.1.1" → http (a bare number seldom has a certificate), anything else → search.
     nonisolated static func url(from input: String) -> URL {
         let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.contains("://"), let url = URL(string: s) { return url }
         if !s.contains(" ") {
             if s.hasPrefix("localhost") || s.wholeMatch(of: /\d{1,3}(\.\d{1,3}){3}([:\/?#].*)?/) != nil, let url = URL(string: "http://" + s) { return url }
-            if s.contains("."), let url = URL(string: "https://" + s), url.host() != nil { return url }
+            if isAddress(s), let url = URL(string: "https://" + s), url.host() != nil { return url }
         }
         // Site search: "yt lo-fi", "gh swift", "w Tbilisi" search that site directly.
         if let space = s.firstIndex(of: " "), let site = Prefs.siteSearch[s[..<space].lowercased()] {

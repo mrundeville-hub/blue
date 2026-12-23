@@ -30,13 +30,13 @@ enum Answers {
     /// + − × ÷ ^ and brackets; "15%" is 0.15. nil when it isn't a sum.
     static func calculate(_ text: String) -> Double? {
         let s = Array(text.replacingOccurrences(of: "×", with: "*").replacingOccurrences(of: "÷", with: "/").replacingOccurrences(of: "−", with: "-")
-            .replacingOccurrences(of: ",", with: ".").filter { $0 != " " })
+            .filter { $0 != " " })
         guard s.count < 200, s.dropFirst().contains(where: { "+-*/^%".contains($0) }) else { return nil }
         var i = 0
         func number() -> Double? {
             let start = i
-            while i < s.count, s[i].isASCII, s[i].isNumber || s[i] == "." { i += 1 }
-            return Double(String(s[start..<i]))
+            while i < s.count, s[i].isASCII, s[i].isNumber || s[i] == "." || s[i] == "," { i += 1 }
+            return Money.number(String(s[start..<i]))
         }
         func atom() -> Double? {
             guard i < s.count else { return nil }

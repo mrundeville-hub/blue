@@ -155,6 +155,7 @@ enum SearchEngine: String, CaseIterable, Identifiable {
         guard var c = URLComponents(string: base) else { return nil }
         let items = c.queryItems ?? []
         c.queryItems = items + [URLQueryItem(name: param, value: query)]
+        c.keepPluses()
         return c.url
     }
 
@@ -182,8 +183,14 @@ enum SearchEngine: String, CaseIterable, Identifiable {
         }
         var c = URLComponents(string: base)!
         c.queryItems = [URLQueryItem(name: param, value: query)]
+        c.keepPluses()
         return c.url!
     }
+}
+
+private extension URLComponents {
+    /// "c++": a bare plus in a query means a space.
+    mutating func keepPluses() { percentEncodedQuery = percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B") }
 }
 
 /// Remembered camera/microphone answers per site.

@@ -172,7 +172,7 @@ extension AgentReachTests {
 }
 
 @Test func sharedDomains() {
-    for (host, own) in [("accounts.google.com", "google.com"), ("me.github.io", "me.github.io"), ("a.me.github.io", "me.github.io"), ("news.bbc.co.uk", "bbc.co.uk"), ("localhost", "localhost")] {
+    for (host, own) in [("accounts.google.com", "google.com"), ("me.github.io", "me.github.io"), ("a.me.github.io", "me.github.io"), ("news.bbc.co.uk", "bbc.co.uk"), ("localhost", "localhost"), ("192.168.1.1", "192.168.1.1")] {
         #expect(registrable(host) == own)
     }
 }

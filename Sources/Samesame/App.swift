@@ -975,11 +975,25 @@ struct AddressBar: View {
 
     /// "https://calendar.google.com/x" → ("calendar.", "google.com"); www. dropped.
     static func parts(_ url: URL?) -> (String, String) {
-        guard let host = url?.host() else { return ("", url?.absoluteString ?? L("Search or enter URL")) }
+        guard let url, url.host() != nil else { return ("", url?.absoluteString ?? L("Search or enter URL")) }
+        let host = readable(url)
         let h = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-        let site = Tab.site(url)
+        let site = host.split(separator: ".").suffix(Tab.site(url).split(separator: ".").count).joined(separator: ".")
         guard h.count > site.count, h.hasSuffix("." + site), Double(site.split(separator: ".").last ?? "") == nil else { return ("", h) }
         return (String(h.dropLast(site.count)), site)
+    }
+
+    /// Cyrillic names as they are written, "xn--…" for the rest: for a name that mixes alphabets, and for one that could be
+    /// read as Latin ("сосо.com"), unless its ending is Cyrillic too.
+    private nonisolated static func readable(_ url: URL) -> String {
+        guard let plain = url.host(percentEncoded: false), let host = URLComponents(url: url, resolvingAgainstBaseURL: false)?.host else { return url.host() ?? "" }
+        let labels = plain.split(separator: "."), names = host.split(separator: ".")
+        guard labels.count == names.count else { return plain }
+        let cyrillic = /[\p{Script=Cyrillic}0-9-]+/
+        let own = names.last?.wholeMatch(of: cyrillic) != nil
+        return zip(labels, names).map { label, name in
+            name.wholeMatch(of: cyrillic) != nil && (own || name.contains { $0.isLetter && !"асԁеһіјӏорԛѕԝхуъьҽпгѵѡ".contains($0) }) ? name : label
+        }.joined(separator: ".")
     }
 }
 

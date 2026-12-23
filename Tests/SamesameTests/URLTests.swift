@@ -14,6 +14,11 @@ import SwiftUI
     #expect(Browser.url(from: "1.2.3.4.example.com").scheme == "https")
     #expect(Browser.url(from: "swift ui").absoluteString == "https://www.google.com/search?q=swift%20ui")
     #expect(Browser.url(from: "hello").host() == "www.google.com")
+    for s in ["node.js", "README.md", "readme.md", "main.rs", "3.14", "1.2.3", "script.py.txt", "src/main.rs", "e.g.", "...", "c++", "3.14*2"] { #expect(Browser.url(from: s).host() == "www.google.com", "\(s)") }
+    for s in ["example.md", "foo.rs/path", "foo.rs:8080", "GitHub.com", "bbc.co.uk", "printer.local", "nas.lan/files", "пример.рф", "xn--e1afmkfd.xn--p1ai", "me@example.com", "example.com.", "README.md/x", "node.js:3000"] {
+        #expect(Browser.url(from: s).absoluteString.hasPrefix("https://") && Browser.url(from: s).host() != "www.google.com", "\(s)")
+    }
+    for e in SearchEngine.allCases { #expect(e.url("c++ & c").query()?.hasSuffix("=c%2B%2B%20%26%20c") == true && e.suggestURL("c++")?.query()?.hasSuffix("=c%2B%2B") == true) }
 }
 
 @MainActor @Test func historyRanking() {
@@ -128,6 +133,14 @@ import SwiftUI
     #expect(AddressBar.parts(URL(string: "https://www.github.com/apple")) == ("", "github.com"))
     #expect(AddressBar.parts(URL(string: "http://127.0.0.1:3000/")) == ("", "127.0.0.1"))
     #expect(AddressBar.parts(URL(string: "http://localhost:3000/")) == ("", "localhost"))
+    #expect(AddressBar.parts(URL(string: "https://www.bbc.co.uk/news")) == ("", "bbc.co.uk"))
+    #expect(AddressBar.parts(URL(string: "https://news.bbc.co.uk/")) == ("news.", "bbc.co.uk"))
+    #expect(AddressBar.parts(URL(string: "https://me.github.io/")) == ("", "me.github.io"))
+    #expect(AddressBar.parts(URL(string: "https://почта.пример.рф/")) == ("почта.", "пример.рф"))
+    #expect(AddressBar.parts(URL(string: "https://xn--e1afmkfd.xn--p1ai/")) == ("", "пример.рф"))
+    #expect(AddressBar.parts(URL(string: "https://пример.com/")) == ("", "пример.com"))
+    #expect(AddressBar.parts(URL(string: "https://p\u{430}ypal.com/")) == ("", "xn--pypal-4ve.com")) // one Cyrillic letter
+    #expect(AddressBar.parts(URL(string: "https://xn--80ak6aa92e.com/")) == ("", "xn--80ak6aa92e.com")) // all Cyrillic, looks Latin
 }
 
 @Test func iconsDecode() {

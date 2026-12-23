@@ -46,7 +46,7 @@ enum Money {
         var n = text.filter { !$0.isWhitespace }.replacingOccurrences(of: "−", with: "-")
         if let dot = n.lastIndex(of: "."), let comma = n.lastIndex(of: ",") {
             n = dot > comma ? n.replacingOccurrences(of: ",", with: "") : n.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
-        } else if n.range(of: #"^-?\d{1,3}(,\d{3})+$|^-?\d{1,3}(\.\d{3}){2,}$"#, options: .regularExpression) != nil {
+        } else if n.range(of: #"^-?[1-9]\d{0,2}(,\d{3})+$|^-?[1-9]\d{0,2}(\.\d{3}){2,}$"#, options: .regularExpression) != nil {
             n = n.filter { $0 != "," && $0 != "." }
         }
         return Double(n.replacingOccurrences(of: ",", with: "."))
