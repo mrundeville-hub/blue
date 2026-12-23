@@ -27,7 +27,7 @@ final class Capture {
     }
 
     let tab: Tab
-    private unowned let browser: Browser
+    private let browser: Browser
     var phase = Phase.picking
     private(set) var kind = ""
     private(set) var secretCount = 0
@@ -339,7 +339,7 @@ final class Capture {
 final class CaptureHandler: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let s = message.body as? String, let pick = try? JSONDecoder().decode(Capture.Pick.self, from: Data(s.utf8)),
-              let capture = Agent.browser?.capture, let view = message.webView, capture.tab.owns(view) else { return }
+              let view = message.webView, let capture = ([Agent.browser?.capture] + Little.all.map(\.browser.capture)).lazy.compactMap(\.self).first(where: { $0.tab.owns(view) }) else { return }
         Task { await capture.taken(pick) }
     }
 }
@@ -349,7 +349,7 @@ extension Browser {
     func startCapture(_ tab: Tab? = nil) {
         guard let tab = tab ?? selected, !tab.isInternal else { return }
         if let capture { return capture.close() }
-        selectedID = tab.id
+        if little == nil { selectedID = tab.id }
         tab.loadIfNeeded()
         capture = Capture(tab, self)
     }

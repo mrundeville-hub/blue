@@ -5,6 +5,13 @@ struct SamesameApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var main = Browser()
     private var browser: Browser { main.store.front }
+    // For the menu, whose keys work in every window (`target`). Ask when a command runs: the menu isn't rebuilt when another window comes to the front.
+    /// For commands about a page.
+    private var page: Browser? { browser.target() }
+    /// For commands about tabs and the window: nothing with a little window or Settings in front.
+    private var own: Browser? { page.flatMap { $0.little == nil ? $0 : nil } }
+    /// For commands that open something: the browser comes to the front for them.
+    private var raised: Browser { if own == nil { browser.raise() }; return browser }
     @AppStorage(Prefs.adblock) private var adblock = true
     @AppStorage(QuitGuard.key) private var warnQuit = true
 
@@ -23,36 +30,36 @@ struct SamesameApp: App {
 
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Tab") { browser.newTab() }.shortcut(.newTab)
+                Button("New Tab") { raised.newTab() }.shortcut(.newTab)
                 Button("New Window") { browser.newWindow() }.shortcut(.newWindow)
-                Button("New Private Tab") { browser.newTab(isPrivate: true) }.shortcut(.newPrivateTab)
+                Button("New Private Tab") { raised.newTab(isPrivate: true) }.shortcut(.newPrivateTab)
                 Menu("New Tab in Profile") {
-                    Button("Personal") { browser.newTab(profile: .some(nil), isPrivate: false) }
-                    ForEach(browser.profiles) { p in Button(p.name) { browser.newTab(profile: p.id, isPrivate: false) } }
+                    Button("Personal") { raised.newTab(profile: .some(nil), isPrivate: false) }
+                    ForEach(browser.profiles) { p in Button(p.name) { raised.newTab(profile: p.id, isPrivate: false) } }
                 }
-                Button("Open Location") { browser.commandBar = .edit }.shortcut(.openLocation)
-                Button("Paste and Go") { browser.pasteAndGo() }.shortcut(.pasteAndGo)
-                Button("Open File…") { browser.openFile() }.shortcut(.openFile)
-                Button("Close Tab") { browser.closeTabOrWindow() }.shortcut(.closeTab)
-                Button("Reopen Closed Tab") { browser.reopenClosed() }.shortcut(.reopenTab)
+                Button("Open Location") { (page ?? raised).commandBar = .edit }.shortcut(.openLocation)
+                Button("Paste and Go") { raised.pasteAndGo() }.shortcut(.pasteAndGo)
+                Button("Open File…") { raised.openFile() }.shortcut(.openFile)
+                Button("Close Tab") { browser.closeFront() }.shortcut(.closeTab)
+                Button("Reopen Closed Tab") { raised.reopenClosed() }.shortcut(.reopenTab)
                 Divider()
-                Button("Copy URL") { browser.copyURL() }.shortcut(.copyURL)
-                Button("Copy Markdown Link") { browser.copyMarkdownLink() }.shortcut(.copyMarkdown)
-                Button("Save Page As…") { browser.savePage(asPDF: false) }.shortcut(.savePage)
-                Button("Export as PDF…") { browser.savePage(asPDF: true) }.shortcut(.savePDF)
+                Button("Copy URL") { page?.copyURL() }.shortcut(.copyURL)
+                Button("Copy Markdown Link") { page?.copyMarkdownLink() }.shortcut(.copyMarkdown)
+                Button("Save Page As…") { page?.savePage(asPDF: false) }.shortcut(.savePage)
+                Button("Export as PDF…") { page?.savePage(asPDF: true) }.shortcut(.savePDF)
                 Button("Pin / Unpin Tab") {
-                    if let t = browser.selected { browser.setKind(t, t.kind == .today ? .pinned : .today) }
+                    if let t = own?.selected { browser.setKind(t, t.kind == .today ? .pinned : .today) }
                 }
                 .shortcut(.pinTab)
                 Divider()
-                Button("Ask Agent") { browser.askAgentKey() }.shortcut(.askAgent)
-                Button("Commands for Selected Text…") { if let t = browser.selected { TextCommands.popUp(TextCommands.menu(t, browser), t) } }.shortcut(.textCommands)
-                Button("Snippets…") { if let t = browser.selected { TextCommands.popUp(Snippets.menu(t, browser), t) } }.shortcut(.snippets)
+                Button("Ask Agent") { raised.askAgentKey() }.shortcut(.askAgent)
+                Button("Commands for Selected Text…") { if let t = page?.selected { TextCommands.popUp(TextCommands.menu(t, browser), t) } }.shortcut(.textCommands)
+                Button("Snippets…") { if let t = page?.selected { TextCommands.popUp(Snippets.menu(t, browser), t) } }.shortcut(.snippets)
                 Button("Ask Agent in Floating Window") { browser.toggleChat(floating: true) }.shortcut(.askAgentFloating)
                 Button("New Little Window") { Little.open(nil, browser: browser) }.shortcut(.newLittle)
-                Button("Split View") { browser.toggleSplit() }.shortcut(.split)
+                Button("Split View") { own?.toggleSplit() }.shortcut(.split)
                 // Menu-level Esc works wherever keyboard focus is; disabled (so pages get Esc) when nothing is open.
-                Button("Close Overlay") { browser.dismissOverlay() }
+                Button("Close Overlay") { page?.dismissOverlay() }
                     .keyboardShortcut(.escape, modifiers: [])
                     .disabled(browser.commandBar == nil && browser.peek == nil && !browser.findOpen)
             }
@@ -68,7 +75,7 @@ struct SamesameApp: App {
                     }
                 Button("Delete Browsing Data…") { browser.openSettings() }
                 Toggle("Warn Before Quitting (⌘Q)", isOn: $warnQuit)
-                Button("Boost This Site…") { browser.editingBoost = true }
+                Button("Boost This Site…") { own?.editingBoost = true }
                     .shortcut(.boost)
                     .disabled(Browser.boostHost(browser.selected?.url) == nil)
             }
@@ -79,44 +86,44 @@ struct SamesameApp: App {
                 }
             }
             CommandGroup(after: .textEditing) {
-                Button("Find…") { browser.findOpen = true }.shortcut(.find)
-                Button("Find Next") { browser.findAgain(1) }.shortcut(.findNext)
-                Button("Find Previous") { browser.findAgain(-1) }.shortcut(.findPrevious)
+                Button("Find…") { page?.findOpen = true }.shortcut(.find)
+                Button("Find Next") { page?.findAgain(1) }.shortcut(.findNext)
+                Button("Find Previous") { page?.findAgain(-1) }.shortcut(.findPrevious)
             }
             CommandGroup(after: .toolbar) {
-                Button("Zoom In") { browser.zoom(0.1) }.shortcut(.zoomIn)
-                Button("Zoom Out") { browser.zoom(-0.1) }.shortcut(.zoomOut)
-                Button("Actual Size") { browser.zoom(nil) }.shortcut(.actualSize)
+                Button("Zoom In") { page?.zoom(0.1) }.shortcut(.zoomIn)
+                Button("Zoom Out") { page?.zoom(-0.1) }.shortcut(.zoomOut)
+                Button("Actual Size") { page?.zoom(nil) }.shortcut(.actualSize)
                 Divider()
-                Button("Reader") { if let tab = browser.selected { Reader.toggle(tab, browser) } }
+                Button("Reader") { if let page, let tab = page.selected { Reader.toggle(tab, page) } }
                     .shortcut(.reader)
-                Button(ReadAloud.shared.tab != nil && ReadAloud.shared.tab === browser.selected ? "Stop Reading" : "Read Aloud") { if let t = browser.selected { ReadAloud.toggle(t, browser) } }.shortcut(.readAloud)
-                Button("Translate Page") { if let t = browser.selected { Translate.toggle(t, browser) } }.shortcut(.translate)
-                Button("Reload Without Cache") { browser.reloadWithoutCache() }.shortcut(.hardReload)
-                Button("Clear Cookies and Refresh") { browser.clearSiteDataAndReload() }.shortcut(.clearAndReload)
+                Button(ReadAloud.shared.tab != nil && ReadAloud.shared.tab === browser.selected ? "Stop Reading" : "Read Aloud") { if let page, let t = page.selected { ReadAloud.toggle(t, page) } }.shortcut(.readAloud)
+                Button("Translate Page") { if let page, let t = page.selected { Translate.toggle(t, page) } }.shortcut(.translate)
+                Button("Reload Without Cache") { page?.reloadWithoutCache() }.shortcut(.hardReload)
+                Button("Clear Cookies and Refresh") { page?.clearSiteDataAndReload() }.shortcut(.clearAndReload)
                 Divider()
-                Button("Capture") { browser.startCapture() }.shortcut(.capture)
-                Button("Float Video") { browser.pictureInPicture() }.shortcut(.floatVideo)
-                Button(browser.selected?.muted == true ? "Unmute Tab" : "Mute Tab") { browser.toggleMute() }.shortcut(.muteTab)
-                Button("Hide Elements…") { if let t = browser.selected { ElementHider.start(t) } }.shortcut(.hideElements)
+                Button("Capture") { page?.startCapture() }.shortcut(.capture)
+                Button("Float Video") { page?.pictureInPicture() }.shortcut(.floatVideo)
+                Button(browser.selected?.muted == true ? "Unmute Tab" : "Mute Tab") { page?.toggleMute() }.shortcut(.muteTab)
+                Button("Hide Elements…") { if let t = page?.selected { ElementHider.start(t) } }.shortcut(.hideElements)
                 Button("Site Controls") {
-                    if let t = browser.selected, !t.isInternal { browser.sitePanel = browser.sitePanel == nil ? t.id : nil }
+                    if let t = own?.selected, !t.isInternal { browser.sitePanel = browser.sitePanel == nil ? t.id : nil }
                 }
                 .shortcut(.siteControls)
                 Menu("Developer") {
-                    Button("Web Inspector") { browser.showInspector() }.shortcut(.inspector)
-                    Button("View Source") { browser.viewSource() }.shortcut(.source)
+                    Button("Web Inspector") { page?.showInspector() }.shortcut(.inspector)
+                    Button("View Source") { page?.viewSource() }.shortcut(.source)
                 }
                 Divider()
-                Button("Focus Mode") { browser.focusMode.toggle() }
+                Button("Focus Mode") { own?.focusMode.toggle() }
                     .shortcut(.focusMode)
-                Button("Toggle Sidebar") { browser.showSidebar.toggle() }.shortcut(.toggleSidebar)
+                Button("Toggle Sidebar") { own?.showSidebar.toggle() }.shortcut(.toggleSidebar)
             }
             CommandGroup(after: .windowArrangement) {
-                Button("Keep on Top") { browser.toggleKeepOnTop() }.shortcut(.keepOnTop)
+                Button("Keep on Top") { own?.toggleKeepOnTop() }.shortcut(.keepOnTop)
             }
             CommandGroup(replacing: .printItem) {
-                Button("Print…") { browser.printPage() }.shortcut(.printPage)
+                Button("Print…") { page?.printPage() }.shortcut(.printPage)
             }
             CommandGroup(replacing: .help) {
                 Button("Welcome to Blue") { browser.showWelcome = true; browser.raise() }
@@ -125,36 +132,36 @@ struct SamesameApp: App {
                 Button("Import from Another Browser…") { browser.showImport = true }
             }
             CommandMenu("Bookmarks") {
-                Button("Show Bookmarks") { browser.openBookmarks() }.shortcut(.bookmarks)
-                Button("Bookmark This Page") { browser.toggleBookmark() }.shortcut(.addBookmark)
+                Button("Show Bookmarks") { raised.openBookmarks() }.shortcut(.bookmarks)
+                Button("Bookmark This Page") { page?.toggleBookmark() }.shortcut(.addBookmark)
                 // ponytail: no per-bookmark items: SwiftUI rebuilds the whole menu bar on every state change,
                 // and hundreds of bookmarks made that the app's biggest memory and CPU cost. The page and ⌘L cover it.
             }
             CommandMenu("Navigate") {
-                Button("Show History") { browser.openHistory() }.shortcut(.history)
-                Button("Show Agent Journal") { browser.openJournal() }
-                Button("Show Archived Tabs") { browser.showArchive = true }.shortcut(.archive)
+                Button("Show History") { raised.openHistory() }.shortcut(.history)
+                Button("Show Agent Journal") { raised.openJournal() }
+                Button("Show Archived Tabs") { raised.showArchive = true }.shortcut(.archive)
                 Divider()
-                Button("Back") { browser.selected?.webView.goBack() }.shortcut(.back)
-                Button("Forward") { browser.selected?.webView.goForward() }.shortcut(.forward)
-                Button("Reload") { browser.selected?.reload() }.shortcut(.reload)
+                Button("Back") { page?.selected?.webView.goBack() }.shortcut(.back)
+                Button("Forward") { page?.selected?.webView.goForward() }.shortcut(.forward)
+                Button("Reload") { page?.selected?.reload() }.shortcut(.reload)
                 Divider()
-                Button("Recent Tab") { browser.cycleRecent(1) }.shortcut(.recentTab)
-                Button("Previous Recent Tab") { browser.cycleRecent(-1) }.shortcut(.previousRecentTab)
-                Button("Next Tab") { browser.cycle(1) }.shortcut(.nextTab)
-                Button("Previous Tab") { browser.cycle(-1) }.shortcut(.previousTab)
-                Button("Move Tab Up") { browser.moveSelected(by: -1) }.shortcut(.moveTabUp)
-                Button("Move Tab Down") { browser.moveSelected(by: 1) }.shortcut(.moveTabDown)
-                Button("Duplicate Tab") { if let t = browser.selected { browser.duplicate(t) } }.shortcut(.duplicateTab)
-                Button("Rename Tab…") { if let t = browser.selected { Task { await RenameTab.ask(t, browser) } } }.shortcut(.renameTab)
-                Button("Close Other Tabs") { browser.closeOtherTabs() }.shortcut(.closeOthers)
-                Button("Close Tabs Below") { browser.closeTabsBelow() }.shortcut(.closeBelow)
+                Button("Recent Tab") { own?.cycleRecent(1) }.shortcut(.recentTab)
+                Button("Previous Recent Tab") { own?.cycleRecent(-1) }.shortcut(.previousRecentTab)
+                Button("Next Tab") { own?.cycle(1) }.shortcut(.nextTab)
+                Button("Previous Tab") { own?.cycle(-1) }.shortcut(.previousTab)
+                Button("Move Tab Up") { own?.moveSelected(by: -1) }.shortcut(.moveTabUp)
+                Button("Move Tab Down") { own?.moveSelected(by: 1) }.shortcut(.moveTabDown)
+                Button("Duplicate Tab") { if let t = own?.selected { browser.duplicate(t) } }.shortcut(.duplicateTab)
+                Button("Rename Tab…") { if let t = own?.selected { Task { await RenameTab.ask(t, browser) } } }.shortcut(.renameTab)
+                Button("Close Other Tabs") { own?.closeOtherTabs() }.shortcut(.closeOthers)
+                Button("Close Tabs Below") { own?.closeTabsBelow() }.shortcut(.closeBelow)
                 Divider()
                 Button("Stop Agent") { browser.stopAgents() }.shortcut(.stopAgent)
                 Divider()
                 Button("Pick Color from Screen") { ScreenColorPicker.pick(browser) }.shortcut(.color)
                 ForEach(1..<10) { n in
-                    Button(n == 9 ? "Last Tab" : "Tab \(n)") { browser.select(number: n) }
+                    Button(n == 9 ? "Last Tab" : "Tab \(n)") { own?.select(number: n) }
                         .keyboardShortcut(KeyEquivalent(Character("\(n)")))
                 }
             }

@@ -130,6 +130,25 @@ extension Browser {
         }
     }
 
+    /// The window in front when it isn't one of the browser's: a little one, Settings, the chat, a sheet…
+    private func other(_ key: NSWindow?) -> NSWindow? {
+        guard var w = key else { return nil }
+        while let owner = w.parent { w = owner } // a popover belongs to its window
+        // A video in full screen has a window of its own around the page.
+        return store.windows.contains { $0.window === w } || tabs.contains { $0.isLoaded && $0.webView.window === w } ? nil : w
+    }
+
+    /// Whose page the menu's commands are about: a little window in front has its own, Settings has none.
+    func target(_ key: NSWindow? = NSApp.keyWindow) -> Browser? {
+        guard let w = other(key) else { return self }
+        return Little.all.first { $0.window === w || $0.tab.webView.window === w }?.browser ?? (ChatPanel.isIt(w) ? self : nil)
+    }
+
+    /// ⌘W closes what is in front, whatever it is.
+    func closeFront(_ key: NSWindow? = NSApp.keyWindow) {
+        if let w = other(key) { w.performClose(nil) } else { closeTabOrWindow() }
+    }
+
     /// ⌘W: the page; an extra window with nothing on screen goes itself.
     func closeTabOrWindow() {
         if !marked.isEmpty { return closeMarked(remove: false) }

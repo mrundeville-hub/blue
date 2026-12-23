@@ -4,17 +4,28 @@ import WebKit
 /// Little window: a small quick window (⌘⌥N, and where links from other apps open).
 /// Plain AppKit window so it can be opened from anywhere, including the URL event handler.
 @MainActor
-enum Little {
-    private static var window: NSWindow?
+final class Little: NSObject, NSWindowDelegate {
+    private(set) static var all: [Little] = []
+    let window: NSWindow
+    let tab: Tab
+    /// Its own, for what the menu does to its page (find, zoom, messages). Not one of the browser's windows.
+    let browser: Browser
 
     static func open(_ url: URL?, browser: Browser) {
-        window?.close()
-        let tab = Tab(url: url)
-        tab.browser = browser
+        Little(url, browser).window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    init(_ url: URL?, _ owner: Browser) {
+        tab = Tab(url: url)
+        tab.browser = owner
         _ = tab.webView
+        browser = Browser(store: owner.store, id: UUID(), little: tab)
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 640),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
+        window = w
+        super.init()
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
@@ -24,9 +35,24 @@ enum Little {
         w.setContentSize(NSSize(width: 760, height: 640))
         w.minSize = NSSize(width: 400, height: 300)
         w.center()
-        w.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-        window = w
+        if let last = Self.all.last { w.setFrameTopLeftPoint(last.window.cascadeTopLeft(from: .zero)) }
+        w.delegate = self
+        browser.window = w
+        Self.all.append(self)
+    }
+
+    /// ⌘W and the red button: a page with unsaved text asks first, as in a tab.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        tab.leave { [window] in if $0 { window.close() } }
+        return false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        Self.all.removeAll { $0 === self }
+        browser.capture?.close()
+        guard !browser.tabs.contains(where: { $0 === tab }) else { return } // it goes on as a tab
+        if ReadAloud.shared.tab === tab { ReadAloud.shared.stop() }
+        tab.unload()
     }
 }
 
@@ -50,7 +76,6 @@ struct LittleView: View {
                 Button {
                     browser.add(tab, select: true)
                     close()
-                    browser.raise()
                 } label: { Icon("arrows-out-simple") }
                 .tip(L("Open in Blue"))
                 .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -59,11 +84,18 @@ struct LittleView: View {
             .padding(.leading, 78).padding(.trailing, 12)
             .frame(height: 30)
             WebViewHost(webView: tab.webView)
+                .overlay { if let c = browser.capture { CaptureOverlay(capture: c) } }
+                .overlay(alignment: .topTrailing) { if browser.findOpen { FindBar(tab: tab) } }
+                .overlay(alignment: .bottom) {
+                    if let toast = browser.toast { Text(toast).padding(.horizontal, 16).padding(.vertical, 8).panel(.capsule).padding(.bottom, 24) }
+                }
+                .background { Color.clear.translationTask(tab.translation) { await Translate.run($0, tab, browser) } }
                 .clipShape(.rect(cornerRadius: 8))
                 .padding([.horizontal, .bottom], 6)
         }
         .background(.ultraThinMaterial)
         .ignoresSafeArea(.container, edges: .top) // URL row sits beside the traffic lights
+        .onChange(of: browser.commandBar) { if browser.commandBar != nil { browser.commandBar = nil; focused = true } } // ⌘L
         .onAppear { if tab.url == nil { focused = true } }
         .onChange(of: tab.url, initial: true) { if !focused { text = shown } }
         .onChange(of: focused) { text = focused ? tab.url?.absoluteString ?? "" : shown }
@@ -85,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard QuitGuard.shouldQuit() else { return .terminateCancel }
             guard let b = Agent.browser else { return .terminateNow }
             Task {
-                for t in b.tabs where !(await withCheckedContinuation { c in t.leave { c.resume(returning: $0) } }) {
+                for t in b.tabs + Little.all.map(\.tab) where !(await withCheckedContinuation { c in t.leave { c.resume(returning: $0) } }) {
                     return sender.reply(toApplicationShouldTerminate: false) // unsaved text, and the user stays
                 }
                 b.store.quitting = true // windows closing now stay in the session

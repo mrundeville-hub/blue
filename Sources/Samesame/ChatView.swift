@@ -584,6 +584,8 @@ enum ChatPanel {
     private static weak var owner: Browser?
     static func visible(_ browser: Browser) -> Bool { owner === browser && panel?.isVisible == true }
 
+    static func isIt(_ window: NSWindow) -> Bool { panel === window }
+
     static func show(_ browser: Browser) {
         if let panel, owner === browser { panel.makeKeyAndOrderFront(nil); return }
         hide()

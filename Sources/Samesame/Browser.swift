@@ -677,6 +677,8 @@ final class Browser {
     let store: Store
     /// nil = the main window.
     let id: UUID?
+    /// The page of a little window, whose own `Browser` this is.
+    let little: Tab?
     @ObservationIgnored weak var window: NSWindow?
     @ObservationIgnored var observers: [any NSObjectProtocol] = []
     /// Where the window was, as AppKit writes it.
@@ -769,7 +771,7 @@ final class Browser {
     private(set) var bookmarks: [Importer.Bookmark] { get { store.bookmarks } set { store.bookmarks = newValue } }
     private var closed: [(url: URL, title: String)] { get { store.closed } set { store.closed = newValue } }
 
-    var selected: Tab? { tabs.first { $0.id == selectedID } }
+    var selected: Tab? { little ?? tabs.first { $0.id == selectedID } }
     var favorites: [Tab] { tabs.filter { $0.kind == .favorite } }
     var pinned: [Tab] { tabs.filter { $0.kind == .pinned } }
     var today: [Tab] { Self.tree(tabs.filter { $0.kind == .today && !$0.agent && $0.windowID == id }).map(\.tab) }
@@ -829,14 +831,14 @@ final class Browser {
     @ObservationIgnored private var memoryPressure: (any DispatchSourceMemoryPressure)?
 
     /// One more window.
-    init(store: Store, id: UUID) {
-        (self.store, self.id) = (store, id)
+    init(store: Store, id: UUID, little: Tab? = nil) {
+        (self.store, self.id, self.little) = (store, id, little)
         adopt(chat)
     }
 
     /// The main window, and with it the whole browser. `persist: false` (tests): no disk, no control socket.
     init(persist: Bool = true) {
-        (store, id) = (Store(persist: persist), nil)
+        (store, id, little) = (Store(persist: persist), nil, nil)
         store.windows = [self]
         guard persist else { return }
         KeptSignIns.restore()
@@ -894,6 +896,7 @@ final class Browser {
     var extensionsOn: Bool { Extensions.shared.browser?.store === store }
 
     func add(_ tab: Tab, select: Bool) {
+        guard little == nil else { store.front.add(tab, select: select); return store.front.raise() }
         tab.browser = self
         tab.windowID = id
         tabs.insert(tab, at: place(for: tab))

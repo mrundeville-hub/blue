@@ -87,7 +87,7 @@ extension Tab {
             guard let then = leaving else { return } // only another page in the same tab
             leaving = nil
             left = leaves // WebKit's own word follows late, or not at all: the user's is enough
-            if !leaves { browser?.selectedID = id }
+            if !leaves, browser?.tabs.contains(where: { $0 === self }) == true { browser?.selectedID = id }
             then(leaves)
         }
     }

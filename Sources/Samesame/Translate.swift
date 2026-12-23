@@ -70,7 +70,7 @@ enum Translate {
                     tab.translated = true
                 }
                 // Waits in the page for new text; answers with nothing every so often, so a closed tab isn't held for long.
-                guard browser.tabs.contains(where: { $0 === tab }), let more = pairs(await page(moreJS)) else { return }
+                guard browser.selected === tab || browser.tabs.contains(where: { $0 === tab }), let more = pairs(await page(moreJS)) else { return }
                 texts = more
             }
         } catch {
