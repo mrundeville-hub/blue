@@ -35,6 +35,7 @@ struct TopTabs: View {
                 }
                 .frame(height: g.size.height)
             }
+            HiddenSign(top: true)
             AgentPill(top: true).frame(maxWidth: 160).fixedSize(horizontal: true, vertical: false)
             if let r = Updates.shared.new, !Updates.replaces || Updates.shared.ready != nil {
                 Button { if Updates.replaces { Updates.shared.restart() } else { browser.add(Tab(url: r.page), select: true) } } label: {
@@ -83,7 +84,7 @@ private struct TopTab: View {
             if let partner { Favicon(tab: partner) }
             if width != nil {
                 if tab.isPrivate { Icon("eye-slash", size: 12).foregroundStyle(.secondary) }
-                Title(tab.displayTitle)
+                Title(tab.displayTitle).concealed(browser.hides(tab))
                 Spacer(minLength: 0)
                 RecordingMark(tab: tab, size: 13)
                 if let partner { RecordingMark(tab: partner, size: 13) }
@@ -104,7 +105,7 @@ private struct TopTab: View {
         .tabPreview(tab, edge: .bottom)
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
-        .draggable(tab.id.uuidString) { Text(tab.displayTitle).padding(6) }
+        .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
         .dropTabs(.before) { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
         .spoken(tab, browser)
     }
@@ -123,7 +124,7 @@ private struct TopFolder: View {
 
     var body: some View {
         Button(action: show) {
-            HStack(spacing: 6) { Icon(folder.icon ?? "folder-fill"); Text(folder.name).lineLimit(1).frame(maxWidth: 90).fixedSize() }
+            HStack(spacing: 6) { Icon(folder.icon ?? "folder-fill"); Text(folder.name).lineLimit(1).frame(maxWidth: 90).fixedSize().concealed(browser.hidesPrivate) }
                 .foregroundStyle(.secondary).padding(.horizontal, 8).frame(height: 28)
                 .sidebarChip(active: browser.folder(folder.id, holds: browser.selectedID), idle: 0.35).contentShape(.rect)
         }

@@ -249,7 +249,7 @@ enum Watching {
     private static func tell(_ w: Watch, _ text: String) {
         let c = UNMutableNotificationContent()
         (c.title, c.body, c.sound, c.userInfo) = (w.name, String(text.prefix(240)), .default, ["watch": w.id.uuidString])
-        deliver(UNNotificationRequest(identifier: "watch \(w.id)", content: c, trigger: nil))
+        deliver(Notify.request("watch \(w.id)", c))
     }
     /// Tests look here. Outside the app there is no notification center.
     static var deliver: (UNNotificationRequest) -> Void = { if Bundle.main.bundleIdentifier == "app.samesame.browser" { Notify.deliver($0) } }

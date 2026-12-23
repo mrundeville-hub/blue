@@ -5,20 +5,25 @@ import WebKit
 
 @MainActor extension AgentReachTests {
     /// A page in front of nobody that may record, from WebKit's made-up microphone, camera and screen: the Mac's own are never touched.
-    func recorder(_ host: String = "meet.example", isPrivate: Bool = false) async throws -> (Samesame.Tab, FrontWindow) {
-        let t = Samesame.Tab(url: nil, lazy: true, isPrivate: isPrivate), p = t.webView.configuration.preferences
+    func recorder() async throws -> (Samesame.Tab, FrontWindow) {
+        let t = Samesame.Tab(url: nil, lazy: true), p = t.webView.configuration.preferences
         try #require(p.responds(to: Selector(("_setMockCaptureDevicesEnabled:"))))
         p.setValue(true, forKey: "mockCaptureDevicesEnabled")
-        #expect(p.value(forKey: "mockCaptureDevicesEnabled") as? Bool == true)
+        p.setValue(false, forKey: "mockCaptureDevicesPromptEnabled")
+        try #require(p.value(forKey: "mockCaptureDevicesEnabled") as? Bool == true)
+        // Nor does macOS's own picker come up: the made-up screen is the answer.
+        let picked = Selector(("_setIndexOfGetDisplayMediaDeviceSelectedForTesting:"))
+        try #require(t.webView.responds(to: picked))
+        t.webView.perform(picked, with: 0 as NSNumber)
         b.add(t, select: true)
         let w = FrontWindow(t.webView)
-        t.webView.loadHTMLString("<title>Call</title>", baseURL: URL(string: "https://\(host)/"))
+        t.webView.loadHTMLString("<title>Call</title>", baseURL: URL(string: "https://meet.example/"))
         #expect(try await until(10) { t.title == "Call" && !t.webView.isLoading })
         return (t, w)
     }
 
     func record(_ t: Samesame.Tab, _ what: String) async throws {
-        NSAlert.answer = { _ in .alertFirstButtonReturn }
+        NSAlert.answer = { $0.buttons.count == 3 ? .alertSecondButtonReturn : .alertFirstButtonReturn } // the whole screen
         let got = try await t.webView.callAsyncJavaScript("try { window.line = await navigator.mediaDevices.\(what); return 'yes' } catch (e) { return e.name + e.message }", contentWorld: .page) as? String
         try #require(got == "yes")
     }

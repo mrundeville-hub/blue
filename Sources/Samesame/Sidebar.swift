@@ -81,6 +81,7 @@ struct Sidebar: View {
             }
 
             NowPlaying()
+            HiddenSign()
             AgentPill()
             if Updates.replaces, let r = Updates.shared.new { UpdateBar(version: r.version, stage: Updates.shared.ready != nil ? .ready : Updates.shared.checking ? .coming : .failed) }
 
@@ -206,18 +207,18 @@ struct TabRow: View {
             Favicon(tab: tab)
                 .overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
             if tab.isPrivate { Icon("eye-slash", size: 13).foregroundStyle(.secondary).tip(L("Private")) }
-            Title(tab.displayTitle)
+            Title(tab.displayTitle).concealed(browser.hides(tab))
                 .foregroundStyle(.primary)
             if let right {
                 // Split View pair shown as one row: "A | B".
                 Rectangle().fill(.secondary.opacity(0.4)).frame(width: 1, height: 14)
                 Favicon(tab: right)
-                Title(right.displayTitle)
+                Title(right.displayTitle).concealed(browser.hides(right))
             }
             if right == nil, let partner {
                 // Split partner sits in another section (e.g. a favorite): mark the row instead.
                 Icon("square-split-horizontal", size: 13).foregroundStyle(.secondary)
-                    .tip(L("Split View with \(partner.displayTitle)"))
+                    .tip(browser.hides(partner) ? L("Split View") : L("Split View with \(partner.displayTitle)"))
             }
             Spacer(minLength: 0)
             RecordingMark(tab: tab)
@@ -257,7 +258,7 @@ struct TabRow: View {
         .tabPreview(tab)
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
-        .draggable(tab.id.uuidString) { Text(tab.displayTitle).padding(6) }
+        .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
         .dropTabs { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
         .spoken(tab, browser, inside: inside)
     }
@@ -436,7 +437,7 @@ struct FolderRow: View {
                         .onSubmit { commit() }
                         .onChange(of: focused) { if !focused { commit() } }
                 } else {
-                    Title(folder.name)
+                    Title(folder.name).concealed(browser.hidesPrivate)
                 }
                 Spacer(minLength: 0)
                 if let n = folder.items?.filter({ !$0.read }).count, n > 0 { Text("\(n)").font(.caption).monospacedDigit() }
@@ -539,6 +540,7 @@ struct DownloadsIcon: View {
 
 /// Hover card: rest the pointer on a tab and its title and site show beside it.
 struct TabPreview: ViewModifier {
+    @Environment(Browser.self) private var browser
     let tab: Tab
     var edge = Edge.trailing
     @State private var shown = false
@@ -549,7 +551,7 @@ struct TabPreview: ViewModifier {
     /// Opens after a rest on the tab; stays while the pointer travels into the card (its Play/Pause is clickable).
     private func update() {
         pending?.cancel()
-        let want = overTab || overCard
+        let want = (overTab || overCard) && !browser.hides(tab)
         guard want != shown else { return }
         pending = Task {
             try? await Task.sleep(for: .milliseconds(want ? 650 : 250))

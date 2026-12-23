@@ -13,7 +13,10 @@ final class Store {
     let dir: URL?
     /// How the files in it were read.
     @ObservationIgnored var files: [String: Kept.State] = [:]
-    var tabs: [Tab] = []
+    var tabs: [Tab] = [] { didSet { if sharesScreen { lookWhoShares() } } }
+    /// Something private in the window is out of sight (Concealed.swift): the user's own switch, and a page that shares the screen.
+    var hidesByHand = false
+    var sharesScreen = false
     var folders: [Folder] = []
     var profiles: [Profile] = []
     var linkRules: [LinkRule] = []
