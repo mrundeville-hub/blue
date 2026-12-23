@@ -1456,3 +1456,7 @@
 "Muted" = "Звук выключен";
 "%@ is muted" = "Звук %@ выключен";
 "%@ is no longer muted" = "Звук %@ снова включён";
+"Send to iPhone via Safari Reading List" = "Отправить на iPhone через Список для чтения Safari";
+"In Safari's Reading List. iCloud takes it to your iPhone" = "В Списке для чтения Safari. На iPhone его принесёт iCloud";
+"Safari didn't take the link" = "Safari не принял ссылку";
+"Send to iPhone via Safari" = "Отправить на iPhone через Safari";

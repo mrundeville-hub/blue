@@ -715,6 +715,7 @@ struct CommandBar: View {
             ("Reopen Closed Tab", { b.reopenClosed() }),
             ("Close Tab", { if let tab { b.close(tab) } }),
             ("Copy Link", { b.copyURL() }),
+            ("Send to iPhone via Safari", { if let tab { b.sendToPhone(tab) } }),
             ("Pin / Unpin Tab", { if let tab { b.setKind(tab, tab.kind == .today ? .pinned : .today) } }),
             ("Add to Favorites", { if let tab { b.setKind(tab, .favorite) } }),
             ("Split View", { if let tab { DispatchQueue.main.async { b.toggleSplit(tab) } } }),

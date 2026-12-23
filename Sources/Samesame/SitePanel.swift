@@ -227,6 +227,7 @@ struct SitePanel: View {
             Button("Copy Markdown Link") { close { browser.copyMarkdownLink() } }
             Button(tab.reader ? "Close Reader" : "Reader") { close { Reader.toggle(tab, browser) } }
             Button(ReadAloud.shared.tab === tab ? "Stop Reading" : "Read Aloud") { close { ReadAloud.toggle(tab, browser) } }
+            Button("Send to iPhone via Safari Reading List") { close { browser.sendToPhone(tab) } }
             Button("QR Code") { close { browser.qrTab = tab.id } }
             Button("Pick Color from Screen") { close { ScreenColorPicker.pick(browser) } }
             if !tab.isPlain(tab.url) { Button(SiteControls.javaScriptOff(tab.url) ? "Turn On JavaScript" : "Turn Off JavaScript") { close { SiteControls.toggleJavaScript(tab) } } }
