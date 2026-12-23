@@ -140,6 +140,10 @@ extension AgentReachTests {
 final class Lines: @unchecked Sendable {
     private let lock = NSLock()
     private var text = ""
-    init(_ h: FileHandle) { h.readabilityHandler = { [weak self] h in let s = String(decoding: h.availableData, as: UTF8.self); self?.lock.withLock { self?.text += s } } }
+    init(_ h: FileHandle) { h.readabilityHandler = { [weak self] h in
+        let d = h.availableData
+        if d.isEmpty { h.readabilityHandler = nil } // closed: it would be called without end, a busy thread for every server a test had
+        self?.lock.withLock { self?.text += String(decoding: d, as: UTF8.self) }
+    } }
     var all: [String] { lock.withLock { text.split(separator: "\n").map(String.init) } }
 }
