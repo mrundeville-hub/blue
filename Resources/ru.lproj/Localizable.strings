@@ -1361,6 +1361,7 @@
 "Start Page" = "Стартовая страница";
 "This page keeps crashing" = "Страница всё время падает";
 "Blue stopped loading it again by itself." = "Blue больше не перезагружает её сам.";
+"Source of %@" = "Исходный код %@";
 "No app on this Mac opens “%@” links" = "На этом Mac нет программы для ссылок «%@»";
 "Blue doesn't open “%@” links" = "Blue не открывает ссылки «%@»";
 "Open this link in %@?" = "Открыть ссылку в программе «%@»?";

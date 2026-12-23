@@ -348,6 +348,53 @@ import WebKit
         #expect(asked.count == 1)
     }
 
+    @Test func readerKeepsItsLookUnderCSP() async throws {
+        let before = Reader.library
+        defer { Reader.library = before }
+        Reader.library = try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/readability.js"), encoding: .utf8)
+        let story = "<title>Harbour</title><article><h1>Harbour</h1>" + String(repeating: "<p>" + String(repeating: "The harbour was quiet that morning and the boats had not gone out. ", count: 12) + "</p>", count: 3) + "</article>"
+        let (p, _, port) = try await serve(["/csp": ["Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'self'; require-trusted-types-for 'script'", story]])
+        defer { p.terminate() }
+        let t = Samesame.Tab(url: URL(string: "http://127.0.0.1:\(port)/csp")!)
+        b.add(t, select: true)
+        try await show(t, "Harbour")
+        Reader.toggle(t, b)
+        #expect(try await until { t.reader })
+        let look = try await t.webView.callAsyncJavaScript("const r = document.getElementById('__ssReader').shadowRoot; return getComputedStyle(r.querySelector('.page')).paddingTop + ' ' + getComputedStyle(r.querySelector('.close')).position", contentWorld: .defaultClient) as? String
+        #expect(look == "72px fixed")
+    }
+
+    @Test func sourceStaysWhereThePageIs() async throws {
+        let left = { (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path))?.filter { $0.hasPrefix("source-") }.count ?? 0 }
+        let before = left()
+        let (p, _, port) = try await serve(["/a": ["<title>A</title><p>private words</p><script>1</script>"]])
+        defer { p.terminate() }
+        let t = Samesame.Tab(url: URL(string: "http://127.0.0.1:\(port)/a")!, isPrivate: true)
+        b.add(t, select: true)
+        try await show(t, "A")
+        b.viewSource()
+        #expect(try await until { b.tabs.count == 2 })
+        let new = try #require(b.selected)
+        #expect(new !== t && new.isPrivate && left() == before)
+        #expect(try await until { await js(new, "document.body.innerText").contains("<p>private words</p><script>1</script>") })
+        #expect(new.displayTitle == "Source of 127.0.0.1")
+        new.webView.stopLoading()
+        #expect(b.makeSession().tabs.isEmpty)
+    }
+
+    @Test func extensionOpensItsOwnPage() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "own-page-\(UUID())")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try Data(#"{"manifest_version":3,"name":"Own","version":"1","description":"x","background":{"service_worker":"b.js"}}"#.utf8).write(to: dir.appending(path: "manifest.json"))
+        try Data("(globalThis.browser ?? chrome).tabs.create({ url: 'hello.html', active: true })".utf8).write(to: dir.appending(path: "b.js"))
+        try Data("<title>Hello page</title>".utf8).write(to: dir.appending(path: "hello.html"))
+        Extensions.shared.start(b)
+        await Extensions.shared.add(dir)
+        defer { Extensions.shared.remove(Extensions.resolve(dir).path) }
+        #expect(try await until(10) { b.tabs.contains { $0.title == "Hello page" && $0.loadError == nil } }, "\(b.tabs.map { [$0.title, $0.url?.absoluteString ?? "", $0.loadError?.detail ?? ""] })")
+    }
+
     @Test func aPageThatKeepsCrashingStops() async throws {
         let (p, seen, port) = try await serve(["/a": ["<title>A</title>"]])
         defer { p.terminate() }

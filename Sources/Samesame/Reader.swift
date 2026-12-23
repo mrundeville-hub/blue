@@ -37,7 +37,9 @@ enum Reader {
         const root = host.attachShadow({ mode: 'open' });
         const minutes = Math.max(1, Math.round((a.textContent || '').split(/\\s+/).length / 230));
         const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-        root.innerHTML = `<style>
+        // A sheet of our own: a <style> would be up to the site's Content-Security-Policy.
+        const look = new CSSStyleSheet();
+        look.replaceSync(`
           :host { all: initial; color-scheme: \(r.scheme); }
           .page { min-height: 100%; background: light-dark(\(r.colors.light)); color: light-dark(\(r.colors.text));
                   font: \(r.bold ? 600 : 400) \(r.size)px/\(r.line) \(r.css); letter-spacing: \(r.letters / 100)em; word-spacing: \(r.words / 100)em;
@@ -55,8 +57,9 @@ enum Reader {
           td, th { border: 1px solid light-dark(#d8d4cc, #444); padding: 4px 8px; }
           .close { position: fixed; top: 16px; right: 20px; width: 32px; height: 32px; border: 0; border-radius: 16px;
                    background: light-dark(#0000000f, #ffffff1a); color: inherit; font: 18px/32px -apple-system, sans-serif; cursor: pointer; }
-        </style>
-        <div class="page"><button class="close" title="Close Reader (Esc)">✕</button><article>
+        `);
+        root.adoptedStyleSheets = [look];
+        root.innerHTML = `<div class="page"><button class="close" title="Close Reader (Esc)">✕</button><article>
           <div class="meta">${esc(location.host.replace(/^www\\./, ""))} · ${minutes} min read${a.byline ? ' · ' + esc(a.byline) : ''}</div>
           <h1>${esc(a.title)}</h1>${a.content}</article></div>`;
         const close = () => { host.remove(); document.documentElement.style.overflow = host.dataset.overflow;

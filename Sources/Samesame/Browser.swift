@@ -1524,7 +1524,7 @@ final class Browser {
 
     /// What survives a restart: everything except blank and private tabs.
     func makeSession() -> Session {
-        let live = tabs.filter { $0.url != nil && !$0.isPrivate && !$0.agent }
+        let live = tabs.filter { $0.url != nil && $0.url?.absoluteString != "about:blank" && !$0.isPrivate && !$0.agent }
         return Session(
             tabs: live.map { t in
                 SavedTab(url: t.url!, title: t.title, kind: t.kind, home: t.homeURL, lastActive: t.lastActive,
