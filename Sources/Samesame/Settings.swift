@@ -29,7 +29,7 @@ enum Prefs {
     static let readerWide = "readerWide"
     static let jsonTree = "jsonTree"
     static let smooth = "smooth120"
-    static let videoTranslation = "videoTranslation"
+    static let videoTranslation = "videoTranslation", videosAlways = "videoTranslationAlways", videoHint = "videoTranslationHint"
     static let littleAnywhere = "littleAnywhere" // the New Little Window keys work in any app
     static let peekKey = "peekKey" // "shift" | "option" | "off"
     static let nestTabs = "nestTabs"
@@ -86,6 +86,7 @@ enum Prefs {
     /// Pages at the screen's own rate (120 Hz) instead of 60; not while saving energy.
     static var fullRefreshRate: Bool { (d.object(forKey: smooth) as? Bool ?? true) && !EnergySaver.active }
     static var translatesVideos: Bool { d.object(forKey: videoTranslation) as? Bool ?? true }
+    static var keepsTranslator: Bool { translatesVideos && d.bool(forKey: videosAlways) }
     static var showsJSONTree: Bool { d.object(forKey: jsonTree) as? Bool ?? true }
 
     /// App appearance: follow macOS, or always light / dark.
@@ -331,7 +332,7 @@ struct SettingsView: View {
             case .shortcuts: "keyboard keys hotkey"
             case .ai: "ai off on chat line ask artificial intelligence"
             case .models: "models claude api key command code codex mcp effort provider subscription"
-            case .routines: "schedule daily every day automatic tasks agent"
+            case .routines: "schedule daily every day automatic tasks agent watch page changes monitor notify"
             case .browse: "tidy tabs titles folders names downloads rename instant links preview summary hover shift"
             case .agents: "permissions approve allow ask auto actions programs mcp sound notifications sites never"
             case .memory: "about you remember notes facts forget"

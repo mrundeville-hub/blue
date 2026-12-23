@@ -23,6 +23,8 @@ extension Tab {
     func forgetMedia() {
         media = [:]
         typed = []
+        drafts = []
+        docs = []
         isPlaying = false
         hasMedia = false
         pausedByUs = false
@@ -36,13 +38,21 @@ extension Tab {
 
     /// WebKit silences the whole page (SPI, so checked first). A call's voices come from an AudioContext, with no
     /// video or audio to mute, and the user's own picture in it, muted by the site, has to stay so afterwards.
-    func applyMute() {
+    func applyMute() { if isLoaded { Self.setMuted(webView, muted || isSiteMuted) } }
+
+    static func setMuted(_ webView: WKWebView, _ muted: Bool) {
         let set = NSSelectorFromString("_setPageMuted:")
-        guard isLoaded, webView.responds(to: set), webView.responds(to: NSSelectorFromString("_mediaMutedState")) else { return }
-        let sound: UInt = 1 // _WKMediaAudioMuted; the other bits are the microphone, the camera and the screen
-        let now = (webView.value(forKey: "mediaMutedState") as? UInt ?? 0) & ~sound
+        guard webView.responds(to: set), webView.responds(to: NSSelectorFromString("_mediaMutedState")) else { return }
+        let sound: UInt = 1, recording: UInt = 2 // _WKMediaAudioMuted, _WKMediaCaptureDevicesMuted; then comes the screen
+        let was = webView.value(forKey: "mediaMutedState") as? UInt ?? 0, now = was & ~sound
+        guard (was != now) != muted else { return }
+        // The microphone and the camera have one bit here. With one of them held back (Recording.swift) both are for a moment, never none.
+        let voice = webView.microphoneCaptureState, picture = webView.cameraCaptureState, held = voice == .muted || picture == .muted
         typealias Setter = @convention(c) (NSObject, Selector, UInt) -> Void
-        unsafeBitCast(webView.method(for: set), to: Setter.self)(webView, set, muted ? now | sound : now)
+        unsafeBitCast(webView.method(for: set), to: Setter.self)(webView, set, (muted ? sound : 0) | now | (held ? recording : 0))
+        guard held else { return }
+        if voice == .active { webView.setMicrophoneCaptureState(.active) }
+        if picture == .active { webView.setCameraCaptureState(.active) }
     }
 
     /// Someone is talking, or could be: putting this page to sleep would hang up. `isPlaying` doesn't know about

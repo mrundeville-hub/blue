@@ -58,6 +58,8 @@ extension Browser {
             let types = WKWebsiteDataStore.allWebsiteDataTypes()
             let records = await store.dataRecords(ofTypes: types).filter { $0.displayName == domain || $0.displayName.hasSuffix("." + domain) }
             await store.removeData(ofTypes: types, for: records)
+            forgetDrafts { $0.profile == tab.profile && URL(string: $0.page)?.host().map(registrable) == domain }
+            tab.draftsOff = tab.commits // the page has a last word
             tab.webView.reloadFromOrigin()
             show(L("Cleared \(domain)"))
         }
@@ -82,7 +84,7 @@ extension Browser {
         guard let tab = tab ?? selected else { return }
         tab.muted.toggle()
         tab.applyMute()
-        show(tab.muted ? L("Tab muted") : L("Tab unmuted"))
+        show(tab.muted ? L("Tab muted") : tab.isSiteMuted ? L("\(Self.boostHost(tab.url) ?? "") is muted") : L("Tab unmuted"))
     }
 
     // MARK: Developer
@@ -170,7 +172,8 @@ extension Browser {
 @MainActor
 enum SiteControls {
     /// Per-site switches: each is a list of hosts in UserDefaults (without "www.").
-    enum Switch: String { case adblockOff = "siteAdblockOff", pipOff = "sitePiPOff", developer = "siteDeveloperMode" }
+    enum Switch: String { case adblockOff = "siteAdblockOff", pipOff = "sitePiPOff", developer = "siteDeveloperMode", plain = "sitePlain", muted = "siteMuted" }
+    static var mutedInPrivate: [String: Bool] = [:]
 
     static func hosts(_ s: Switch) -> [String] { UserDefaults.standard.stringArray(forKey: s.rawValue) ?? [] }
     static func has(_ s: Switch, _ url: URL?) -> Bool { Browser.boostHost(url).map { hosts(s).contains($0) } ?? false }
@@ -236,16 +239,20 @@ enum ElementHider {
       };
     """#
 
-    static let js = #"""
-    (() => {
-      if (window.__ssHide) return; window.__ssHide = true;
+    static var js: String {
+        let hide = "const s = selector(target); target.style.setProperty('display', 'none', 'important'); window.webkit.messageHandlers.ssHide.postMessage(s);"
+        return "(() => {\(selectorJS)\(picker(L("Click to hide · Esc when done"), hide))})()"
+    }
+
+    /// Outlines what is under the pointer; `picked` runs on a click, with `target`, and `left` on Esc.
+    static func picker(_ hint: String, _ picked: String, left: String = "") -> String { #"""
+      if (window.__ssHide) { \#(left) return; } window.__ssHide = true;
       const box = document.createElement('div');
       box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;background:rgba(255,59,48,.18);outline:2px solid #ff3b30;border-radius:3px;transition:all .05s';
       const tip = document.createElement('div');
-      tip.textContent = \#(Boost.json(L("Click to hide · Esc when done")));
+      tip.textContent = \#(Boost.json(hint));
       tip.style.cssText = 'position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%);background:#111;color:#fff;font:13px -apple-system;padding:6px 12px;border-radius:8px;pointer-events:none';
       document.documentElement.append(box, tip);
-      \#(selectorJS)
       let target = null;
       const move = e => {
         target = e.target; const r = target.getBoundingClientRect();
@@ -254,18 +261,15 @@ enum ElementHider {
       const click = e => {
         e.preventDefault(); e.stopPropagation();
         if (!target) return;
-        const s = selector(target);
-        target.style.setProperty('display', 'none', 'important');
-        window.webkit.messageHandlers.ssHide.postMessage(s);
+        \#(picked)
       };
-      const done = e => { if (e.key !== 'Escape') return; stop(); };
+      const done = e => { if (e.key !== 'Escape') return; stop(); \#(left) };
       const stop = () => {
         removeEventListener('mousemove', move, true); removeEventListener('click', click, true); removeEventListener('keydown', done, true);
         box.remove(); tip.remove(); window.__ssHide = false;
       };
       addEventListener('mousemove', move, true); addEventListener('click', click, true); addEventListener('keydown', done, true);
-    })();
-    """#
+    """# }
 }
 
 final class HideHandler: NSObject, WKScriptMessageHandler {

@@ -108,7 +108,7 @@ enum Notify {
         content.sound = .default
         content.threadIdentifier = host
         content.userInfo = ["tab": tab.id.uuidString, "id": id]
-        deliver(UNNotificationRequest(identifier: name(id, tag, host), content: content, trigger: nil))
+        deliver(request(name(id, tag, host), content))
     }
 
     /// A tag replaces the site's earlier notification with the same tag, as on the web.
@@ -160,6 +160,7 @@ final class NotifyDelegate: NSObject, UNUserNotificationCenterDelegate, @uncheck
         if let id = info["handoff"] as? String {
             return await MainActor.run { if let b = Agent.browser, let h = b.handoffs.first(where: { $0.id.uuidString == id }) { b.take(h) } }
         }
+        if let id = (info["watch"] as? String).flatMap(UUID.init) { return await MainActor.run { if let b = Agent.browser { Watching.open(id, b.store.front); b.store.front.raise() } } }
         guard let tabID = info["tab"] as? String, let id = info["id"] as? String else { return }
         await MainActor.run {
             guard let browser = Agent.browser, let tab = browser.tabs.first(where: { $0.id.uuidString == tabID }) else { return }

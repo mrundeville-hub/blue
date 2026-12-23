@@ -188,6 +188,7 @@ struct WebsitesSettings: View {
     @AppStorage(Prefs.fixedFont) private var fixed = ""
     @AppStorage(Prefs.smooth) private var smooth = true
     @AppStorage(Prefs.videoTranslation) private var videos = true
+    @AppStorage(Prefs.videosAlways) private var videosAlways = false
     @State private var permissions = SitePermissions.all
     private static let families = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
     private static let monospaced = families.filter { NSFont(name: $0, size: 12)?.isFixedPitch == true }
@@ -214,9 +215,13 @@ struct WebsitesSettings: View {
                 Toggle(isOn: $smooth) { Named(L("Pages at 120 Hz"), L("Scrolling at your screen's full rate; WebKit's own is 60. Energy Saver turns it off.")) }
                     .onChange(of: smooth) { each { Web.uncapFrames($0, Prefs.fullRefreshRate) } }
                 Toggle(isOn: $videos) {
-                    Named(L("Translate videos"), L("A button on YouTube, Vimeo and others: voice-over and subtitles in your language. Pressing it sends the video's address to Yandex."))
+                    Named(L("Translate videos"), L("A button in the address bar when a video plays on YouTube, Vimeo and others: voice-over and subtitles in your language. Pressing it sends the video's address to Yandex."))
                 }
                 .onChange(of: videos) { Extensions.shared.translateVideos(videos) }
+                if videos {
+                    Toggle(isOn: $videosAlways) { Named(L("Keep the translator ready"), L("Its own button stands on every video from the start. While a page of such a site is open, that takes one more process and tens of megabytes.")) }
+                        .onChange(of: videosAlways) { Extensions.shared.translateVideos(true) }
+                }
             }
             Section("Notifications") {
                 let hosts = permissions.keys.filter { $0.hasSuffix("|\(Notify.kind)") }.sorted()
@@ -588,6 +593,8 @@ struct PrivacySettings: View {
     @AppStorage(Prefs.fraudWarning) private var fraud = true
     @AppStorage(CleanLinks.key) private var cleanLinks = true
     @AppStorage(PageText.key) private var pageText = true
+    @AppStorage(PageChanges.key) private var pageChanges = true
+    @AppStorage(Drafts.key) private var drafts = true
     @State private var permissions = SitePermissions.all
     @State private var confirmClear = false
     @State private var certificates = Certificates.all.keys.sorted()
@@ -607,6 +614,10 @@ struct PrivacySettings: View {
                 }
                 Toggle(isOn: $pageText) { Named(L("Search the text of pages"), L("Finds a page you opened by words from it, in History and in the field. The text stays on this Mac and goes with the history. Nothing is kept of private tabs, banks, government and medical sites, and pages that ask for a password.")) }
                     .onChange(of: pageText) { if !pageText { browser.historyStore.forgetWords() } }
+                Toggle(isOn: $pageChanges) { Named(L("Offer what changed on a page"), L("When a page you saw before says something new, a button appears in its bar. Feeds, dates and counters don't count. Uses the kept text of pages.")) }
+                    .disabled(!pageText)
+                Toggle(isOn: $drafts) { Named(L("Keep unfinished text"), L("If a page is lost with something you typed and didn't send, Blue offers it when you open the page again. It stays on this Mac for two weeks. Nothing is kept of private tabs, passwords, cards and codes, and on the sites above.")) }
+                    .onChange(of: drafts) { if !drafts { browser.forgetDrafts() } }
                 LabeledContent("Cache") {
                     Button("Clear") { Task { await browser.clearCache() } }
                 }

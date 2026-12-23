@@ -26,6 +26,7 @@ final class Extensions: NSObject {
     @ObservationIgnored let window = ExtensionWindow()
     /// Where the Site Controls button is (window coordinates): extension popups point at it.
     @ObservationIgnored var buttonFrame: CGRect?
+    @ObservationIgnored private var votReady = false
 
     private override init() {
         super.init()
@@ -63,8 +64,8 @@ final class Extensions: NSObject {
     // MARK: Video translation (VOT, built in)
 
     /// Voice-over translation by the open-source VOT extension (MIT, Resources/vot), shipped with the app and
-    /// loaded like any other. It adds its button to videos on YouTube, Twitch, Vimeo and dozens more; the work is done
-    /// by Yandex, which gets the video's address when the button is pressed. Nothing runs on other sites.
+    /// loaded like any other. It works on YouTube, Twitch, Vimeo and dozens more; the work is done by Yandex, which gets
+    /// the video's address when a translation is asked for. Until then only Blue's own button is there.
     static var vot = Bundle.main.url(forResource: "vot", withExtension: nil)?.path
 
     func translateVideos(_ on: Bool) {
@@ -89,17 +90,61 @@ final class Extensions: NSObject {
         return parts.indices.contains { videoSites.hosts.contains(parts[$0...].joined(separator: ".")) } || videoSites.patterns.contains { $0.matches(url) }
     }
 
-    /// The extension takes two processes and some 90 MB, so it is loaded when a tab (or a frame in it) goes to one of
-    /// its sites, before the page starts, and unloaded when no tab is on one.
-    func video(_ url: URL?, in tab: Tab) async {
+    /// A tab (or a frame in it) goes to one of its sites. The extension takes processes and memory, so it is loaded only where a
+    /// translation was asked for, or before the page starts for those who want it always; and unloaded when no such tab is left.
+    func video(_ url: URL?, in tab: Tab, frame: Bool = false) async {
         guard let vot = Self.vot, let url, Prefs.translatesVideos, Self.hasVideos(url) else { return }
-        tab.hasVideos = true
-        await load(vot)
+        if frame || Prefs.keepsTranslator { tab.hasVideos = true } // for the page itself `didCommit` says it
+        if tab.translatesVideos || Prefs.keepsTranslator { await load(vot) }
     }
 
     func dropVideos() {
-        if let vot = Self.vot, contexts[vot] != nil, !(browser?.tabs.contains { $0.hasVideos && $0.isLoaded } ?? false) { unload(vot) }
+        if let vot = Self.vot, contexts[vot] != nil,
+           !(browser?.tabs.contains { $0.isLoaded && ($0.translatesVideos || $0.hasVideos && Prefs.keepsTranslator) } ?? false) { unload(vot) }
     }
+
+    /// "Translate Video". WebKit puts a new extension into the pages already open, so the video goes on; then its button is pressed for the user.
+    func translateVideo(in tab: Tab) async {
+        guard let vot = Self.vot, Prefs.translatesVideos, tab.hasVideos, !tab.isPrivate, !tab.isPlain(tab.url) else { return nothing(tab) }
+        let commits = tab.commits
+        tab.translatesVideos = true
+        await load(vot)
+        var found = false
+        let until = Date.now + 10 // the button comes with the video
+        while Date.now < until {
+            for frame in [nil] + (await tab.frameInfos()).map(Optional.some) {
+                switch (try? await tab.webView.callAsyncJavaScript(Self.pressJS, in: frame, contentWorld: .defaultClient)) as? String {
+                case "started": return
+                case "pressed": found = true
+                default: break
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard tab.isLoaded, tab.commits == commits else { return }
+        }
+        guard !found else { return } // its button is there to be pressed by hand
+        tab.translatesVideos = false
+        nothing(tab)
+    }
+
+    private func nothing(_ tab: Tab) { tab.browser?.show(L("There's no video here that Blue can translate")) }
+
+    /// The button over the video that plays, by its keyboard way: the other one needs a pointer. The page doesn't hear the key.
+    /// Pressed before VOT knows the video it comes to nothing, so this says whether it goes on.
+    private static let pressJS = """
+        const buttons = [], walk = q => { for (const e of q.querySelectorAll('*')) { if (e.classList.contains('vot-translate-button')) buttons.push(e); if (e.shadowRoot) walk(e.shadowRoot); } };
+        const videos = [...document.querySelectorAll('video')], video = videos.find(v => !v.paused) || videos.find(v => v.currentTime > 0) || videos[0];
+        if (!video) return '';
+        walk(document);
+        const r = video.getBoundingClientRect(), over = b => { const s = b.getBoundingClientRect(), x = s.x + s.width / 2, y = s.y + s.height / 2; return x > r.left && x < r.right && y > r.top && y < r.bottom; };
+        const button = buttons.find(over) || (buttons.length === 1 && buttons[0]);
+        if (!button) return '';
+        const state = button.closest('[data-status]')?.dataset, began = () => !!state && (state.status !== 'none' || state.loading === 'true');
+        if (began()) return 'started';
+        button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter' }));
+        await new Promise(done => setTimeout(done, 1000)); // it may begin and stop at once
+        return began() ? 'started' : 'pressed';
+        """
 
     func setEnabled(_ path: String, _ on: Bool) {
         guard let i = entries.firstIndex(where: { $0.path == path }) else { return }
@@ -118,10 +163,17 @@ final class Extensions: NSObject {
 
     private func apply(_ e: Entry?, to ctx: WKWebExtensionContext) {
         ctx.hasAccessToPrivateData = e?.privateTabs ?? false
-        ctx.deniedPermissionMatchPatterns = (e?.offSites ?? []).reduce(into: [:]) { out, host in
-            if let p = try? WKWebExtension.MatchPattern(string: "*://*.\(host)/*") { out[p] = .distantFuture }
+        // ponytail: a private tab's choice goes for the site in every tab while that tab is open, and only for extensions that work in private tabs.
+        // Frames of other sites on the page keep theirs: WebKit asks by address, not by page.
+        let plain = SiteControls.hosts(.plain) + (e?.privateTabs == true ? (browser?.tabs ?? []).flatMap { $0.plainHere.filter(\.value).keys } : [])
+        let denied: [WKWebExtension.MatchPattern: Date] = ((e?.offSites ?? []).map { "*." + $0 } + plain.flatMap { [$0, "www." + $0] }).reduce(into: [:]) { out, host in
+            if let p = try? WKWebExtension.MatchPattern(string: "*://\(host)/*") { out[p] = .distantFuture }
         }
+        if ctx.deniedPermissionMatchPatterns != denied { ctx.deniedPermissionMatchPatterns = denied }
     }
+
+    /// "Open Without Blue's Changes" was switched for a site.
+    func sitesChanged() { for (path, ctx) in contexts { apply(entries.first { $0.path == path }, to: ctx) } }
 
     func remove(_ path: String) {
         unload(path)
@@ -146,11 +198,19 @@ final class Extensions: NSObject {
             for p in ext.requestedPermissions { ctx.setPermissionStatus(.grantedExplicitly, for: p) }
             for m in ext.allRequestedMatchPatterns { ctx.setPermissionStatus(.grantedExplicitly, for: m) }
             apply(entries.first { $0.path == path }, to: ctx)
+            // VOT reads its settings as it comes into a page, so it waits for what shim.js puts there the first time.
+            if path == Self.vot { ctx.deniedPermissionMatchPatterns = [.allHostsAndSchemes(): .distantFuture] }
             try controller.load(ctx)
             contexts[path] = ctx
-            errors[path] = nil
-            // Tell it about tabs that already exist.
+            // Tell it about tabs that already exist, before it comes into their pages: what a page of an unknown tab asks is lost.
             for tab in browser?.tabs ?? [] where tab.isLoaded { ctx.didOpenTab(tab) }
+            if path == Self.vot {
+                votReady = false
+                try? await ctx.loadBackgroundContent()
+                for _ in 0..<40 where !votReady { try? await Task.sleep(for: .milliseconds(25)) }
+                apply(nil, to: ctx)
+            }
+            errors[path] = nil
         } catch {
             errors[path] = error.localizedDescription
         }
@@ -241,6 +301,7 @@ extension Extensions: WKWebExtensionControllerDelegate {
         guard let vot = Self.vot, contexts[vot] === extensionContext, let m = message as? [String: Any] else {
             return replyHandler(nil, CocoaError(.featureUnsupported))
         }
+        if m["ready"] != nil { votReady = true; return replyHandler(nil, nil) }
         if m["ask"] as? String == "language" {
             // Into the user's own language: the first of theirs VOT speaks that isn't English, which most videos are in.
             let known = Locale.preferredLanguages.compactMap { Locale.Language(identifier: $0).languageCode?.identifier }.filter { ["ru", "kk"].contains($0) }

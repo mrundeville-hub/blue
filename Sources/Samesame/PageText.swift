@@ -46,6 +46,7 @@ extension Browser {
                   let text = try? await tab.webView.callAsyncJavaScript(PageText.js, contentWorld: .defaultClient) as? String,
                   let self, tab.url == url, PageText.takes(tab, url) else { return }
             historyStore.keep(text, of: url)
+            await keepLines(of: tab, at: url)
         }
     }
 }

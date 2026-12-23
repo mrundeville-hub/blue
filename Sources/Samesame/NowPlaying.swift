@@ -60,7 +60,7 @@ struct NowPlaying: View {
     @AppStorage(Prefs.mediaPlayer) private var shown = false
 
     var body: some View {
-        let playing = shown ? browser.playingAway : []
+        let playing = shown && !browser.hidesPrivate ? browser.playingAway : []
         if let tab = playing.first(where: { $0.id == picked }) ?? playing.first(where: \.isPlaying) ?? playing.first {
             PlayerCard(tab: tab, others: playing.filter { $0.id != tab.id }) { step in
                 guard playing.count > 1, let i = playing.firstIndex(where: { $0.id == tab.id }) else { return }

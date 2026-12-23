@@ -13,7 +13,10 @@ final class Store {
     let dir: URL?
     /// How the files in it were read.
     @ObservationIgnored var files: [String: Kept.State] = [:]
-    var tabs: [Tab] = []
+    var tabs: [Tab] = [] { didSet { if sharesScreen { lookWhoShares() } } }
+    /// Something private in the window is out of sight (Concealed.swift): the user's own switch, and a page that shares the screen.
+    var hidesByHand = false
+    var sharesScreen = false
     var folders: [Folder] = []
     var profiles: [Profile] = []
     var linkRules: [LinkRule] = []
@@ -21,6 +24,7 @@ final class Store {
     var boosts: [String: Boost] = [:]
     var archive: [Archived] = []
     var bookmarks: [Importer.Bookmark] = []
+    var watches: [Watch] = []
     var historyVersion = 0
     var feedTrouble: [Folder.ID: String] = [:]
     @ObservationIgnored var feedsRead: [Folder.ID: Date] = [:]
@@ -39,6 +43,8 @@ final class Store {
     var front: Browser { windows.first { $0.id == frontID } ?? windows[0] }
 
     @ObservationIgnored lazy var historyStore = HistoryStore(path: dir?.appending(path: "history.db").path ?? ":memory:")
+    /// A damaged file isn't put aside like the other lists: a copy would outlive the days and the clearing this one is under.
+    @ObservationIgnored lazy var drafts: [Draft] = dir.flatMap { try? Data(contentsOf: $0.appending(path: Drafts.file)) }.flatMap([Draft].read)?.0 ?? []
     @ObservationIgnored var agentsRest: Task<Void, Never>?
     @ObservationIgnored var unclaimed: [Tab.ID: Handoff] = [:]
     var agentAllowedHosts: Set<String> = [] { didSet { if persist { UserDefaults.standard.set(agentAllowedHosts.sorted(), forKey: "agentAlways") } } }
@@ -79,6 +85,8 @@ extension Browser {
     var agentApprovals: [ChatSession.Approval] { get { store.agentApprovals } set { store.agentApprovals = newValue } }
     /// Pages agents handed to the user (Handoff.swift).
     var handoffs: [Handoff] { get { store.handoffs } set { store.handoffs = newValue } }
+    /// Pages Blue looks at by itself (Watching.swift).
+    var watches: [Watch] { get { store.watches } set { store.watches = newValue; write(newValue, to: "watches.json") } }
     var persist: Bool { store.persist }
 
     var isMain: Bool { id == nil }

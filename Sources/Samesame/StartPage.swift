@@ -30,7 +30,7 @@ struct StartPage: View {
     @State private var idea: Routine?
 
     var body: some View {
-        let tasks = browser.listedTasks.prefix(3), news = Routines.news(browser), ahead = routines.filter { $0.on && !$0.prompt.isEmpty }.prefix(3)
+        let tasks = browser.listedTasks.prefix(3), news = Routines.news(browser), ahead = routines.filter { $0.on && !$0.isEmpty }.prefix(3)
         VStack(spacing: 28) {
             if !sites.isEmpty {
                 HStack(alignment: .top, spacing: 4) { ForEach(sites, id: \.url) { Site(visit: $0) } }
@@ -40,7 +40,7 @@ struct StartPage: View {
                     Text("Tasks and Routines").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.bottom, 4)
                     ForEach(tasks, id: \.key) { TaskRow(task: $0, close: {}) }
                     ForEach(news) { n in line(n.title, "", AgentMark()) { n.action?() } }
-                    ForEach(ahead) { r in line(r.prompt, RoutinesSettings.when(r), Icon("clock-countdown").foregroundStyle(.secondary)) { browser.openSettings(.routines) } }
+                    ForEach(ahead) { r in line(r.title, RoutinesSettings.when(r), Icon("clock-countdown").foregroundStyle(.secondary)) { browser.openSettings(.routines) } }
                     if let idea {
                         line(idea.prompt, L("Add") + " · " + RoutinesSettings.when(idea), Icon("plus").foregroundStyle(.secondary)) {
                             var r = idea

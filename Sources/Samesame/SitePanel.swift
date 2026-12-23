@@ -47,9 +47,9 @@ struct SitePanel: View {
                 PanelTile("picture-in-picture", Shortcuts.shared.tip(.floatVideo)) { close { browser.pictureInPicture() } }
             }
             .padding(8)
-            boosts
-            extensions
-            site
+            let plain = tab.isPlain(tab.url) // then none of the first two is on the page
+            if !plain { boosts; extensions }
+            site(plain)
             Divider().padding(.horizontal, 8).padding(.top, 6)
             HStack {
                 Button { connection = true } label: {
@@ -171,22 +171,27 @@ struct SitePanel: View {
 
     // MARK: This site
 
-    @ViewBuilder private var site: some View {
+    @ViewBuilder private func site(_ plain: Bool) -> some View {
         header(L("This site")) { EmptyView() }
-        let ads = adblock && !SiteControls.has(.adblockOff, tab.url)
-        PanelRow(icon: "shield-check", title: L("Block ads and trackers"), detail: ads ? L("On") : adblock ? L("Off for \(host)") : L("Off in Settings"), on: ads) {
-            guard adblock else { return close { browser.openSettings(.ads) } }
-            SiteControls.toggle(.adblockOff, tab.url)
-            browser.siteVersion += 1
-            tab.webView.reload()
-        }
-        let light = PageWeight.isLight(tab.url), weight = PageWeight.bytes(tab.webView).map { $0.formatted(.byteCount(style: .memory)) } ?? "–"
-        PanelRow(icon: "feather", title: L("Light version"), detail: light ? L("The phone's · \(weight)") : L("Off · the page takes \(weight)"), on: light) { close { PageWeight.toggle(tab) } }
+        PanelRow(icon: "eraser", title: L("Open Without Blue's Changes"), detail: plain ? L("On: Blue changes nothing here") : L("If the page looks broken"), on: plain) { close { tab.togglePlain() } }
+        if !plain { changes }
         let pip = Prefs.autoPictureInPicture && !SiteControls.has(.pipOff, tab.url)
         PanelRow(icon: "picture-in-picture", title: L("Automatic Picture in Picture"), detail: pip ? L("On for \(host)") : Prefs.autoPictureInPicture ? L("Off for \(host)") : L("Off in Settings"), on: pip) {
             guard Prefs.autoPictureInPicture else { return close { browser.openSettings(.tabs) } }
             SiteControls.toggle(.pipOff, tab.url)
             browser.siteVersion += 1
+        }
+        if Watching.may(tab) {
+            let watch = Watching.on(tab, browser)
+            HStack(spacing: 0) {
+                PanelRow(icon: "eye", title: L("Watch for changes"), detail: watch.map { $0.trouble != nil || $0.news != nil ? Watching.status($0) : $0.on ? Watching.every($0.every) : L("Paused") } ?? L("Off"), on: watch?.on == true) {
+                    if let watch, watch.on { Watching.stop(watch.id, browser) } else { close { Watching.start(tab, browser, part: watch?.part) } }
+                }
+                dots {
+                    Button("Choose a Part of the Page…") { close { Watching.choosePart(tab, browser) } }
+                    if let watch { Divider(); WatchMenu(watch: watch, browser: browser) }
+                }
+            }
         }
         if let host = tab.url?.host() {
             let closed = Agent.isClosed(host)
@@ -202,6 +207,19 @@ struct SitePanel: View {
         }
     }
 
+    /// What Blue does to the site's pages.
+    @ViewBuilder private var changes: some View {
+        let ads = adblock && !SiteControls.has(.adblockOff, tab.url)
+        PanelRow(icon: "shield-check", title: L("Block ads and trackers"), detail: ads ? L("On") : adblock ? L("Off for \(host)") : L("Off in Settings"), on: ads) {
+            guard adblock else { return close { browser.openSettings(.ads) } }
+            SiteControls.toggle(.adblockOff, tab.url)
+            browser.siteVersion += 1
+            tab.webView.reload()
+        }
+        let light = PageWeight.isLight(tab.url), weight = PageWeight.bytes(tab.webView).map { $0.formatted(.byteCount(style: .memory)) } ?? "–"
+        PanelRow(icon: "feather", title: L("Light version"), detail: light ? L("The phone's · \(weight)") : L("Off · the page takes \(weight)"), on: light) { close { PageWeight.toggle(tab) } }
+    }
+
     private var more: some View {
         Menu {
             Button("Clear Cookies and Site Data for \(host)…") { confirmClear = true }
@@ -209,9 +227,10 @@ struct SitePanel: View {
             Button("Copy Markdown Link") { close { browser.copyMarkdownLink() } }
             Button(tab.reader ? "Close Reader" : "Reader") { close { Reader.toggle(tab, browser) } }
             Button(ReadAloud.shared.tab === tab ? "Stop Reading" : "Read Aloud") { close { ReadAloud.toggle(tab, browser) } }
+            Button("Send to iPhone via Safari Reading List") { close { browser.sendToPhone(tab) } }
             Button("QR Code") { close { browser.qrTab = tab.id } }
             Button("Pick Color from Screen") { close { ScreenColorPicker.pick(browser) } }
-            Button(SiteControls.javaScriptOff(tab.url) ? "Turn On JavaScript" : "Turn Off JavaScript") { close { SiteControls.toggleJavaScript(tab) } }
+            if !tab.isPlain(tab.url) { Button(SiteControls.javaScriptOff(tab.url) ? "Turn On JavaScript" : "Turn Off JavaScript") { close { SiteControls.toggleJavaScript(tab) } } }
             Divider()
             Button("Manage Extensions…") { close { browser.openSettings(.extensions) } }
             Button("Chrome Web Store…") { close { openStore() } }

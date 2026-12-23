@@ -66,12 +66,14 @@ final class Loads: NSObject {
     private var open: [UInt64: (at: Date, what: String)] = [:], ended = Date.distantPast
     /// Requests that hang by design, for news from the server: not an answer to anything.
     private var hanging: Set<String> = []
+    /// Of the agent's step under way or just over (Receipt.swift).
+    var receipt: Receipt?
 
     func watch(_ view: WKWebView) {
         let set = NSSelectorFromString("_setResourceLoadDelegate:")
         if view.responds(to: set) { view.perform(set, with: self) }
     }
-    func forget() { open = [:] }
+    func forget() { open = [:]; receipt = nil }
 
     /// Something asked for since then is still out, or came this very moment and isn't drawn yet.
     func waiting(since: Date, drawn: Double = 0.05) -> Bool {
@@ -83,6 +85,7 @@ final class Loads: NSObject {
     private static let telling: Set = [5, 10, 11, 12]
     @objc(webView:resourceLoad:didSendRequest:) func sent(_ view: WKWebView, _ load: NSObject, _ request: NSURLRequest) {
         guard let type = load.value(forKey: "resourceType") as? Int, Self.telling.contains(type), let id = load.value(forKey: "resourceLoadID") as? UInt64 else { return }
+        if type == 5 || type == 12, let receipt, !["GET", "HEAD", "OPTIONS"].contains(request.httpMethod) { receipt.request(request as URLRequest) }
         open[id] = (.now, (request.url?.host() ?? "") + (request.url?.path ?? ""))
     }
     @objc(webView:resourceLoad:didCompleteWithError:response:) func done(_ view: WKWebView, _ load: NSObject, _ error: NSError?, _ response: URLResponse?) {
@@ -220,8 +223,9 @@ extension Agent {
     /// Open shadow roots are searched too; closed ones stay invisible.
     static let library = #"""
     const S = window.__ss ||= (() => {
-      const s = { n: base, tag, landed: false, roots: new WeakSet(), ids: new WeakMap(), els: new Map(), before: null, moved: performance.now(), count: 0, touched: new Set(), secrets: new WeakSet(), values: new Set() };
-      s.watch = root => { if (s.roots.has(root)) return; s.roots.add(root); observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true,
+      const s = { n: base, tag, landed: false, roots: new WeakSet(), ids: new WeakMap(), els: new Map(), before: null, moved: performance.now(), count: 0, touched: new Set(), secrets: new WeakSet(), values: new Set(), held: null };
+      const hold = e => { if (e.type !== 'keydown' || e.key === 'Enter') try { s.held = holding(e); } catch {} };
+      s.watch = root => { if (s.roots.has(root)) return; s.roots.add(root); for (const t of ['click', 'keydown', 'submit', 'formdata']) root.addEventListener(t, hold, true); observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true,
         attributeFilter: ['class', 'style', 'hidden', 'open', 'disabled', 'aria-expanded', 'aria-hidden', 'aria-busy', 'aria-selected', 'aria-checked', 'type'] }); };
       const observer = new MutationObserver(records => {
         s.moved = performance.now(); s.count++;
@@ -262,8 +266,9 @@ extension Agent {
     const shown = el => { if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false; const r = el.getBoundingClientRect(); return r.width >= 1 && r.height >= 1; };
     const controls = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=textbox],[role=combobox],[role=searchbox],[contenteditable=""],[contenteditable=true],[tabindex="0"]';
     const labelled = el => (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => el.getRootNode().getElementById?.(id)?.textContent || '').join(' ').trim();
+    const toldName = el => clean(el.getAttribute('aria-label') || labelled(el) || el.labels?.[0]?.innerText || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt'));
     const nameOf = el => {
-      const told = clean(el.getAttribute('aria-label') || labelled(el) || el.labels?.[0]?.innerText || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt'));
+      const told = toldName(el);
       if (!told) return ownName(el);
       // A page can call a button one thing and write another on it: what a person reads comes first.
       const seen = isField(el) || el.matches('input') ? '' : clean(el.innerText);
@@ -272,10 +277,10 @@ extension Agent {
     };
     const ownName = el => clean(el.innerText || el.querySelector('img[alt]')?.alt || (['submit', 'button', 'reset'].includes(el.type) ? el.value : '') || el.name).slice(0, 80);
     const refOf = el => { let r = S.ids.get(el); if (!r) { r = S.tag + 'e' + (++S.n); S.ids.set(el, r); S.els.set(r, new WeakRef(el)); } return r; };
+    const roleOf = el => { const tag = el.tagName.toLowerCase(); return el.getAttribute('role') || { a: 'link', button: 'button', select: 'select', textarea: 'textbox', summary: 'button' }[tag]
+      || (tag === 'input' ? (['checkbox', 'radio', 'submit', 'button', 'file'].includes(el.type) ? el.type : 'textbox') : /^h\d$/.test(tag) ? 'heading' : el.isContentEditable ? 'textbox' : 'button'); };
     const line = el => {
-      const tag = el.tagName.toLowerCase(), name = nameOf(el);
-      const role = el.getAttribute('role') || { a: 'link', button: 'button', select: 'select', textarea: 'textbox', summary: 'button' }[tag]
-        || (tag === 'input' ? (['checkbox', 'radio', 'submit', 'button', 'file'].includes(el.type) ? el.type : 'textbox') : /^h\d$/.test(tag) ? 'heading' : el.isContentEditable ? 'textbox' : 'button');
+      const tag = el.tagName.toLowerCase(), name = nameOf(el), role = roleOf(el);
       if (role === 'heading' && /^h\d$/.test(tag)) return `${tag} "${name}"`;
       let s = `[${refOf(el)}] ${role} "${name}"`;
       if (['textbox', 'select', 'combobox', 'searchbox'].includes(role)) s += ` value="${isSecret(el) ? (el.value ? '••' : '') : String(el.value ?? el.innerText ?? '').slice(0, 60)}"`;
@@ -371,6 +376,9 @@ extension Agent {
       const found = hits.find(h => h.size) || [];
       return { right: true, refs: [...found].map(refOf) };
     };
+    // A control by what it is called and what it is, for finding it again on another day (Repeat.swift). A field isn't called by what stands in it.
+    const known = el => isField(el) ? toldName(el) || clean(el.name) : nameOf(el);
+    const same = (name, role) => pressable().filter(el => shown(el) && known(el) === name && roleOf(el) === role);
     const up = e => e.parentNode || e.host; // out of a shadow root too
     const inside = (e, box) => { for (; e; e = up(e)) if (e === box) return true; return false; };
     const hitAt = (x, y) => { let e = document.elementFromPoint(x, y); for (let i; e?.shadowRoot && (i = e.shadowRoot.elementFromPoint(x, y)) && i !== e;) e = i; return e; };
@@ -443,9 +451,12 @@ extension Agent {
       || every('iframe').some(f => shown(f) && f.getBoundingClientRect().height > 10 && /secure (card|payment)|card number|payment (input|form|frame)/i.test(f.title));
     const buttons = () => every(pressed).filter(shown).slice(0, 400).map(names);
     // What goes along when the control is pressed: its form's fields, or the message box beside it.
-    const drafted = el => {
+    const beside = el => {
       const root = el.closest('form,[role=dialog],dialog') || [1, 2, 3, 4, 5, 6].reduce((n, _) => n && !n.querySelector('textarea,[contenteditable=""],[contenteditable=true]') ? n.parentElement : n, el) || document.body;
-      return [...root.querySelectorAll('input,textarea,select,[contenteditable=""],[contenteditable=true]')].filter(e => isField(e) && shown(e) && !isSecret(e) && !['checkbox', 'hidden', 'file'].includes(e.type))
+      return [...root.querySelectorAll('input,textarea,select,[contenteditable=""],[contenteditable=true]')];
+    };
+    const drafted = el => {
+      return beside(el).filter(e => isField(e) && shown(e) && !isSecret(e) && !['checkbox', 'hidden', 'file'].includes(e.type))
         .map(e => [nameOf(e), (e.isContentEditable ? e.innerText : e.tagName === 'SELECT' ? e.selectedOptions[0]?.text : e.value) || '']).filter(x => x[1].trim()).map(x => (x[0] ? x[0] + ': ' : '') + x[1].trim()).join('\n').slice(0, 4000);
     };
     // How a file gets in here: the file field itself, one behind a label or inside the box, a button that opens the file chooser, or a place files are dropped on.
@@ -459,6 +470,16 @@ extension Agent {
       if (field.disabled) out.refuse = `${line(field)} is disabled`;
       if (field.webkitdirectory) out.refuse = 'this field takes a whole folder: that is up to the user, call handoff';
       return { ...out, field: refOf(field), multiple: field.multiple, accept: field.accept };
+    };
+    // The same as something is pressed or a form goes off, before the page reacts: what of it was sent is looked up later (Receipt.swift).
+    const holding = e => {
+      const at = e.composedPath()[0], el = at.nodeType === 1 ? at : at.parentElement, data = e.type === 'formdata' && e.formData, last = S.held && Date.now() - S.held.at < 1000 ? S.held : null;
+      const button = e.submitter || el.closest(pressed), seen = f => shown(f) || /^(checkbox|radio|file)$/.test(f.type) && f.labels?.[0] && shown(f.labels[0]);
+      const fields = (data ? [...el.elements].filter(f => data.has(f.name)) : beside(el)).filter(f => (isField(f) || f.type === 'radio' && f.checked) && f.type !== 'hidden' && !(f.type === 'checkbox' && !f.checked) && seen(f)).slice(0, 60).map(f => {
+        const secret = isSecret(f), value = secret ? '' : f.isContentEditable ? f.innerText : f.type === 'file' ? [...f.files].map(x => x.name).join(', ') : f.value;
+        return { name: f.name || '', label: toldName(f) || f.name || '', secret, value, shown: /^(checkbox|radio)$/.test(f.type) ? '✓' : f.tagName === 'SELECT' && !secret ? clean([...f.selectedOptions].map(o => o.text).join(', ')) : value, has: !!f.value };
+      }).filter(f => f.secret ? f.has : clean(f.value));
+      return { at: Date.now(), by: button ? nameOf(button) : data && last ? last.by : '', whole: !!data, fields };
     };
     const suggests = el => isSearch(el) || el.getAttribute('role') === 'combobox' || !!el.getAttribute('aria-autocomplete') || !!el.list;
     // The text of `root` as a person sees it, laid out like innerText. Words that are there but can't be seen (transparent, tiny,

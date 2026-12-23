@@ -16,6 +16,8 @@ final class HistoryStore {
             CREATE TABLE IF NOT EXISTS visits (url TEXT PRIMARY KEY, host TEXT, title TEXT, count INTEGER, last REAL, key TEXT);
             CREATE INDEX IF NOT EXISTS visits_last ON visits(last);
             CREATE TABLE IF NOT EXISTS steps (id INTEGER PRIMARY KEY, at REAL, session TEXT, agent TEXT, task TEXT, tool TEXT, what TEXT, url TEXT, title TEXT, result TEXT, detail TEXT, key TEXT);
+            CREATE TABLE IF NOT EXISTS steps_more (step INTEGER PRIMARY KEY, sent TEXT, calls TEXT);
+            CREATE TRIGGER IF NOT EXISTS steps_gone AFTER DELETE ON steps BEGIN DELETE FROM steps_more WHERE step = old.id; END;
             DELETE FROM visits WHERE url IN (SELECT url FROM visits ORDER BY last DESC LIMIT -1 OFFSET \(Self.keep));
             """)
         // The words of pages (PageText.swift), by the visit's rowid; they go when the visit goes, and nothing of them stays in the file.
@@ -25,6 +27,12 @@ final class HistoryStore {
             INSERT INTO words(words, rank) VALUES ('secure-delete', 1);
             CREATE TRIGGER IF NOT EXISTS visits_gone AFTER DELETE ON visits BEGIN DELETE FROM words WHERE rowid = old.rowid; END;
             DELETE FROM words WHERE rowid IN (SELECT id FROM words_docsize WHERE id NOT IN (SELECT rowid FROM visits ORDER BY last DESC LIMIT \(PageText.pages)));
+            """)
+        // What pages said, line by line, for comparing and for when they are gone (PageLines.swift): packed, by visit and profile.
+        exec("""
+            CREATE TABLE IF NOT EXISTS pages (visit INTEGER, profile TEXT, at REAL, lines BLOB, restless TEXT, PRIMARY KEY (visit, profile)) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS pages_at ON pages(at);
+            CREATE TRIGGER IF NOT EXISTS visits_gone_pages AFTER DELETE ON visits BEGIN DELETE FROM pages WHERE visit = old.rowid; END;
             """)
     }
 
@@ -76,6 +84,7 @@ final class HistoryStore {
     }
 
     func delete(_ urls: Set<URL>) {
+        before = [:]
         exec("BEGIN")
         for u in urls { for t in ["visits", "steps"] { run("DELETE FROM \(t) WHERE url = ?1", [u.absoluteString]) } }
         exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")
@@ -83,6 +92,7 @@ final class HistoryStore {
 
     /// Pages last seen since then, and what agents did there: the same addresses are in it.
     func clear(since: Date = .distantPast) {
+        before = [:]
         run("DELETE FROM visits WHERE last >= ?1", [since.timeIntervalSince1970])
         run("DELETE FROM steps WHERE at >= ?1", [since.timeIntervalSince1970])
         exec("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -108,7 +118,52 @@ final class HistoryStore {
         return out
     }
 
-    func forgetWords() { exec("DELETE FROM words; PRAGMA wal_checkpoint(TRUNCATE);") }
+    func forgetWords() {
+        before = [:]
+        exec("DELETE FROM words; DELETE FROM pages; PRAGMA wal_checkpoint(TRUNCATE);")
+    }
+
+    // MARK: What pages said
+
+    struct Said { var lines: String, at: Date, restless: [UInt32: Int] = [:] }
+    /// Pages kept line by line: 60,000 letters each at most, packed to a third or a quarter of that.
+    static let said = 1000
+
+    /// The visit before, of pages that changed since: loading one again is still the same visit. In memory only.
+    var before: [String: Said] = [:]
+    static func key(_ url: URL, _ profile: Profile.ID?) -> String { "\(profile?.uuidString ?? "") \(url.absoluteString)" }
+
+    /// `lines` nil takes away what was kept before.
+    func keep(_ page: Said?, of url: URL, in profile: Profile.ID?) {
+        guard let page, let packed = try? (Data(page.lines.utf8) as NSData).compressed(using: .zlib) as Data else {
+            return run("DELETE FROM pages WHERE visit = (SELECT rowid FROM visits WHERE url = ?1) AND profile = ?2", [url.absoluteString, profile?.uuidString ?? ""])
+        }
+        run("INSERT OR REPLACE INTO pages SELECT rowid, ?2, ?3, ?4, ?5 FROM visits WHERE url = ?1",
+            [url.absoluteString, profile?.uuidString ?? "", page.at.timeIntervalSince1970, packed, page.restless.map { "\($0.key):\($0.value)" }.joined(separator: ",")])
+        run("DELETE FROM pages WHERE at <= (SELECT at FROM pages ORDER BY at DESC LIMIT 1 OFFSET ?1)", [Self.said])
+    }
+
+    func said(_ url: URL, in profile: Profile.ID?) -> Said? {
+        guard let s = prepare("SELECT at, lines, restless FROM pages WHERE visit = (SELECT rowid FROM visits WHERE url = ?1) AND profile = ?2", [url.absoluteString, profile?.uuidString ?? ""]) else { return nil }
+        defer { sqlite3_finalize(s) }
+        guard sqlite3_step(s) == SQLITE_ROW, let bytes = sqlite3_column_blob(s, 1),
+              let lines = try? NSData(bytes: bytes, length: Int(sqlite3_column_bytes(s, 1))).decompressed(using: .zlib) as Data else { return nil }
+        let restless = (sqlite3_column_text(s, 2).map { String(cString: $0) } ?? "").split(separator: ",").compactMap { p -> (UInt32, Int)? in
+            let two = p.split(separator: ":")
+            return two.count == 2 ? UInt32(two[0]).flatMap { a in Int(two[1]).map { (a, $0) } } : nil
+        }
+        return Said(lines: String(decoding: lines, as: UTF8.self), at: Date(timeIntervalSince1970: sqlite3_column_double(s, 0)), restless: Dictionary(restless) { max($0, $1) })
+    }
+
+    /// The page as it was last seen, for when it is gone. Of pages seen before lines were kept there are only the words, in one piece.
+    func copy(of url: URL, in profile: Profile.ID?) -> PageCopy? {
+        guard let s = prepare("SELECT v.title, v.last, (SELECT text FROM words WHERE rowid = v.rowid) FROM visits v WHERE v.url = ?1", [url.absoluteString]) else { return nil }
+        defer { sqlite3_finalize(s) }
+        guard sqlite3_step(s) == SQLITE_ROW else { return nil }
+        let said = said(url, in: profile), words = sqlite3_column_text(s, 2).map { String(cString: $0) } ?? ""
+        let copy = PageCopy(url: url, title: sqlite3_column_text(s, 0).map { String(cString: $0) } ?? "", lines: said?.lines ?? words, at: said?.at ?? Date(timeIntervalSince1970: sqlite3_column_double(s, 1)))
+        return copy.lines.count < 200 ? nil : copy
+    }
 
     var count: Int {
         guard let s = prepare("SELECT count(*) FROM visits", []) else { return 0 }
@@ -118,26 +173,41 @@ final class HistoryStore {
 
     // MARK: What agents did (Journal)
 
-    func add(_ s: AgentStep) {
+    @discardableResult func add(_ s: AgentStep) -> Int64 {
         run("INSERT INTO steps VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             [s.date.timeIntervalSince1970, s.session, s.agent, s.task, s.tool, s.what, s.url, s.title, s.result, s.detail, [s.words, s.agent, s.task, s.title, s.url].joined(separator: " ").lowercased()])
+        let id = sqlite3_last_insert_rowid(db)
+        if !s.sentText.isEmpty { keep(s.sentText, of: id, s.date) }
+        return id
+    }
+
+    /// What it sent, in a table of its own: an earlier version goes on writing steps. Not for a step deleted meanwhile (its number may be another's now).
+    func keep(_ sent: String, of id: Int64, _ at: Date) {
+        run("INSERT INTO steps_more (step, sent) SELECT id, ?2 FROM steps WHERE id = ?1 AND at = ?3 ON CONFLICT(step) DO UPDATE SET sent = ?2", [Int(id), sent, at.timeIntervalSince1970])
+    }
+    /// How to do it again (Repeat.swift).
+    func keep(calls: String, of id: Int64, _ at: Date) {
+        run("INSERT INTO steps_more (step, calls) SELECT id, ?2 FROM steps WHERE id = ?1 AND at = ?3 ON CONFLICT(step) DO UPDATE SET calls = ?2", [Int(id), calls, at.timeIntervalSince1970])
     }
 
     /// Newest first.
     func steps(matching q: String = "", limit: Int = 2000) -> [AgentStep] {
-        guard let s = prepare("SELECT id, at, session, agent, task, tool, what, url, title, result, detail FROM steps WHERE ?1 = '' OR instr(key, ?1) > 0 ORDER BY id DESC LIMIT ?2", [q.lowercased(), limit]) else { return [] }
+        guard let s = prepare("SELECT id, at, session, agent, task, tool, what, url, title, result, detail, sent, calls FROM steps LEFT JOIN steps_more ON step = id WHERE ?1 = '' OR instr(key, ?1) > 0 ORDER BY id DESC LIMIT ?2", [q.lowercased(), limit]) else { return [] }
         defer { sqlite3_finalize(s) }
         func text(_ i: Int32) -> String { sqlite3_column_text(s, i).map { String(cString: $0) } ?? "" }
         var out: [AgentStep] = []
         while sqlite3_step(s) == SQLITE_ROW {
             out.append(AgentStep(id: sqlite3_column_int64(s, 0), date: Date(timeIntervalSince1970: sqlite3_column_double(s, 1)), session: text(2), agent: text(3), task: text(4),
-                                 tool: text(5), what: text(6), url: text(7), title: text(8), result: text(9), detail: text(10)))
+                                 tool: text(5), what: text(6), url: text(7), title: text(8), result: text(9), detail: text(10), sentText: text(11), callsText: text(12)))
         }
         return out
     }
 
     /// Without a date: all of them.
-    func clearSteps(before: Date = .distantFuture) { run("DELETE FROM steps WHERE at < ?1", [before.timeIntervalSince1970]) }
+    func clearSteps(before: Date = .distantFuture) {
+        run("DELETE FROM steps WHERE at < ?1", [before.timeIntervalSince1970])
+        exec("PRAGMA wal_checkpoint(TRUNCATE)")
+    }
 
     // MARK: SQLite
 
@@ -153,6 +223,7 @@ final class HistoryStore {
             case let v as String: sqlite3_bind_text(s, n, v, -1, transient)
             case let v as Int: sqlite3_bind_int64(s, n, Int64(v))
             case let v as Double: sqlite3_bind_double(s, n, v)
+            case let v as Data: _ = v.withUnsafeBytes { sqlite3_bind_blob(s, n, $0.baseAddress, Int32(v.count), transient) }
             default: sqlite3_bind_null(s, n)
             }
         }

@@ -5,28 +5,36 @@ import WebKit
 final class TypedHandler: NSObject, WKScriptMessageHandler {
     /// In every frame, in a world of our own. Says once that something was typed; whether it still stands there is
     /// asked when it matters. Search fields don't count, nor does a form that was sent.
-    static let script = WKUserScript(source: """
+    /// The text itself goes to Drafts.swift, two seconds after typing began: no timer and no work for each key.
+    static let script = WKUserScript(source: #"""
     (() => {
       const typed = new Set(); let said = false;
       const search = '[type=search],[role=searchbox],[role=combobox],[name=q],[name*=search i],[name=query]';
       const counts = el => el.isContentEditable || el.localName === 'textarea' && !el.matches(search)
         || el.localName === 'input' && /^(text|email|url|tel|number)$/.test(el.type) && !el.matches(search) && !el.closest('[role=search],form[action*=search i]');
-      addEventListener('input', e => {
-        const el = e.composedPath()[0];
-        if (!e.isTrusted || typed.has(el) || !el.localName || !counts(el)) return;
+      const take = el => {
         for (const old of typed) if (!old.isConnected) typed.delete(old);
         typed.add(el);
-        if (!said) { said = true; window.webkit.messageHandlers.typed.postMessage(0); }
+        if (!said) { said = true; window.webkit.messageHandlers.typed.postMessage(0); begin(); }
+      };
+      addEventListener('input', e => {
+        const el = e.composedPath()[0];
+        if (!e.isTrusted || !el.localName) return;
+        if (el.type === 'password') secret = true;
+        if (!typed.has(el)) { if (!counts(el)) return; take(el); }
+        due ||= setTimeout(save, 2000);
       }, true);
-      addEventListener('submit', e => { for (const el of typed) if (e.composedPath()[0].contains(el)) typed.delete(el); }, true);
-      addEventListener('pageshow', e => { if (e.persisted && typed.size) window.webkit.messageHandlers.typed.postMessage(0); }); // Back, to a page that was kept
+      addEventListener('submit', e => { for (const el of typed) if (e.composedPath()[0].contains(el)) typed.delete(el); if (said) save(); }, true);
+      addEventListener('pageshow', e => { if (e.persisted && typed.size) { window.webkit.messageHandlers.typed.postMessage(0); last = '[]'; soon(); } }); // Back, to a page that was kept
+
+      \#(Drafts.js)
       window.__ssTyped = () => [...typed].some(el => el.isConnected && (el.isContentEditable ? el.textContent : el.value).trim() !== '');
     })();
-    """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
+    """#, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let webView = message.webView, let tab = Agent.browser?.tabs.first(where: { $0.owns(webView) }) else { return }
-        tab.typed.append(message.frameInfo)
+        if let draft = message.body as? [String: Any] { tab.browser?.keep(draft, of: tab, in: message.frameInfo) } else { tab.typed.append(message.frameInfo) }
     }
 }
 

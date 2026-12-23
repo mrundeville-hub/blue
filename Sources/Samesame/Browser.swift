@@ -11,7 +11,7 @@ final class Tab: NSObject, Identifiable {
     let id = UUID()
     /// Short number agents use to address tabs; kept across restarts.
     let num: Int
-    private static var lastNum = 0
+    private(set) static var lastNum = 0
     /// Opened by an agent: listed under the sidebar's agent pill, not saved, until handed to the user.
     var agent = false
     /// Whose it is, the step under way, and when the last one was (AgentWork.swift).
@@ -25,6 +25,8 @@ final class Tab: NSObject, Identifiable {
     /// The last address taken clean of tracking marks here, and whether a script opened this tab (CleanLinks.swift).
     @ObservationIgnored var cleanedLast: (url: URL, at: Date)?
     @ObservationIgnored var scripted = false
+    /// The number of the tab whose page opened it.
+    @ObservationIgnored var openedBy: Int?
     @ObservationIgnored var asking = false
     @ObservationIgnored var leavings = 0
     /// The window whose Today it is in; nil = the main one.
@@ -59,11 +61,18 @@ final class Tab: NSObject, Identifiable {
     /// Frames someone typed in since the page came, and whether one is being asked about it (Unfinished.swift).
     @ObservationIgnored var typed: [WKFrameInfo] = []
     @ObservationIgnored var isAskedForText = false
+    /// Text lost with this page before, offered back; the documents here whose text is kept in case; and the page (by `commits`) from which
+    /// none is, because an agent wrote on it (Drafts.swift).
+    var drafts: [Draft] = []
+    @ObservationIgnored var docs: Set<String> = []
+    @ObservationIgnored var draftsOff = -1
     /// The user's last click that nothing came of yet, the site they last touched here, and what the page (and the one on its way) was opened with (SiteLimits.swift).
     @ObservationIgnored var clicked: Date?
     @ObservationIgnored var touched: String?
     @ObservationIgnored var preferences: WKWebpagePreferences?
     @ObservationIgnored var coming: WKWebpagePreferences?
+    /// Sites switched to "Without Blue's Changes" or back in this private tab (Plain.swift).
+    @ObservationIgnored var plainHere: [String: Bool] = [:]
     /// Typed into a sign-in form, until it is known whether it worked (Passwords.swift).
     @ObservationIgnored var signIn: Passwords.Attempt?
     @ObservationIgnored private var crashes: [Date] = []
@@ -85,8 +94,11 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var onDialog: [UUID: () -> Void] = [:]
     /// Why the last page didn't load; shown instead of it.
     var loadError: LoadError?
-    /// On a site of the video translation (Extensions.video).
-    @ObservationIgnored var hasVideos = false
+    /// On a site of the video translation, or with a frame of one, and whether it was asked for here (Extensions.video).
+    var hasVideos = false
+    var translatesVideos = false
+    /// Blue's own button for it: where a video has started and the extension isn't there with its own.
+    var offersTranslation: Bool { hasVideos && hasMedia && !translatesVideos && !isPrivate && Prefs.translatesVideos && !Prefs.keepsTranslator && !isPlain(url) }
     var pausedByUs = false
     /// The page's color for the address bar (PageColor.swift).
     var themeColor: NSColor?
@@ -108,10 +120,24 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var lent: [String: String] = [:]
     /// Media muted from View → Mute Tab.
     var muted = false
+    /// What the page records (Recording.swift).
+    var microphone = WKMediaCaptureState.none
+    var camera = WKMediaCaptureState.none
+    /// Whether it shares the screen or a window (Concealed.swift).
+    var sharesScreen = false { didSet { if sharesScreen != oldValue { browser?.store.lookWhoShares() } } }
+    @ObservationIgnored private var screenWatch: ScreenWatch?
     /// Cut off from the network since an agent's script ran on the page (AgentSafety.swift).
     @ObservationIgnored var cutOff: WKContentRuleList?
     @ObservationIgnored var ended = false
     var offline: Bool { cutOff != nil }
+    /// What changed on the page since the last visit (PageChanges.swift), and what one that is gone said then (GonePage.swift).
+    var news: PageNews?
+    var copy: PageCopy?
+    @ObservationIgnored var copyFor: URL?
+    /// Pages that answered with an error, and which. By address: Back shows them again without asking.
+    @ObservationIgnored var refused: [String: Int] = [:]
+    /// The watched page this was opened for (Watching.swift).
+    @ObservationIgnored var awaited: PageNews?
     /// What the page waits for from the network, while an agent works on it (AgentPage.swift).
     @ObservationIgnored let loads = Loads()
     @ObservationIgnored private var _webView: WKWebView?
@@ -168,10 +194,11 @@ final class Tab: NSObject, Identifiable {
             wv.observe(\.canGoForward) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
             wv.observe(\.themeColor) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
             wv.observe(\.underPageBackgroundColor) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
-        ]
+        ] + watchRecording(wv)
+        screenWatch = ScreenWatch(wv) { [weak self] in self?.sharesScreen = $0 }
         _webView = wv
         isLoaded = true
-        if muted { applyMute() }
+        applyMute()
         return wv
     }
 
@@ -213,12 +240,12 @@ final class Tab: NSObject, Identifiable {
     }
 
     /// "#notes" is a place on the page, "#inbox/42" a page of its own.
-    private static func place(_ url: URL?) -> String? {
+    static func place(_ url: URL?) -> String? {
         url?.fragment()?.contains("/") == true ? url?.absoluteString : url?.absoluteString.split(separator: "#", maxSplits: 1).first.map(String.init)
     }
 
     func load(_ url: URL) {
-        let url = CleanLinks.opened(url)
+        let url = isPlain(url) ? url : CleanLinks.opened(url)
         self.url = url
         asleep = nil
         guard !isInternal else { return }
@@ -289,15 +316,18 @@ final class Tab: NSObject, Identifiable {
         if let _webView, !agent, homeURL == nil || homeURL == url { asleep = _webView.interactionState }
         _webView?.stopLoading()
         observers = []
+        screenWatch = nil
         _webView = nil
         icon = icon?.first
         cutOff = nil
         given = []
         isLoaded = false
         isLoading = false
+        (microphone, camera, sharesScreen) = (.none, .none, false)
         canGoBack = false
         canGoForward = false
         forgetMedia()
+        translatesVideos = false
         translated = false
         translation = nil
         if let homeURL { url = homeURL }
@@ -351,21 +381,25 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             return (.cancel, preferences)
         }
         if let link = AppLinks.link(action.request.url) { leaveForApp(link, action); return (.cancel, preferences) }
+        if action.navigationType == .formSubmitted, let receipt = loads.receipt { await receipt.form(action) }
         limit(preferences, action)
+        let site = action.targetFrame?.isMainFrame == false ? url : action.request.url, plain = isPlain(site)
         // Site Controls → JavaScript off for this site.
-        if action.targetFrame?.isMainFrame != false { preferences.allowsContentJavaScript = !SiteControls.javaScriptOff(action.request.url) }
-        if action.targetFrame?.isMainFrame != false { PageWeight.apply(action.request.url, preferences) }
+        if action.targetFrame?.isMainFrame != false { preferences.allowsContentJavaScript = plain || !SiteControls.javaScriptOff(action.request.url) }
+        if action.targetFrame?.isMainFrame != false, !plain { PageWeight.apply(action.request.url, preferences) }
         // …and ad blocking off for it, frames included.
-        AdBlock.allow(!SiteControls.has(.adblockOff, action.targetFrame?.isMainFrame == false ? url : action.request.url), preferences)
+        AdBlock.allow(!plain && !SiteControls.has(.adblockOff, site), preferences)
         if action.shouldPerformDownload { return (.download, preferences) }
         let clean = cleaned(action)
         func go(_ clean: URLRequest?) -> (WKNavigationActionPolicy, WKWebpagePreferences) {
-            guard let clean else { return (.allow, preferences) }
+            guard let clean else {
+                if action.targetFrame?.isMainFrame == true { Web.leave(webView, alone: plain) }
+                return (.allow, preferences)
+            }
             webView.load(clean)
             return (.cancel, preferences)
         }
-        if action.targetFrame?.isMainFrame != false { hasVideos = false }
-        await Extensions.shared.video(action.request.url, in: self)
+        if !plain { await Extensions.shared.video(action.request.url, in: self, frame: action.targetFrame?.isMainFrame == false) }
         guard action.navigationType == .linkActivated, action.targetFrame?.isMainFrame != false,
               let url = clean?.url ?? action.request.url, let browser else { return go(clean) }
         // ⌘-click and the middle button; with ⇧ the new tab comes to the front.
@@ -386,6 +420,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        if response.isForMainFrame, let place = Self.place(response.response.url), let status = (response.response as? HTTPURLResponse)?.statusCode { refused[place] = status >= 400 ? status : nil }
         // "attachment": the site means a file to keep, whatever could be shown of it.
         let said = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.trimmingCharacters(in: .whitespaces).lowercased()
         return response.canShowMIMEType && said?.hasPrefix("attachment") != true ? .allow : .download
@@ -394,12 +429,14 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         starts += 1
         loadError = nil
+        copy = nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         guard let e = LoadError(error, tried: url) else { return }
         loadError = e
         if let failed = e.url { url = failed } // the web view went back to the page before
+        if e.nowhere, let url, PageText.takes(self, url) { (copy, copyFor) = (browser?.historyStore.copy(of: url, in: profile), url) }
         browser?.watchNetwork()
     }
 
@@ -410,13 +447,17 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         commits += 1
+        applyMute() // another site may be muted, or not
         preferences = coming
         loads.forget()
         webView.pageZoom = Zoom.level(for: webView.url)
         reader = false
         translated = false
         translation = nil
+        news = nil
         forgetMedia()
+        hasVideos = webView.url.map(Extensions.hasVideos) ?? false
+        if !hasVideos { translatesVideos = false }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -448,6 +489,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         let tab = sibling(nil, configuration: configuration)
         (tab.clicked, clicked) = (clicked, nil)
         tab.scripted = action.navigationType != .linkActivated
+        tab.openedBy = num
         tab.agentName = agentName
         tab.saving = saving?.download == nil ? saving : nil // a button may give its file through a window of its own
         tab.agent = agent // what an agent's tab opens is the agent's, and doesn't take over the user's screen
@@ -821,7 +863,7 @@ final class Browser {
     /// The page a tab is being dragged over: letting go opens it beside.
     var dropBeside: Tab.ID?
     var toast: String?
-    var peek: Tab?
+    var peek: Tab? { didSet { store.lookWhoShares() } }
     /// Where the next command-bar tab goes: set when the bar opens (⌘T inherits the current tab's).
     @ObservationIgnored var newTabProfile: Profile.ID?
     var newTabPrivate = false
@@ -952,7 +994,7 @@ final class Browser {
                 self?.tidyTasks()
                 ChatHistory.tidy()
                 self?.refreshFeeds()
-                if let front = self?.store.front { Routines.runDue(front) }
+                if let front = self?.store.front { Routines.runDue(front); Watching.runDue(front) }
             }
         }
         // macOS is short on memory: put every background tab to sleep now instead of waiting for the timer.
@@ -1052,7 +1094,7 @@ final class Browser {
     /// ⌘J: the line under the page first, if the user likes it so, then the chat.
     func askAgentKey() {
         guard AI.level != .off else { return show(AI.offText) }
-        if UserDefaults.standard.bool(forKey: AI.lineKey), !chatShown, !chat.running {
+        if UserDefaults.standard.bool(forKey: AI.lineKey), !hidesPrivate, !chatShown, !chat.running {
             if !chat.items.isEmpty { newChat() }
             askLine = true
         } else { toggleChat(floating: false) }
@@ -1115,6 +1157,7 @@ final class Browser {
         guard let tab = peek else { return }
         peek = nil
         add(tab, select: true)
+        store.lookWhoShares()
     }
 
     /// ⌘, opens the settings window; ⌘Y history opens as a sidebar tab (reused if already open).
@@ -1173,6 +1216,7 @@ final class Browser {
             tabs.removeAll { $0.id == tab.id }
             // Last private tab gone: drop the in-memory store, so the next private tab starts clean.
             if tab.isPrivate, !tabs.contains(where: \.isPrivate) { Web.resetPrivate() }
+            if !tab.plainHere.isEmpty { Extensions.shared.sitesChanged() }
         } else {
             tab.unload()
         }
@@ -1351,8 +1395,10 @@ final class Browser {
             close(t)
         }
         profiles.removeAll { $0.id == id }
+        forgetDrafts { $0.profile == id }
         write(profiles, to: "profiles.json")
         forgetRules { $0.profile == id }
+        watches.removeAll { $0.profile == id }
         KeptSignIns.stale = true // without its own
         Task { await Web.removeProfileData(id) }
     }
@@ -1505,11 +1551,16 @@ final class Browser {
 
     func deleteHistory(_ urls: Set<URL>) {
         historyStore.delete(urls)
+        Watching.startOver(self) { urls.contains($0.url) }
+        let pages = Set(urls.compactMap(Tab.place))
+        forgetDrafts { pages.contains($0.page) }
         historyVersion += 1
     }
 
     func clearHistory(since: Date = .distantPast) {
         historyStore.clear(since: since)
+        Watching.startOver(self) { $0.last >= since }
+        forgetDrafts { $0.date >= since }
         historyVersion += 1
         store.journalVersion += 1
         show(L("History cleared"))
@@ -1517,6 +1568,7 @@ final class Browser {
 
     func clearWebsiteData() async {
         KeptSignIns.forget()
+        forgetDrafts()
         await clear(WKWebsiteDataStore.allWebsiteDataTypes())
         show(L("Cookies and site data cleared"))
     }
@@ -1537,15 +1589,21 @@ final class Browser {
         guard !tab.isPrivate, let url = tab.url, ["http", "https"].contains(url.scheme) else { return }
         KeptSignIns.stale = true
         guard !tab.agent else { return } // what agents open is in their journal
+        if let news = tab.awaited { tab.awaited = nil; present(news, in: tab) }
+        if !missed(tab, url, title: title) { visited(tab, url, title: title) }
+    }
+
+    func visited(_ tab: Tab, _ url: URL, title: String?) {
         historyStore.record(url, title: title ?? tab.title)
         keepText(of: tab, at: url)
+        offerDrafts(on: tab)
         historyVersion += 1
         save()
     }
 
     /// The title of the page last visited there came, or changed at once.
     func didTitle(_ tab: Tab, _ title: String) {
-        guard !tab.isPrivate, !tab.agent, let url = tab.url else { return }
+        guard !tab.isPrivate, !tab.agent, let url = tab.url, tab.refused[Tab.place(url) ?? ""] == nil else { return }
         historyStore.retitle(url, title)
         historyVersion += 1
     }
@@ -1575,7 +1633,7 @@ final class Browser {
         let open = Set(tabs.compactMap { $0.url?.host() })
         let often = !Prefs.on(Prefs.fieldFrequent) ? [] : historyStore.frequent().filter { !open.contains($0.url.host() ?? "") }.prefix(4)
             .map { Suggestion(url: $0.url, title: $0.title) }
-        return Routines.news(self) + recentTabs() + often
+        return Watching.news(self) + Routines.news(self) + recentTabs() + often
     }
 
     func recentTabs() -> [Suggestion] {
@@ -1643,6 +1701,7 @@ final class Browser {
         boosts = load("boosts.json")
         profiles = load("profiles.json")
         linkRules = load("links.json")
+        store.watches = load("watches.json")
         restoreDownloads()
         Web.install(boosts: boosts)
         let session = lastSession()
@@ -1772,6 +1831,7 @@ final class DiskWriter: @unchecked Sendable {
         for (url, encode) in pending {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? encode()?.write(to: url, options: .atomic)
+            chmod(url.path, 0o600) // nobody else on this Mac
         }
         pending = [:]
         malloc_zone_pressure_relief(nil, 0) // hand the encoder's freed buffers back to macOS

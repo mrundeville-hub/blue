@@ -13,4 +13,5 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
-      - run: swift test
+      # What measures frames needs a real screen; scripts/release.sh runs it on one before each version.
+      - run: swift test --skip sidebarToggleIsInstant

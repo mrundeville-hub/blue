@@ -111,13 +111,20 @@ extension Agent {
         words.contains { $0.contains(trash) || $0.range(of: riskyWords, options: [.regularExpression, .caseInsensitive]) != nil || $0.range(of: riskyStarts, options: [.regularExpression, .caseInsensitive]) != nil }
     }
 
+    /// Keys and a typed value move a slider too. One that pays or confirms at its end is left to `drag`, which refuses the first and asks about the second.
+    static func refuseSliding(_ t: Tab, _ at: (frame: Frame?, ref: String)) async throws {
+        guard t.dialog == nil, try await page(t, "return find(ref).matches('input[type=range],[role=slider]')", ["ref": at.ref], in: at.frame) as? Bool == true,
+              let words = try await page(t, dragging + "return weigh(find(ref), null, [1, 0]).words", ["ref": at.ref], in: at.frame) as? [String], risksByDrag(words) || words.contains(where: pays) else { return }
+        throw AgentError("this slider does more than set a value: use drag on it")
+    }
+
     static func drag(_ t: Tab, _ args: [String: Any]) async throws -> String {
         let before = mark(t), (a, b, by) = try await ends(t, args), view = t.webView
         // The user may be dragging something of their own, and there is one clipboard for drags.
         for _ in 0..<50 where NSEvent.pressedMouseButtons != 0 || Input.Grab.now != nil { try await Task.sleep(for: .milliseconds(100)) }
         guard NSEvent.pressedMouseButtons == 0, Input.Grab.now == nil else { throw AgentError("something else is being dragged right now: try again") }
         await remember(t)
-        guard let start = try await spot(t, a.frame, dragging + "S.held = held(find(ref)); return grip(find(ref))", ["ref": a.ref]) else { throw AgentError("there is nothing to take hold of: it can't be seen") }
+        guard let start = try await spot(t, a.frame, dragging + "S.lifted = held(find(ref)); return grip(find(ref))", ["ref": a.ref]) else { throw AgentError("there is nothing to take hold of: it can't be seen") }
         func inWindow(_ s: (x: Double, y: Double, width: Double)) -> NSPoint { Input.point(view, x: s.x, y: s.y, width: s.width) }
         let grab = Input.Grab(view, at: inWindow(start.top)), stood = await stands(t, a)
         defer { Task { try? await Task.sleep(for: .milliseconds(300)); Input.Grab.now = nil } } // WebKit may still be about to begin one
@@ -231,7 +238,7 @@ extension Agent {
     const held = el => ({ tag: item(el).tagName, text: clean(item(el).innerText) });
     // Its place among its like. A page that draws its list anew has another element with the same words there.
     const stands = el => {
-      const e = el?.isConnected ? item(el) : S.held.text && every(S.held.tag).find(x => clean(x.innerText) === S.held.text), box = e?.parentElement;
+      const e = el?.isConnected ? item(el) : S.lifted.text && every(S.lifted.tag).find(x => clean(x.innerText) === S.lifted.text), box = e?.parentElement;
       if (!box || e.matches('[role=slider],input')) return '';
       const all = [...box.children].filter(c => c.tagName === e.tagName && shown(c)), i = all.indexOf(e), name = x => `“${(nameOf(x) || first(x)).slice(0, 40)}”`;
       const list = [box, box.parentElement].includes(document.body) ? box.getAttribute('aria-label') || '' : box.getAttribute('aria-label') || (first(box.parentElement) !== first(box) ? first(box.parentElement) : '');

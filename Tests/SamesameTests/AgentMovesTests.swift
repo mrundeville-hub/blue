@@ -127,6 +127,14 @@ extension AgentReachTests {
         t.agent = true
         UserDefaults.standard.removeObject(forKey: Agent.modeKey)
         #expect(try await kind("d thumb", "50,0") == nil)
+        // Nor by its keys, or by a value put into it.
+        for name in ["a thumb", "c thumb", "swipe-to-buy thumb"] { await #expect(throws: AgentError.self) { try await call("press", ["ref": name, "key": "End"]) } }
+        _ = try await call("press", ["ref": "d thumb", "key": "End"])
+        _ = try await t.webView.evaluateJavaScript("document.querySelector('.a').insertAdjacentHTML('beforeend', '<input type=range aria-label=Range>'); document.querySelector('.d').insertAdjacentHTML('beforeend', '<input type=range aria-label=Volume>'); 0")
+        await #expect(throws: AgentError.self) { try await call("type", ["ref": "Range", "text": "100"]) }
+        await #expect(throws: AgentError.self) { try await call("fill", ["fields": ["Range": "100", "Volume": "10"]]) }
+        _ = try await call("fill", ["fields": ["Volume": "10"]])
+        #expect(try await t.webView.evaluateJavaScript("[...document.querySelectorAll('[type=range]')].map(e => e.value).join()") as? String == "50,10")
         // Pixels that end on something nobody spoke of: it goes back, and nothing is let go there.
         let way = try await t.webView.evaluateJavaScript("(() => { const mid = e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, a = mid(document.querySelector('body > p')), b = mid([...document.querySelectorAll('button')].at(-1)); return Math.round(b[0] - a[0]) + ',' + Math.round(b[1] - a[1]) })()") as? String ?? ""
         await #expect { try await call("drag", ["from": "Plain", "to": way]) } throws: { "\($0)".contains("not done: there it would be let go on “Purchase”") }

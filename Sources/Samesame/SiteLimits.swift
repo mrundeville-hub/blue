@@ -8,13 +8,18 @@ extension Tab {
     /// Every navigation, frames included, before it starts.
     func limit(_ p: WKWebpagePreferences, _ action: WKNavigationAction) {
         let main = action.targetFrame?.isMainFrame != false, target = main ? action.request.url : url
-        if #available(macOS 27, *) {
-            p.globalPrivacyControlEnabled = true
-            // WebKit goes back to http by itself where there is no https; at home nobody has it, so there it isn't even tried.
-            if main, Self.triesHTTPS(target) { p.preferredHTTPSNavigationPolicy = .automaticFallbackToHTTP }
-        }
+        Self.guarded(p, main ? target : nil, plain: isPlain(target))
         Self.setSound(Self.isPlayer(target) || touched != nil && target?.host().map(registrable) == touched, p)
         if action.targetFrame?.isMainFrame == true { coming = p }
+    }
+
+    /// `page`: nil for a frame.
+    static func guarded(_ p: WKWebpagePreferences, _ page: URL?, plain: Bool) {
+        if #available(macOS 27, *) {
+            p.globalPrivacyControlEnabled = !plain
+            // WebKit goes back to http by itself where there is no https; at home nobody has it, so there it isn't even tried.
+            if triesHTTPS(page) { p.preferredHTTPSNavigationPolicy = .automaticFallbackToHTTP }
+        }
     }
 
     static func triesHTTPS(_ url: URL?) -> Bool {
@@ -45,6 +50,7 @@ extension Tab {
     /// A click or a key in the page, before the page hears of it.
     func used() {
         guard !Input.sending else { clicked = nil; return }
+        loads.receipt = nil // from here on it is the user's doing
         clicked = .now
         touched = webView.url?.host().map(registrable)
         let update = NSSelectorFromString("_updateWebpagePreferences:")

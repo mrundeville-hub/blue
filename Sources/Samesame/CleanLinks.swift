@@ -37,7 +37,7 @@ enum CleanLinks {
     static func shared(_ url: URL) -> URL { Prefs.on(key) ? clean(url) : url }
 
     /// The page to open instead; a site whose blocking is off in Site Controls gets its links whole.
-    @MainActor static func opened(_ url: URL) -> URL { Prefs.on(key) && !SiteControls.has(.adblockOff, url) ? clean(url) : url }
+    @MainActor static func opened(_ url: URL) -> URL { Prefs.on(key) && !SiteControls.has(.adblockOff, url) && !SiteControls.has(.plain, url) ? clean(url) : url }
 
     /// Copy Link of the page's menu: WebKit writes the link from the page's own process, a moment later.
     @MainActor static func replaceCopy(in menu: NSMenu) {
@@ -69,7 +69,7 @@ extension Tab {
     func cleaned(_ action: WKNavigationAction) -> URLRequest? {
         guard !agent, action.targetFrame?.isMainFrame == true, action.request.httpMethod ?? "GET" == "GET", [.linkActivated, .other].contains(action.navigationType),
               // A window a script opened may be spoken to by its opener: it has to stay the same window.
-              !(action.navigationType == .other && commits == 0 && scripted), let url = action.request.url else { return nil }
+              !(action.navigationType == .other && commits == 0 && scripted), let url = action.request.url, !isPlain(url) else { return nil }
         let clean = CleanLinks.opened(url)
         guard clean != url, cleanedLast.map({ $0.url == clean && $0.at.timeIntervalSinceNow > -10 }) != true else { return nil } // the site puts it back: let it
         cleanedLast = (clean, .now)

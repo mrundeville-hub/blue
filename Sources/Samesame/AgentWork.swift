@@ -217,7 +217,7 @@ struct AgentPill: View {
     var body: some View {
         let tasks = browser.listedTasks, busy = tasks.contains(where: \.running)
         let tabs = browser.agentTabs, asking = browser.handoffs.first, earlier = browser.agentEarlier
-        if !tabs.isEmpty || !earlier.isEmpty || asking != nil || !tasks.isEmpty {
+        if !browser.hidesPrivate, !tabs.isEmpty || !earlier.isEmpty || asking != nil || !tasks.isEmpty {
             let live = !tabs.isEmpty || busy || asking != nil
             let names = (tabs.isEmpty ? earlier.map(\.agent) : tabs.map(\.agentName)).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
             Button {
