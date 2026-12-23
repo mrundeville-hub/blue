@@ -14,10 +14,9 @@ extension Tab {
         media[id] = m
         if m.playing || m.audible { FloatingVideo.prepare() }
         let before = isPlaying
-        isPlaying = media.values.contains { $0.audible || muted && $0.playing } // muted here: still playing, and still in the sidebar's player
+        isPlaying = media.values.contains(where: \.audible) // Mute Tab leaves the page's own switches alone, so a muted tab stays in the sidebar's player
         if isPlaying, !before { pausedByUs = false }
         hasMedia = media.values.contains(where: \.started)
-        if muted, m.audible { mute(in: m.info) } // a frame or a page that came after Mute Tab
     }
 
     /// A new page: what the old one played is over.
@@ -35,21 +34,23 @@ extension Tab {
         return (all.first(where: \.audible) ?? all.first(where: \.playing) ?? all.first { $0.started && $0.info.isMainFrame } ?? all.first(where: \.started))?.info
     }
 
+    /// WebKit silences the whole page (SPI, so checked first). A call's voices come from an AudioContext, with no
+    /// video or audio to mute, and the user's own picture in it, muted by the site, has to stay so afterwards.
     func applyMute() {
-        mute(in: nil)
-        for m in media.values where !m.info.isMainFrame { mute(in: m.info) }
+        let set = NSSelectorFromString("_setPageMuted:")
+        guard isLoaded, webView.responds(to: set), webView.responds(to: NSSelectorFromString("_mediaMutedState")) else { return }
+        let sound: UInt = 1 // _WKMediaAudioMuted; the other bits are the microphone, the camera and the screen
+        let now = (webView.value(forKey: "mediaMutedState") as? UInt ?? 0) & ~sound
+        typealias Setter = @convention(c) (NSObject, Selector, UInt) -> Void
+        unsafeBitCast(webView.method(for: set), to: Setter.self)(webView, set, muted ? now | sound : now)
     }
 
-    private func mute(in frame: WKFrameInfo?) {
-        Task { _ = try? await webView.callAsyncJavaScript("""
-            window.__ssMuted = muted;
-            const apply = () => document.querySelectorAll('video,audio').forEach(m => m.muted = window.__ssMuted);
-            apply();
-            if (!window.__ssMuteObserver) {
-              window.__ssMuteObserver = new MutationObserver(apply);
-              window.__ssMuteObserver.observe(document.documentElement, { childList: true, subtree: true });
-            }
-            """, arguments: ["muted": muted], in: frame, contentWorld: .page) }
+    /// Someone is talking, or could be: putting this page to sleep would hang up. `isPlaying` doesn't know about
+    /// calls, for the same reason Mute Tab didn't.
+    var inCall: Bool {
+        guard isLoaded else { return false }
+        if webView.microphoneCaptureState != .none || webView.cameraCaptureState != .none { return true }
+        return webView.responds(to: NSSelectorFromString("_isPlayingAudio")) && webView.value(forKey: "_isPlayingAudio") as? Bool == true
     }
 
     /// Every frame below the top one. WebKit's frame tree is SPI, so its presence is checked; without it there are none.

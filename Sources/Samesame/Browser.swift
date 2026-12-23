@@ -154,6 +154,7 @@ final class Tab: NSObject, Identifiable {
         ]
         _webView = wv
         isLoaded = true
+        if muted { applyMute() }
         return wv
     }
 
@@ -1329,7 +1330,7 @@ final class Browser {
     func sleepIdleTabs(now: Date = .now, after: TimeInterval? = Prefs.sleepAfter) {
         guard let after else { return }
         let idle: @MainActor (Tab) -> Bool = { [self] t in
-            t.isLoaded && !isShown(t) && !t.isPlaying && !Prefs.keepsAwake(t.url?.host())
+            t.isLoaded && !isShown(t) && !t.isPlaying && !t.inCall && !Prefs.keepsAwake(t.url?.host())
                 // An agent's tab is in use while it works there, however long ago it was opened.
                 && now.timeIntervalSince(t.lastActive) > after && (!t.agent || t.agentDoing == nil && now.timeIntervalSince(t.agentAt) > max(after, 120))
         }

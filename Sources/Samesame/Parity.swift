@@ -77,7 +77,7 @@ extension Browser {
             """, in: tab.mediaFrame, contentWorld: .page) }
     }
 
-    /// Mutes every audio/video element, now and as new ones appear.
+    /// Mutes the whole page, calls too, and whatever it loads next.
     func toggleMute(_ tab: Tab? = nil) {
         guard let tab = tab ?? selected else { return }
         tab.muted.toggle()

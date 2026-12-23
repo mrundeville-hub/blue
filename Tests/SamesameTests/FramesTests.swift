@@ -43,6 +43,38 @@ import WebKit
         #expect(try #require(await other.webView.callAsyncJavaScript(look, contentWorld: .page) as? [String])[0].contains("adPlacements"))
     }
 
+    /// A call plays its voices through an AudioContext and shows the user a muted picture of themselves.
+    @Test func callsMuteAndStayAwake() async throws {
+        let t = try await load("<video id=me muted></video>", "https://meet.example/")
+        let old = Date.now.addingTimeInterval(-3600)
+        t.lastActive = old
+        t.agent = false
+        #expect(!t.inCall)
+        _ = try await t.webView.callAsyncJavaScript("""
+            const c = window.c = new AudioContext(), o = c.createOscillator(), g = c.createGain();
+            g.gain.value = 0.001; o.connect(g).connect(c.destination); o.start(); c.resume(); return 1
+            """, contentWorld: .page)
+        #expect(try await until { t.inCall })
+        #expect(!t.isPlaying)
+        b.sleepIdleTabs(after: 60)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(t.isLoaded)
+        b.toggleMute(t)
+        #expect(t.webView.value(forKey: "mediaMutedState") as? UInt == 1)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(t.inCall) // muted, and still on the line
+        b.toggleMute(t)
+        #expect(t.webView.value(forKey: "mediaMutedState") as? UInt == 0)
+        #expect(try await t.webView.evaluateJavaScript("me.muted", in: nil, contentWorld: .page) as? Bool == true)
+        // The call is over: asleep like any other tab, and muted still when it wakes up.
+        b.toggleMute(t)
+        _ = try await t.webView.callAsyncJavaScript("await c.close()", contentWorld: .page)
+        #expect(try await until { !t.inCall })
+        b.sleepIdleTabs(after: 60)
+        #expect(try await until { !t.isLoaded })
+        #expect(t.webView.value(forKey: "mediaMutedState") as? UInt == 1)
+    }
+
     @Test func soundInFrames() async throws {
         // A second of silence, looped: playing, and nothing to hear while the tests run.
         let frame = "<audio loop></audio><script>const n = 8000, b = new DataView(new ArrayBuffer(44 + n)); const w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt()));"
@@ -61,10 +93,10 @@ import WebKit
         #expect(t.pausedByUs) // the player stays up until the sound is back
         #expect(try await until { t.isPlaying && !t.pausedByUs })
         b.toggleMute(t)
-        #expect(try await until { try await t.webView.callAsyncJavaScript("return document.querySelector('audio').muted", in: info, contentWorld: .page) as? Bool == true })
+        #expect(t.webView.value(forKey: "mediaMutedState") as? UInt == 1)
         #expect(t.isPlaying) // still in the player
         b.toggleMute(t)
-        #expect(try await until { t.media.values.contains(where: \.audible) })
+        #expect(t.webView.value(forKey: "mediaMutedState") as? UInt == 0)
         _ = try await t.webView.evaluateJavaScript("document.querySelector('iframe').remove()")
         #expect(try await until { !t.isPlaying })
     }
