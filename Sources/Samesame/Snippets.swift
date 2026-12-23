@@ -15,8 +15,8 @@ enum Snippets {
     static let on = typedKey
 
     static var all: [Snippet] {
-        get { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([Snippet].self, from: $0) } ?? [] }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key) }
+        get { Kept.value(key) ?? [] }
+        set { Kept.set(newValue, key) }
     }
 
     /// Nothing runs in pages while there are none.

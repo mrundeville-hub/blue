@@ -6,7 +6,8 @@ import SwiftUI
 
 enum Memory {
     static let onKey = "memoryOn"
-    static let dir = Browser.dir.appending(path: "memory")
+    /// Tests have a folder of their own.
+    @TaskLocal static var dir = Browser.dir.appending(path: "memory")
     static var on: Bool { Prefs.on(onKey) }
 
     struct Note: Identifiable, Equatable {
@@ -34,7 +35,8 @@ enum Memory {
     }
     /// Another line under the subject; one it already has isn't repeated.
     static func add(_ fact: String, to subject: String, _ dir: URL = dir) throws {
-        let old = all(dir).first { $0.subject == clean(subject) }?.text ?? "", line = "- " + fact.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        let there = file(subject, dir).path // asked of the disk, where "work" is "Work" too; one that can't be read isn't written over
+        let old = FileManager.default.fileExists(atPath: there) ? try String(contentsOfFile: there, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) : "", line = "- " + fact.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         guard !old.split(separator: "\n").contains(where: { $0 == line }) else { return }
         try write(subject, old.isEmpty ? line : old + "\n" + line, dir)
     }

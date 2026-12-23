@@ -114,13 +114,13 @@ extension Browser {
     fileprivate struct SavedDownload: Codable { var id: UUID; var file: URL; var source: URL?; var profile: Profile.ID?; var resume: Data?; var progress: Double, got: Int64, size: Int64 }
 
     func saveDownloads() {
-        guard store.persist else { return }
         let left = downloads.filter { !$0.done && !$0.running && !$0.isPrivate }
         write(left.map { SavedDownload(id: $0.id, file: $0.file, source: $0.source, profile: $0.profile, resume: $0.resume, progress: $0.progress, got: $0.got, size: $0.size) }, to: "downloads.json")
     }
 
     func restoreDownloads() {
-        downloads = (Self.read([SavedDownload].self, from: "downloads.json") ?? []).map { s in
+        let saved: [SavedDownload] = load("downloads.json")
+        downloads = saved.map { s in
             let item = DownloadItem(id: s.id, file: s.file, source: s.source, profile: s.profile)
             (item.resume, item.progress, item.got, item.size, item.paused) = (s.resume, s.progress, s.got, s.size, true)
             return item
@@ -174,8 +174,8 @@ struct DownloadRule: Codable, Hashable {
     var folder: String
 
     static var all: [DownloadRule] {
-        get { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([DownloadRule].self, from: $0) } ?? [] }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key) }
+        get { Kept.value(key) ?? [] }
+        set { Kept.set(newValue, key) }
     }
 
     func fits(_ file: String, _ hosts: [String]) -> Bool {

@@ -834,11 +834,11 @@ final class Browser {
         adopt(chat)
     }
 
-    /// The main window, and with it the whole browser. `persist: false` (tests): no disk, no control socket.
-    init(persist: Bool = true) {
-        (store, id) = (Store(persist: persist), nil)
+    /// The main window, and with it the whole browser. `persist: false` (tests): no disk, no control socket; with `dir`, its data is kept there.
+    init(persist: Bool = true, dir: URL? = nil) {
+        (store, id) = (Store(persist: persist, dir: dir), nil)
         store.windows = [self]
-        guard persist else { return }
+        guard persist else { if dir != nil { restore() }; return }
         KeptSignIns.restore()
         restore()
         adopt(chat)
@@ -1486,7 +1486,12 @@ final class Browser {
     }
     struct SavedWindow: Codable { var id: UUID; var selected: Int?; var frame: String? }
     /// `selected` is the main window's; the others are in `windows`.
-    struct Session: Codable { var tabs: [SavedTab]; var selected: Int?; var folders: [Folder]?; var windows: [SavedWindow]? }
+    struct Session: Codable {
+        var tabs: [SavedTab]; var selected: Int?; var folders: [Folder]?; var windows: [SavedWindow]?
+        /// Every record was read (TabCopies.swift).
+        var whole = true
+        private enum CodingKeys: CodingKey { case tabs, selected, folders, windows }
+    }
 
     /// Tabs, history, bookmarks. Named for the app's first name on purpose, like the bundle id, the Keychain items and
     /// the "samesame://" pages: renaming any of them would leave the user's data behind.
@@ -1511,17 +1516,22 @@ final class Browser {
 
     private func restore() {
         // One-time move of the old history.json into history.db.
-        if let old = Self.read([Visit].self, from: "history.json") {
+        let old: [Visit] = load("history.json")
+        if !old.isEmpty, let dir = store.dir, store.files["history.json"] != .locked {
             historyStore.merge(old)
-            try? FileManager.default.removeItem(at: Self.dir.appending(path: "history.json"))
+            try? FileManager.default.removeItem(at: dir.appending(path: "history.json"))
         }
-        archive = Self.read([Archived].self, from: "archive.json") ?? []
-        bookmarks = Self.read([Importer.Bookmark].self, from: "bookmarks.json") ?? []
-        boosts = Self.read([String: Boost].self, from: "boosts.json") ?? [:]
-        profiles = Self.read([Profile].self, from: "profiles.json") ?? []
+        archive = load("archive.json")
+        bookmarks = load("bookmarks.json")
+        boosts = load("boosts.json")
+        profiles = load("profiles.json")
         restoreDownloads()
         Web.install(boosts: boosts)
-        guard let session = lastSession() else { return }
+        let session = lastSession()
+        if store.files.values.contains(where: { $0 == .damaged || $0 == .locked }) {
+            Task { try? await Task.sleep(for: .seconds(2)); if toast == nil { show(L("Some saved data was damaged. The file is kept in Blue's folder")) } }
+        }
+        guard let session else { return }
         for saved in session.tabs {
             let tab = Tab(url: saved.url, title: saved.title, lazy: true, profile: saved.profile, num: saved.num)
             tab.kind = saved.kind ?? .today
@@ -1557,12 +1567,15 @@ final class Browser {
     }
 
     func write<T: Encodable & Sendable>(_ value: T, to file: String) {
-        guard persist else { return }
-        DiskWriter.shared.write(value, to: Self.dir.appending(path: file))
+        guard let dir = store.dir, store.files[file] != .locked else { return }
+        DiskWriter.shared.write(value, to: dir.appending(path: file))
     }
 
-    nonisolated static func read<T: Decodable>(_ type: T.Type, from file: String) -> T? {
-        (try? Data(contentsOf: dir.appending(path: file))).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    func load<T: Records>(_ file: String) -> T {
+        guard let dir = store.dir else { return T() }
+        let (records, state): (T, Kept.State) = Kept.open(dir.appending(path: file))
+        store.files[file] = state
+        return records
     }
 
     /// "github.com" → https, "localhost:3000" and "192.168.1.1" → http (a bare number seldom has a certificate), anything else → search.

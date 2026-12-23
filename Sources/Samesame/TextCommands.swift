@@ -20,8 +20,8 @@ enum TextCommands {
     private static let key = "textCommands"
 
     static var all: [TextCommand] {
-        get { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([TextCommand].self, from: $0) } ?? standard }
-        set { UserDefaults.standard.set(newValue == standard ? nil : try? JSONEncoder().encode(newValue), forKey: key) }
+        get { Kept.value(key) ?? standard }
+        set { Kept.set(newValue == standard ? nil : newValue, key) }
     }
 
     static let standard: [TextCommand] = [

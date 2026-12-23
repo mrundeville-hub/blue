@@ -1,7 +1,32 @@
 import SwiftUI
 
 // Copies of session.json, the one file all tabs and folders are in: at every start and every four hours.
-// Settings → Tabs brings one back; a damaged file is replaced by the newest by itself.
+// Settings → Tabs brings one back; a file with no tab that can be read is replaced by the newest by itself.
+
+extension Browser.Session {
+    private struct Loose: Decodable { let tabs: [Maybe<Browser.SavedTab>]; let selected: Int?; let folders: [Maybe<Folder>]?; let windows: [Maybe<Browser.SavedWindow>]? }
+
+    /// Tabs name each other by place in the list, so those after one that couldn't be read move up.
+    init(from decoder: any Decoder) throws {
+        let l = try Loose(from: decoder)
+        var place: [Int: Int] = [:]
+        for (i, t) in l.tabs.enumerated() where t.value != nil { place[i] = place.count }
+        tabs = l.tabs.compactMap(\.value)
+        folders = l.folders?.compactMap(\.value)
+        windows = l.windows?.compactMap(\.value)
+        whole = tabs.count == l.tabs.count && folders?.count == l.folders?.count && windows?.count == l.windows?.count
+        selected = l.selected
+        guard !whole else { return }
+        func now(_ i: Int?) -> Int? { i.flatMap { place[$0] } }
+        selected = now(selected)
+        for i in tabs.indices { (tabs[i].split, tabs[i].parent) = (now(tabs[i].split), now(tabs[i].parent)) }
+        for i in (windows ?? []).indices { windows![i].selected = now(windows![i].selected) }
+        // Out of a folder that is gone, into sight.
+        let there = Set((folders ?? []).map(\.id))
+        for i in tabs.indices { if let f = tabs[i].folder, !there.contains(f) { tabs[i].folder = nil } }
+        for i in (folders ?? []).indices { if let f = folders![i].parent, !there.contains(f) { folders![i].parent = nil } }
+    }
+}
 
 enum TabCopies {
     struct Copy: Identifiable { let file: URL, date: Date; var id: URL { file } }
@@ -20,7 +45,7 @@ enum TabCopies {
     /// `after`: how much newer than the last copy the file has to be.
     static func keep(_ file: URL = Browser.dir.appending(path: "session.json"), in dir: URL = dir, after: TimeInterval = 0) {
         let old = all(dir), fm = FileManager.default
-        guard let date = changed(file), date.timeIntervalSince(old.first?.date ?? .distantPast) > after, read(file)?.tabs.isEmpty == false else { return }
+        guard let date = changed(file), date.timeIntervalSince(old.first?.date ?? .distantPast) > after, let s = read(file), s.whole, !s.tabs.isEmpty else { return }
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         guard (try? fm.copyItem(at: file, to: dir.appending(path: "\(Int(date.timeIntervalSince1970)).json"))) != nil else { return }
         let now = all(dir), stay = kept(now.map(\.date))
@@ -37,15 +62,16 @@ enum TabCopies {
 }
 
 extension Browser {
-    /// The session, or its newest copy when the file is there but can't be read.
+    /// The session, or its newest copy when the file is there but no tab in it can be read.
     func lastSession() -> Session? {
-        let file = Self.dir.appending(path: "session.json")
+        guard let dir = store.dir else { return nil }
+        let file = dir.appending(path: "session.json"), copies = dir.appending(path: "Tab Copies"), last = TabCopies.read(file)
         guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-        if let s = TabCopies.read(file) { TabCopies.keep(); return s }
-        let aside = Self.dir.appending(path: "session.damaged.json")
-        try? FileManager.default.removeItem(at: aside)
-        try? FileManager.default.moveItem(at: file, to: aside)
-        guard let s = TabCopies.all().lazy.compactMap({ TabCopies.read($0.file) }).first else { return nil }
+        if let last, last.whole { TabCopies.keep(file, in: copies); return last }
+        let safe = Kept.setAside(file)
+        store.files["session.json"] = safe ? .damaged : .locked
+        if let last, !last.tabs.isEmpty { return last } // newer than any copy
+        guard let s = TabCopies.all(copies).lazy.compactMap({ TabCopies.read($0.file) }).first(where: { !$0.tabs.isEmpty }) else { return nil }
         Task { try? await Task.sleep(for: .seconds(2)); show(L("The file with your tabs was damaged, so they came from the last copy")) }
         return s
     }

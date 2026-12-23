@@ -14,11 +14,11 @@ enum ChatHistory {
     }
 
     static func all(_ file: URL = file) -> [Chat] {
-        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Chat].self, from: $0) } ?? []
+        Kept.open(file).0
     }
 
     static func save(_ chat: Chat, to file: URL = file) {
-        write([chat] + fresh(all(file)).filter { $0.id != chat.id }.prefix(keep - 1), file)
+        change(file) { [chat] + fresh($0).filter { $0.id != chat.id }.prefix(keep - 1) }
     }
 
     /// Without the ones older than the user keeps.
@@ -26,12 +26,21 @@ enum ChatHistory {
         let days = UserDefaults.standard.integer(forKey: daysKey)
         return days == 0 ? chats : chats.filter { now.timeIntervalSince($0.date) < Double(days) * 86_400 }
     }
-    static func tidy() { guard UserDefaults.standard.integer(forKey: daysKey) != 0 else { return }; let old = all(), kept = fresh(old); if kept.count != old.count { write(kept, file) } }
+    static func tidy(_ file: URL = file) {
+        guard UserDefaults.standard.integer(forKey: daysKey) != 0 else { return }
+        let old = all(file)
+        if fresh(old).count != old.count { change(file) { fresh($0) } }
+        // A damaged file put aside has conversations too: it goes when the last of them would.
+        for c in Kept.copies(of: file) ?? [] where fresh([Chat(id: UUID(), date: (try? c.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .now, items: [])]).isEmpty { try? FileManager.default.removeItem(at: c) }
+    }
 
-    static func delete(_ id: UUID, in file: URL = file) { write(all(file).filter { $0.id != id }, file) }
-    static func clear() { try? FileManager.default.removeItem(at: file) }
+    static func delete(_ id: UUID, in file: URL = file) { change(file) { $0.filter { $0.id != id } } }
+    static func clear(_ file: URL = file) { for f in [file] + (Kept.copies(of: file) ?? []) { try? FileManager.default.removeItem(at: f) } }
 
-    private static func write(_ chats: [Chat], _ file: URL) { try? JSONEncoder().encode(chats).write(to: file, options: .atomic) }
+    private static func change(_ file: URL, _ new: ([Chat]) -> [Chat]) {
+        let (old, state): ([Chat], Kept.State) = Kept.open(file)
+        if state != .locked { try? JSONEncoder().encode(new(old)).write(to: file, options: .atomic) }
+    }
 }
 
 /// What the conversation shows: messages, and runs of tool steps folded into one line.

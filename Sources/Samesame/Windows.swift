@@ -9,6 +9,10 @@ import Network
 @Observable @MainActor
 final class Store {
     let persist: Bool
+    /// Where its data is; nil = nowhere.
+    let dir: URL?
+    /// How the files in it were read.
+    @ObservationIgnored var files: [String: Kept.State] = [:]
     var tabs: [Tab] = []
     var folders: [Folder] = []
     var profiles: [Profile] = []
@@ -33,7 +37,7 @@ final class Store {
     var frontID: UUID?
     var front: Browser { windows.first { $0.id == frontID } ?? windows[0] }
 
-    @ObservationIgnored lazy var historyStore = HistoryStore(path: persist ? Browser.dir.appending(path: "history.db").path : ":memory:")
+    @ObservationIgnored lazy var historyStore = HistoryStore(path: dir?.appending(path: "history.db").path ?? ":memory:")
     @ObservationIgnored var agentsRest: Task<Void, Never>?
     @ObservationIgnored var unclaimed: [Tab.ID: Handoff] = [:]
     var agentAllowedHosts: Set<String> = [] { didSet { if persist { UserDefaults.standard.set(agentAllowedHosts.sorted(), forKey: "agentAlways") } } }
@@ -44,8 +48,9 @@ final class Store {
     @ObservationIgnored var openWindow: ((UUID?) -> Void)?
     @ObservationIgnored var quitting = false
 
-    init(persist: Bool) {
+    init(persist: Bool, dir: URL? = nil) {
         self.persist = persist
+        self.dir = dir ?? (persist ? Browser.dir : nil)
         guard persist else { return }
         agentAllowedHosts = Set(UserDefaults.standard.stringArray(forKey: "agentAlways") ?? [])
         agentNever = Set(UserDefaults.standard.stringArray(forKey: "agentNever") ?? [])
