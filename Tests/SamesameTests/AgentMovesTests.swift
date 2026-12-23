@@ -132,4 +132,31 @@ extension AgentReachTests {
         await #expect { try await call("drag", ["from": "Plain", "to": way]) } throws: { "\($0)".contains("not done: there it would be let go on “Purchase”") }
         #expect(b.agentApprovals.isEmpty && t.webView.title?.contains("DROP") != true)
     }
+
+    @Test func consoleOfItsOwnTabs() async throws {
+        let html = """
+            <script>console.log('chatter'); console.warn('old call', { a: 1 }); for (const _ of [1, 2, 3]) console.error('again'); setTimeout(() => missing(), 0); Promise.reject(new Error('no luck')); document.title = '' + console.error</script>
+            """
+        func load(_ s: String, _ base: String) async throws -> (Samesame.Tab, String) {
+            let (t, call) = try await open("<p>empty")
+            t.webView.loadHTMLString(s, baseURL: URL(string: base))
+            _ = try await until { ((try? await call("text", ["console": true])) ?? "").contains("no luck") }
+            return (t, try await call("text", ["console": true]))
+        }
+        // Where a page is being built: all of it.
+        let (_, mine) = try await load(html, "http://localhost:1/")
+        #expect(mine.contains("warning: old call {\"a\":1}\nerror: again (3 times)\n") && mine.contains("missing") && mine.contains("no luck") && !mine.contains("chatter"), "\(mine)")
+        // Elsewhere what nobody caught, and nothing the site could tell it by.
+        let (t, site) = try await load(html, "https://site.example/")
+        #expect(site.contains("missing") && site.contains("no luck") && !site.contains("old call") && !site.contains("again"), "\(site)")
+        #expect(t.webView.title?.contains("[native code]") == true)
+        #expect(try await t.webView.evaluateJavaScript("typeof __ssLog") as? String == "undefined")
+        // Ordinary tabs don't have it at all.
+        let own = Samesame.Tab(url: nil, lazy: true)
+        #expect(!own.webView.configuration.userContentController.userScripts.contains { $0.source.contains("__ssLog") })
+        own.unload()
+        t.agent = false
+        Agent.lend(t, to: Agent.session)
+        await #expect { try await Agent.gated("text", ["console": true, "tab": t.num]) } throws: { "\($0)".contains("only in tabs of your own") }
+    }
 }

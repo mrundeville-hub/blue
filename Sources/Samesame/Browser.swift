@@ -158,7 +158,7 @@ final class Tab: NSObject, Identifiable {
         wv.isInspectable = true
         wv.uiDelegate = self
         wv.navigationDelegate = self
-        if agent { loads.watch(wv) }
+        if agent { loads.watch(wv); PageConsole.listen(config.userContentController) }
         observers = [
             wv.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync(); self?.settle(.milliseconds(500), again: false) } },
             wv.observe(\.url) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },

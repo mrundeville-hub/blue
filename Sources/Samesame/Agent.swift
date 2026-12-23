@@ -539,7 +539,7 @@ enum Agent {
             return ("there. " + summary(t) + "\n\n" + ((try? await page(t, "return changes()")) as? String ?? ""), nil)
         case "text":
             let t = try tab()
-            return (try await text(t, args), nil)
+            return (args["console"] as? Bool == true ? try await PageConsole.read(t) : try await text(t, args), nil)
         case "eval":
             let t = try tab()
             let code = try string("code")
