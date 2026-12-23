@@ -188,6 +188,7 @@ struct WebsitesSettings: View {
     @AppStorage(Prefs.fixedFont) private var fixed = ""
     @AppStorage(Prefs.smooth) private var smooth = true
     @AppStorage(Prefs.videoTranslation) private var videos = true
+    @AppStorage(Prefs.videosAlways) private var videosAlways = false
     @State private var permissions = SitePermissions.all
     private static let families = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
     private static let monospaced = families.filter { NSFont(name: $0, size: 12)?.isFixedPitch == true }
@@ -214,9 +215,13 @@ struct WebsitesSettings: View {
                 Toggle(isOn: $smooth) { Named(L("Pages at 120 Hz"), L("Scrolling at your screen's full rate; WebKit's own is 60. Energy Saver turns it off.")) }
                     .onChange(of: smooth) { each { Web.uncapFrames($0, Prefs.fullRefreshRate) } }
                 Toggle(isOn: $videos) {
-                    Named(L("Translate videos"), L("A button on YouTube, Vimeo and others: voice-over and subtitles in your language. Pressing it sends the video's address to Yandex."))
+                    Named(L("Translate videos"), L("A button in the address bar when a video plays on YouTube, Vimeo and others: voice-over and subtitles in your language. Pressing it sends the video's address to Yandex."))
                 }
                 .onChange(of: videos) { Extensions.shared.translateVideos(videos) }
+                if videos {
+                    Toggle(isOn: $videosAlways) { Named(L("Keep the translator ready"), L("Its own button stands on every video from the start. While a page of such a site is open, that takes one more process and tens of megabytes.")) }
+                        .onChange(of: videosAlways) { Extensions.shared.translateVideos(true) }
+                }
             }
             Section("Notifications") {
                 let hosts = permissions.keys.filter { $0.hasSuffix("|\(Notify.kind)") }.sorted()

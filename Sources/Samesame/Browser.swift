@@ -87,8 +87,11 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var onDialog: [UUID: () -> Void] = [:]
     /// Why the last page didn't load; shown instead of it.
     var loadError: LoadError?
-    /// On a site of the video translation (Extensions.video).
-    @ObservationIgnored var hasVideos = false
+    /// On a site of the video translation, or with a frame of one, and whether it was asked for here (Extensions.video).
+    var hasVideos = false
+    var translatesVideos = false
+    /// Blue's own button for it: where a video has started and the extension isn't there with its own.
+    var offersTranslation: Bool { hasVideos && hasMedia && !translatesVideos && !isPrivate && Prefs.translatesVideos && !Prefs.keepsTranslator && !isPlain(url) }
     var pausedByUs = false
     /// The page's color for the address bar (PageColor.swift).
     var themeColor: NSColor?
@@ -299,6 +302,7 @@ final class Tab: NSObject, Identifiable {
         canGoBack = false
         canGoForward = false
         forgetMedia()
+        translatesVideos = false
         translated = false
         translation = nil
         if let homeURL { url = homeURL }
@@ -369,8 +373,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             webView.load(clean)
             return (.cancel, preferences)
         }
-        if action.targetFrame?.isMainFrame != false { hasVideos = false }
-        if !plain { await Extensions.shared.video(action.request.url, in: self) }
+        if !plain { await Extensions.shared.video(action.request.url, in: self, frame: action.targetFrame?.isMainFrame == false) }
         guard action.navigationType == .linkActivated, action.targetFrame?.isMainFrame != false,
               let url = clean?.url ?? action.request.url, let browser else { return go(clean) }
         // ⌘-click and the middle button; with ⇧ the new tab comes to the front.
@@ -421,6 +424,8 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         translated = false
         translation = nil
         forgetMedia()
+        hasVideos = webView.url.map(Extensions.hasVideos) ?? false
+        if !hasVideos { translatesVideos = false }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

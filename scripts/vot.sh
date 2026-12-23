@@ -1,7 +1,8 @@
 #!/bin/sh
 # Updates the built-in video translation: vot.sh <version> <sha256 of vot-extension-chrome.zip from its GitHub release>
 # VOT's own code stays as released, except that its background's `browser.notifications` and `browser.declarativeNetRequest`
-# point at Resources/vot/shim.js (WebKit lacks them), and the manifest starts samesame.js and may message the app.
+# point at Resources/vot/shim.js (WebKit lacks them), and the manifest starts samesame.js,
+# may message the app and lists the scripts of a page in the order they need.
 set -e
 [ $# = 2 ] || { sed -n 2p "$0"; exit 1; }
 cd "$(dirname "$0")/.."
@@ -22,6 +23,8 @@ m = json.load(open(d + "/manifest.json", encoding="utf-8"))
 m["background"] = {"type": "module", "service_worker": "samesame.js"}
 m["permissions"] = sorted(set(m["permissions"]) | {"nativeMessaging"})
 m.pop("update_url", None)
+# Into a page already open WebKit puts them in this order, whatever "run_at" says; content.js needs prelude.js before it.
+m["content_scripts"].sort(key=lambda s: s["run_at"] == "document_end")
 json.dump(m, open(d + "/manifest.json", "w", encoding="utf-8"), ensure_ascii=False)
 PY
 command rm -rf Resources/vot && mv "$TMP/vot" Resources/vot

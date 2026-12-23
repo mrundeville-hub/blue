@@ -29,7 +29,7 @@ enum Prefs {
     static let readerWide = "readerWide"
     static let jsonTree = "jsonTree"
     static let smooth = "smooth120"
-    static let videoTranslation = "videoTranslation"
+    static let videoTranslation = "videoTranslation", videosAlways = "videoTranslationAlways", videoHint = "videoTranslationHint"
     static let littleAnywhere = "littleAnywhere" // the New Little Window keys work in any app
     static let peekKey = "peekKey" // "shift" | "option" | "off"
     static let nestTabs = "nestTabs"
@@ -86,6 +86,7 @@ enum Prefs {
     /// Pages at the screen's own rate (120 Hz) instead of 60; not while saving energy.
     static var fullRefreshRate: Bool { (d.object(forKey: smooth) as? Bool ?? true) && !EnergySaver.active }
     static var translatesVideos: Bool { d.object(forKey: videoTranslation) as? Bool ?? true }
+    static var keepsTranslator: Bool { translatesVideos && d.bool(forKey: videosAlways) }
     static var showsJSONTree: Bool { d.object(forKey: jsonTree) as? Bool ?? true }
 
     /// App appearance: follow macOS, or always light / dark.
