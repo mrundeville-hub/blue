@@ -14,6 +14,7 @@ A light, native web browser for macOS: WebKit, vertical tabs, and a safe way in 
 - **Agents**: Claude Code, Codex and others work in tabs of their own over MCP or the `blue` command. You decide who gets in and how far; banks and the like are closed to them from the start, and they can never pay. The journal keeps what they did and, from the browser's own knowledge, what went to the sites. A run that went well can be repeated without the agent, by hand or at set times: Blue takes the same steps itself, asks again before sending or deleting, and stops where a page has changed.
 - **Unfinished text**: if a page is lost with something you typed, Blue offers it when you open the page again.
 - **First time here**: on a sign-in page whose address is made to look like a site you use (paypa1.com), Blue says which one you usually go to. Worked out on your Mac.
+- **Codes from mail**: when webmail in a tab notifies you of a sign-in code, a click on the field that asks for it offers it. Forgotten after five minutes or once used.
 - **When a site looks broken**: one click opens it without anything Blue changes, and one brings it all back.
 - English and Russian.
 

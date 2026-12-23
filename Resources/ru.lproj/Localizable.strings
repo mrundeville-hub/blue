@@ -1500,3 +1500,5 @@
 "You usually go to %@. This is %@." = "Обычно вы ходите на %@. А это %@.";
 "You usually go to **%@**." = "Обычно вы ходите на **%@**.";
 "This is **%@**." = "А это **%@**.";
+"Click the field for the code from %@" = "Щёлкните поле: есть код с %@";
+"Code %@ from %@" = "Код %@ с %@";

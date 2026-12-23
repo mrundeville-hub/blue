@@ -45,7 +45,7 @@ enum FirstTime {
                                                                     "aaaeoooppccyyxxkkmtthnrbbiiiijsqwwhdllvvnouggod"))
 
     /// What pretenders put beside a name, with or without a hyphen.
-    private static let extras = ["login", "signin", "secure", "security", "verify", "verification", "support", "account", "accounts", "auth", "update", "wallet", "help", "service", "official", "id", "my"]
+    static let extras = ["login", "signin", "secure", "security", "verify", "verification", "support", "account", "accounts", "auth", "update", "wallet", "help", "service", "official", "id", "my"]
 
     /// Which of `known` (the most visited first) `host` could be taken for. Whoever calls knows that the user hasn't been there.
     static func mistaken(_ host: String, for known: [Site]) -> Site? {

@@ -78,7 +78,7 @@ import WebKit
 }
 
 /// A page with our scripts, in a window off the screen, and answers given by the test.
-@MainActor private final class Page: NSObject, WKScriptMessageHandlerWithReply {
+@MainActor final class Page: NSObject, WKScriptMessageHandlerWithReply {
     let view: WKWebView, window: NSWindow
     let reply: (Any) -> Any?
 

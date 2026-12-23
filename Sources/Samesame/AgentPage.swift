@@ -240,10 +240,10 @@ extension Agent {
     const signedIn = () => [...document.querySelectorAll('a, button, form, [role=menuitem], meta[name=user-login]')].some(e => e.tagName === 'META' ? !!e.content
       : /log-?_?out|sign-?_?out|log off|вый(ти|ход)|abmelden|cerrar sesi|déconnexion|esci|ログアウト|退出登录|로그아웃/i.test([e.getAttribute('href'), e.getAttribute('action'), e.getAttribute('aria-label'), e.textContent.length < 40 ? e.textContent : ''].join(' ').replace(/\s+/g, ' ').replace(/\b(log|sign) (out)\b/gi, '$1$2'))
         || /^Google Account:/.test(e.getAttribute('aria-label') || ''));
-    const isCode = el => el.autocomplete === 'one-time-code' || /\b(otp|totp|2fa|mfa)\b|(verification|security|sms|one.?time).?code/i.test(hints(el));
+    const isCode = el => el.autocomplete === 'one-time-code' || /\b(otp|totp|2fa|mfa)\b|(verification|security|sms|one.?time).?code|код (подтвержд|из )/i.test(hints(el));
     const isSecret = el => {
       if (el.tagName !== 'INPUT' || !/^(password|text|tel|number|email|search|url)$/.test(el.type)) return false;
-      if (el.type === 'password' || S.secrets.has(el) || /password/.test(el.autocomplete) || /passw|passphrase|парол/i.test(hints(el))) return keep(el);
+      if (el.type === 'password' || S.secrets.has(el) || el.__ssCode || /password/.test(el.autocomplete) || /passw|passphrase|парол/i.test(hints(el))) return keep(el);
       return S.values.has(el.value) || isCode(el) || /^cc-(number|csc)$/.test(el.autocomplete) || /\bcard ?(number|no)\b|\b(cvc|cvv|csc)\d?\b|номер карты/i.test(hints(el));
     };
     // …nor characters nobody sees, which can spell out orders to an agent.
