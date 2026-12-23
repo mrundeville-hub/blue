@@ -121,7 +121,7 @@ enum ClaudeAPI {
             "description": t.about,
             "input_schema": [
                 "type": "object",
-                "properties": Dictionary(uniqueKeysWithValues: t.params.map { ($0, ["type": CLI.types[$0] ?? "string"]) }),
+                "properties": Dictionary(uniqueKeysWithValues: t.params.map { ($0, CLI.property($0)) }),
                 "required": t.required,
             ] as [String: Any],
         ]

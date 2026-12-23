@@ -183,7 +183,7 @@ enum Agent {
     /// send/delete-like actions and submits, asked every time; in the user's tabs reading is asked once
     /// per site and every change; scripts are always asked.
     static func approvalNeeded(_ tool: String, _ args: [String: Any]) async throws -> Question? {
-        guard acts.contains(tool) || moves.contains(tool) || reads.contains(tool) else { return nil }
+        guard acts.contains(tool) || moves.contains(tool) || reads.contains(tool), tool != "upload" else { return nil } // it asks by itself, every time
         let t = try target(args), host = place(t)
         if reads.contains(tool) { return t.agent || t.lent[session] == host || mode == .rarely ? nil : Question(what: L("read your tab “\(String(t.displayTitle.prefix(60)))”"), host: host, always: true, detail: nil) }
         if moves.contains(tool) {
@@ -271,6 +271,12 @@ enum Agent {
         return raw.mapValues { ($0 as? String) ?? "\($0)" }
     }
 
+    /// Several names in one parameter: a list, the same as JSON text (from the command line), or just one.
+    static func list(_ v: Any?) -> [String] {
+        guard let s = v as? String, !s.isEmpty else { return [] }
+        return (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String] ?? [s]
+    }
+
     /// Every agent call goes through here: noted in the journal, whatever becomes of it.
     static func gated(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
         if tool != "open" { await wake(args) }
@@ -302,8 +308,8 @@ enum Agent {
         try checkLevel(tool, on: tab)
         if tool == "eval", !scripts { throw AgentError("The user has turned agents' scripts off. Use snapshot, text, click and type.") }
         // A control named by its text becomes a ref first, so what the user approves is what gets clicked.
-        if ["click", "type", "press", "hover"].contains(tool), let name = args["ref"] as? String, !name.isEmpty {
-            args["ref"] = try await locate(try target(args), name, field: tool == "type" || tool == "press").ref
+        if ["click", "type", "press", "hover", "upload"].contains(tool), let name = args["ref"] as? String, !name.isEmpty {
+            args["ref"] = try await locate(try target(args), name, field: tool == "type" || tool == "press", anything: tool == "upload").ref
         }
         guard !mute.contains(session) else { throw AgentError("no tools here: answer from the text you were given") }
         if tool == "every" { return (try await Routines.add(args["when"] as? String ?? "", args["task"] as? String ?? "", watch: args["watch"] as? Bool == true), nil) }
@@ -447,6 +453,8 @@ enum Agent {
             await remember(t)
             try await point(t, tool == "click" ? .click : .move, at.frame, at.ref)
             return (await outcome(t, tool == "click" ? "clicked." : "hovering.", since: before, in: at.frame), nil)
+        case "upload":
+            return (try await upload(try tab(), try string("ref"), args["files"] as? [String] ?? list(args["files"])), nil)
         case "type":
             let t = try tab(), before = mark(t), submit = args["submit"] as? Bool ?? false, at = try await locate(t, try string("ref"))
             await remember(t)

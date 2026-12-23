@@ -267,6 +267,7 @@ extension Agent {
       if (role === 'heading' && /^h\d$/.test(tag)) return `${tag} "${name}"`;
       let s = `[${refOf(el)}] ${role} "${name}"`;
       if (['textbox', 'select', 'combobox', 'searchbox'].includes(role)) s += ` value="${isSecret(el) ? (el.value ? '••' : '') : String(el.value ?? el.innerText ?? '').slice(0, 60)}"`;
+      if (el.type === 'file' && el.files?.length) s += ` value="${[...el.files].map(f => f.name).join(', ').slice(0, 60)}"`;
       if (el.checked || el.getAttribute('aria-checked') === 'true') s += ' checked';
       if (el.getAttribute('aria-expanded') === 'true') s += ' expanded';
       if (el.disabled) s += ' disabled';
@@ -347,6 +348,16 @@ extension Agent {
       for (const fits of levels) { const hits = all.filter(([, n]) => fits(n)), right = hits.filter(([el]) => !isField(el)); if (hits.length) return found(!field && right.length ? right : hits, !field); }
       return { right: false, refs: [] };
     };
+    // Words that stand somewhere on the page, on a control or not: refs of the smallest boxes with them.
+    const seekWords = name => {
+      const want = clean(name).toLowerCase(), hits = [new Set(), new Set(), new Set()];
+      for (const root of roots()) for (let n, w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); n = w.nextNode();) {
+        const s = clean(n.nodeValue).toLowerCase(), e = n.parentElement;
+        if (e && s.includes(want) && !/^(SCRIPT|STYLE|NOSCRIPT)$/.test(e.tagName) && shown(e)) hits[s === want ? 0 : s.startsWith(want) ? 1 : 2].add(e);
+      }
+      const found = hits.find(h => h.size) || [];
+      return { right: true, refs: [...found].map(refOf) };
+    };
     const up = e => e.parentNode || e.host; // out of a shadow root too
     const inside = (e, box) => { for (; e; e = up(e)) if (e === box) return true; return false; };
     const hitAt = (x, y) => { let e = document.elementFromPoint(x, y); for (let i; e?.shadowRoot && (i = e.shadowRoot.elementFromPoint(x, y)) && i !== e;) e = i; return e; };
@@ -358,7 +369,7 @@ extension Agent {
       if (kind === 'click') {
         // These open macOS panels, which an agent can't see into.
         if (el.tagName === 'SELECT') return { refuse: `a list: use type with the option's text. Options: ` + [...el.options].slice(0, 30).map(o => clean(o.text)).join(', ') };
-        if (el.type === 'file') return { refuse: 'choosing a file is up to the user: ask them, and use show to give them this tab' };
+        if (el.type === 'file') return { refuse: 'a file field: use upload, with the path of a file the user named' };
         if (['date', 'time', 'datetime-local', 'month', 'week', 'color'].includes(el.type)) return { refuse: `a ${el.type} field: use type with a value like ${{ date: '2026-12-31', time: '14:30', color: '#ff0000' }[el.type] || 'its HTML format'}` };
       }
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -423,6 +434,18 @@ extension Agent {
       const root = el.closest('form,[role=dialog],dialog') || [1, 2, 3, 4, 5, 6].reduce((n, _) => n && !n.querySelector('textarea,[contenteditable=""],[contenteditable=true]') ? n.parentElement : n, el) || document.body;
       return [...root.querySelectorAll('input,textarea,select,[contenteditable=""],[contenteditable=true]')].filter(e => isField(e) && shown(e) && !isSecret(e) && !['checkbox', 'hidden', 'file'].includes(e.type))
         .map(e => [nameOf(e), (e.isContentEditable ? e.innerText : e.tagName === 'SELECT' ? e.selectedOptions[0]?.text : e.value) || '']).filter(x => x[1].trim()).map(x => (x[0] ? x[0] + ': ' : '') + x[1].trim()).join('\n').slice(0, 4000);
+    };
+    // How a file gets in here: the file field itself, one behind a label or inside the box, a button that opens the file chooser, or a place files are dropped on.
+    // `sends`: the buttons its form goes off with.
+    const intake = el => {
+      const isFile = e => e?.localName === 'input' && e.type === 'file', inner = [...el.querySelectorAll('input[type=file]')], label = el.closest('label');
+      const field = isFile(el) ? el : isFile(label?.control) ? label.control : inner.length === 1 ? inner[0] : null, box = (field || el).closest('form,[role=dialog],dialog');
+      const out = { how: field ? 'field' : el.closest(pressed + ',a,summary') || hand(el) ? 'button' : 'area', name: nameOf(el).slice(0, 60) || (field ? nameOf(field).slice(0, 60) : ''), form: box ? drafted(el) : '',
+        sends: box ? [...new Set([...(field?.form?.elements || []), ...box.querySelectorAll(pressed)])].filter(e => e.matches(pressed) && e !== el).slice(0, 20).map(names) : [] };
+      if (!field) return out;
+      if (field.disabled) out.refuse = `${line(field)} is disabled`;
+      if (field.webkitdirectory) out.refuse = 'this field takes a whole folder: that is up to the user, call handoff';
+      return { ...out, field: refOf(field), multiple: field.multiple, accept: field.accept };
     };
     const suggests = el => isSearch(el) || el.getAttribute('role') === 'combobox' || !!el.getAttribute('aria-autocomplete') || !!el.list;
     // The text of `root` as a person sees it, laid out like innerText. Words that are there but can't be seen (transparent, tiny,

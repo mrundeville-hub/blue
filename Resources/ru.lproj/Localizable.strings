@@ -139,7 +139,7 @@
 "Ask the Agent" = "Спросить агента";
 "Ask when it comes again" = "Спросить, когда придёт снова";
 "Ask where to save each file" = "Спрашивать, куда сохранять каждый файл";
-"Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, signing in, and taking what it read on a site of yours to another site. Never shown to it: private tabs, passwords, one-time codes, card numbers and files on this Mac." = "Агент никогда не платит, не заказывает и не оформляет подписки, и разрешить это нельзя: он останавливается и оставляет шаг вам. Во всех трёх спрашивается: запуск скриптов, вставка из буфера, сохранение файлов, вход и перенос прочитанного на вашем сайте на другой сайт. Никогда не показывается: приватные вкладки, пароли, одноразовые коды, номера карт и файлы этого Mac.";
+"Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, giving a site a file of yours, signing in, and taking what it read on a site of yours to another site. Never shown to it: private tabs, passwords, one-time codes and card numbers. Never given to a site: keys, hidden files and what is in Library." = "Агент никогда не платит, не заказывает и не оформляет подписки, и разрешить это нельзя: он останавливается и оставляет шаг вам. Во всех трёх спрашивается: запуск скриптов, вставка из буфера, сохранение файлов, передача сайту вашего файла, вход и перенос прочитанного на вашем сайте на другой сайт. Никогда не показывается: приватные вкладки, пароли, одноразовые коды и номера карт. Никогда не передаётся сайту: ключи, скрытые файлы и то, что лежит в Библиотеке.";
 "Asked to %@" = "Спросил разрешения: %@";
 "Asking the agent for its models…" = "Узнаём у агента его модели…";
 "Asking the agent…" = "Спрашиваем агента…";
@@ -1386,3 +1386,11 @@
 "Blue couldn't read them from the Keychain, so changes here aren't kept. Quit Blue and open it again." = "Blue не смог прочитать их из Связки ключей, поэтому изменения здесь не сохраняются. Закройте Blue и откройте снова.";
 "A tab with unfinished text stays" = "Вкладка с недописанным текстом осталась";
 "A page with unfinished text moved to this window" = "Страница с недописанным текстом перешла в это окно";
+"give this site a file from your Mac, through %@ in tab %lld" = "передать этому сайту файл с вашего Mac через %@ во вкладке %lld";
+"give this site %lld files from your Mac, through %@ in tab %lld" = "передать этому сайту файлы с вашего Mac (%lld) через %@ во вкладке %lld";
+"a field without a name" = "поле без названия";
+"The site is part of a page of %@." = "Этот сайт встроен в страницу %@.";
+"Already filled in there:" = "Там уже заполнено:";
+"Giving the page a file" = "Передаёт странице файл";
+"Gave the page a file: %@" = "Передал странице файл: %@";
+"giving it files from your Mac" = "передача файлов с вашего Mac";

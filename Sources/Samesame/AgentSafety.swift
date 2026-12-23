@@ -9,16 +9,17 @@ import WebKit
 // - private tabs don't exist for it; the user's tabs open to it after a yes, or when the user brings them to the chat;
 // - passwords, codes and card numbers leave the page as dots (`veil` in the page library, `hidingSecrets` for pictures);
 // - paying, ordering and subscribing are refused, whatever the settings and without a question: they are the user's own (`refusePaying`);
+// - files of the user's go to a page only after a yes to each call, and private ones never (AgentFiles.swift);
 // - sending and deleting is judged by what a control does, not only by its label, and asked every time;
 // - an agent Blue starts runs in a macOS sandbox without the user's files, keys or other apps.
 
 extension Agent {
     /// What to ask the user. `always`: the answer may be kept for the site. `detail`: the whole script or CSS.
-    /// `kind`: use, submit, send, delete, script, download or carry; answers are kept for a site and a kind.
+    /// `kind`: use, submit, send, delete, script, upload, download or carry; answers are kept for a site and a kind.
     struct Question { let what: String, host: String, always: Bool, detail: String?; var kind = "use" }
 
     static let reads: Set = ["snapshot", "text", "screenshot", "wait", "hover"], moves: Set = ["navigate", "back", "close"]
-    static let acts: Set = ["click", "type", "fill", "press", "dialog", "eval", "boost"]
+    static let acts: Set = ["click", "type", "fill", "press", "dialog", "eval", "boost", "upload"]
 
     static func place(_ t: Tab) -> String { t.url?.host() ?? L("this page") }
 

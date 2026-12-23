@@ -27,6 +27,7 @@ struct AgentStep: Identifiable {
         case "press": L("Pressed \(what)")
         case "fill": none ? L("Filled in a form") : L("Filled in: \(what)")
         case "sign_in": L("Signed in")
+        case "upload": L("Gave the page a file: \(what)")
         case "handoff": none ? L("Left the page to you") : L("Left the page to you: \(what)")
         case "dialog": none ? L("Answered the page") : L("Answered the page: “\(what)”")
         case "eval": L("Ran a script")
@@ -42,7 +43,7 @@ enum Journal {
     /// 0: nothing is kept.
     static var days: Int { UserDefaults.standard.object(forKey: daysKey) as? Int ?? 90 }
     private static let reads: Set = ["snapshot", "text", "screenshot"]
-    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost"]
+    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload"]
     /// The page a conversation read last: looking at it again isn't a new step.
     static var lastRead: [String: String] = [:]
 
@@ -63,6 +64,7 @@ enum Journal {
             let key = args["key"] as? String ?? ""
             s.what = tool == "press" ? key + (name.isEmpty ? "" : " (\(name))") : name
         case "fill": s.what = ((try? Agent.fields(args)) ?? [:]).keys.filter { $0.wholeMatch(of: /(f\d+)?e\d+/) == nil }.sorted().joined(separator: ", ")
+        case "upload": s.what = (args["files"] as? [String] ?? Agent.list(args["files"])).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
         case "handoff": s.what = args["reason"] as? String ?? ""
         case "dialog": s.what = String((tab?.dialog?.message ?? "").prefix(120))
         default: break

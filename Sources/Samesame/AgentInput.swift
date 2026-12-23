@@ -7,7 +7,11 @@ import WebKit
 
 @MainActor
 enum Input {
-    enum Mouse { case move, click }
+    enum Mouse {
+        case move, click
+        /// Files let go over it.
+        case drop([URL])
+    }
     /// These events are an agent's, not the user's.
     private(set) static var sending = false
 
@@ -23,9 +27,19 @@ enum Input {
                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: type == .leftMouseDown ? 1 : 0)
         }
         if let e = event(.mouseMoved, 0) { view.mouseMoved(with: e) }
-        guard kind == .click, let down = event(.leftMouseDown, 1), let up = event(.leftMouseUp, 1) else { return }
+        guard case .click = kind, let down = event(.leftMouseDown, 1), let up = event(.leftMouseUp, 1) else { return }
         view.mouseDown(with: down)
         view.mouseUp(with: up)
+    }
+
+    /// Files dropped at a point; false = the page doesn't take them there.
+    static func drop(_ files: [URL], _ view: WKWebView, x: Double, y: Double, width: Double) async -> Bool {
+        guard view.window != nil, width > 0 else { return false }
+        let board = NSPasteboard.withUniqueName() // the user's own stay as they are
+        board.writeObjects(files as [NSURL])
+        defer { Task { try? await Task.sleep(for: .seconds(5)); board.releaseGlobally() } } // the page reads it in its own time
+        let scale = view.bounds.width / width, drag = PageDrag(view, board, at: view.convert(NSPoint(x: x * scale, y: y * scale), to: nil))
+        return await drag.over() && drag.drop()
     }
 
     private static let named: [String: (Int, String)] = [
@@ -77,6 +91,41 @@ enum Input {
     }
 }
 
+/// A drag inside one page that the user's pointer knows nothing of: this is what macOS would tell the web view about it.
+@MainActor
+final class PageDrag: NSObject, @MainActor NSDraggingInfo {
+    private let view: WKWebView
+    let draggingPasteboard: NSPasteboard
+    var draggingLocation: NSPoint
+    private var entered = false
+
+    init(_ view: WKWebView, _ board: NSPasteboard, at: NSPoint) { (self.view, draggingPasteboard, draggingLocation) = (view, board, at) }
+
+    /// Stays at a point until the page has said whether it takes this here: its answer to one step comes with a later one.
+    func over() async -> Bool {
+        for _ in 0..<10 {
+            _ = entered ? view.draggingUpdated(self) : view.draggingEntered(self)
+            entered = true
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        return !view.draggingUpdated(self).isEmpty
+    }
+
+    func drop() -> Bool { view.prepareForDragOperation(self) && view.performDragOperation(self) }
+
+    var draggingDestinationWindow: NSWindow? { view.window }
+    var draggingSourceOperationMask: NSDragOperation { .every }
+    var draggedImageLocation: NSPoint { draggingLocation }
+    var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { ObjectIdentifier(self).hashValue }
+    var draggingFormation = NSDraggingFormation.default, animatesToDestination = false, numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func resetSpringLoading() {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
 /// A confirm() or prompt() waiting in a tab an agent works in: the page is frozen until it's answered.
 @MainActor
 final class PageDialog {
@@ -113,13 +162,14 @@ extension Agent {
 
     struct Frame { let info: WKFrameInfo, tag: String, path: [Int] }
 
-    /// Where a control is: its frame (nil = the page itself) and its ref there.
-    static func locate(_ t: Tab, _ target: String, field: Bool = false) async throws -> (frame: Frame?, ref: String) {
+    /// Where a control is: its frame (nil = the page itself) and its ref there. `anything`: else whatever says these words.
+    static func locate(_ t: Tab, _ target: String, field: Bool = false, anything: Bool = false) async throws -> (frame: Frame?, ref: String) {
         if let m = target.wholeMatch(of: /(f\d+)?e\d+/) {
             guard let tag = m.1 else { return (nil, target) }
             guard let f = await frames(t).first(where: { $0.tag == tag }) else { throw AgentError("\(target) is no longer on the page; take a snapshot") }
             return (f, target)
         }
+        let anything = anything && (t.agent || t.lent[session] == place(t) || mode == .rarely) // what a tab of the user's says is told after a yes
         // Pages go on building themselves after they become readable: a control that isn't there yet
         // (or a field that is still only its button) gets a moment.
         let deadline = Date.now + 2.5
@@ -129,7 +179,7 @@ extension Agent {
             var right = false
             found = []
             for f in [nil] + (await frames(t)).map(Optional.some) {
-                guard let hit = (try? await page(t, "return seek(name, field)", ["name": target, "field": field], in: f)) as? [String: Any],
+                guard let hit = (try? await page(t, "const hit = seek(name, field); return hit.refs.length || !anything ? hit : seekWords(name)", ["name": target, "field": field, "anything": anything], in: f)) as? [String: Any],
                       let refs = hit["refs"] as? [String], !refs.isEmpty else { continue }
                 found += refs.map { (f, $0) }
                 right = right || hit["right"] as? Bool == true
@@ -150,20 +200,21 @@ extension Agent {
 
     // MARK: Pointer
 
-    /// Brings the control into view, checks nothing lies over it, and moves or clicks there.
-    static func point(_ t: Tab, _ kind: Input.Mouse, _ frame: Frame?, _ ref: String) async throws {
+    /// Brings the control into view, checks nothing lies over it, and moves, clicks or drops there. false = it doesn't take what was dropped.
+    @discardableResult static func point(_ t: Tab, _ kind: Input.Mouse, _ frame: Frame?, _ ref: String) async throws -> Bool {
         // Something passing over it (a closing menu, a fading overlay) gets a second to go.
-        var aimed: [String: Any]?
+        var aimed: [String: Any]?, click = false
+        if case .click = kind { click = true }
         for attempt in 0..<10 {
-            aimed = try await page(t, "return aim(find(ref), kind)", ["ref": ref, "kind": kind == .click ? "click" : "move"], in: frame) as? [String: Any]
+            aimed = try await page(t, "return aim(find(ref), kind)", ["ref": ref, "kind": click ? "click" : "move"], in: frame) as? [String: Any]
             guard aimed?["covered"] as? Bool == true, attempt < 9 else { break }
             try await Task.sleep(for: .milliseconds(100))
         }
-        guard let spot = aimed else { return }
+        guard let spot = aimed else { return false }
         if let why = spot["refuse"] as? String { throw AgentError(why) }
         guard spot["script"] as? Bool != true, var x = spot["x"] as? Double, var y = spot["y"] as? Double, var width = spot["w"] as? Double else {
-            if kind == .click { _ = try await page(t, "find(ref).click()", ["ref": ref], in: frame) } // nothing to point at (0 × 0, hidden input)
-            return
+            if click { _ = try await page(t, "find(ref).click()", ["ref": ref], in: frame) } // nothing to point at (0 × 0, hidden input)
+            return click
         }
         // A frame's own coordinates → the page's: add where each frame sits in the one around it.
         if let frame {
@@ -176,15 +227,17 @@ extension Agent {
                 (x, y, width) = (ox, oy, w)
             }
         }
+        if case .drop(let files) = kind { return await Input.drop(files, t.webView, x: x, y: y, width: width) }
         Input.mouse(kind, t.webView, x: x, y: y, width: width)
-        guard kind == .click else { return }
+        guard click else { return true }
         // The event crosses to the page's process. If no click arrived there, it's safe to click by script instead.
         for _ in 0..<20 {
-            if t.dialog != nil { return }
-            guard let landed = try? await page(t, "return S.landed", in: frame) as? Bool else { return } // the page is already leaving
-            if landed { return }
+            if t.dialog != nil { return true }
+            guard let landed = try? await page(t, "return S.landed", in: frame) as? Bool else { return true } // the page is already leaving
+            if landed { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
         _ = try? await page(t, "find(ref).click()", ["ref": ref], in: frame)
+        return true
     }
 }

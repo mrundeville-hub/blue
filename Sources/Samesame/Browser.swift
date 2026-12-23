@@ -76,6 +76,9 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var frameCount = 0
     /// What the agent should hear with its next answer: alerts, tabs that opened, files the page asked for.
     @ObservationIgnored var notes: [String] = []
+    /// Files the user let an agent give this page, and what answers its next file chooser with them (AgentFiles.swift).
+    @ObservationIgnored var given: [GivenFiles] = []
+    @ObservationIgnored var chooser: ((WKOpenPanelParameters, WKFrameInfo) -> [URL]?)?
     @ObservationIgnored var dialog: PageDialog? { didSet { if dialog != nil { for f in Array(onDialog.values) { f() } } } }
     @ObservationIgnored var onDialog: [UUID: () -> Void] = [:]
     /// Why the last page didn't load; shown instead of it.
@@ -287,6 +290,7 @@ final class Tab: NSObject, Identifiable {
         _webView = nil
         icon = icon?.first
         cutOff = nil
+        given = []
         isLoaded = false
         isLoading = false
         canGoBack = false
@@ -531,7 +535,8 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
-        if Stage.holds(webView) { notes.append("The page asked for a file. That is up to the user: ask them, and use show to give them this tab."); return nil }
+        if let chooser { return chooser(parameters, frame) }
+        if Stage.holds(webView) { notes.append("The page asked for a file: call upload with this control and the path of a file the user named."); return nil }
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.canChooseDirectories = parameters.allowsDirectories
