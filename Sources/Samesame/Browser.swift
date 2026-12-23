@@ -64,6 +64,8 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var touched: String?
     @ObservationIgnored var preferences: WKWebpagePreferences?
     @ObservationIgnored var coming: WKWebpagePreferences?
+    /// Typed into a sign-in form, until it is known whether it worked (Passwords.swift).
+    @ObservationIgnored var signIn: Passwords.Attempt?
     @ObservationIgnored private var crashes: [Date] = []
     /// Where the text last taken from the page was selected; nil = the page itself.
     @ObservationIgnored var selectionFrame: WKFrameInfo?
@@ -386,6 +388,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         browser?.didVisit(self)
+        if signIn != nil { Task { await signedIn() } }
         learnFavicon()
         lookAtTop(after: 0.2)
         Task { try? await Task.sleep(for: .seconds(2)); lookAtTop(after: 0) } // apps draw themselves after loading
@@ -430,6 +433,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func webViewDidClose(_ webView: WKWebView) {
         if let then = leaving { leaving = nil; return then(true) }
         if left { left = false; return } // already dealt with
+        if signIn != nil { Task { [window = webView.window] in await offerToSave(in: window) } } // a sign-in window that is done
         browser?.shut(self)
     }
 

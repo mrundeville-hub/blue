@@ -317,6 +317,37 @@ import WebKit
         try await show(t, "Inline")
     }
 
+    @Test func passwordIsOfferedAfterSigningIn() async throws {
+        var asked: [String] = []
+        let (saved, never) = (Passwords.saved, UserDefaults.standard.object(forKey: Passwords.neverKey))
+        defer { NSAlert.answer = nil; Passwords.saved = saved; UserDefaults.standard.set(never, forKey: Passwords.neverKey) }
+        Passwords.saved = { _ in nil }
+        NSAlert.answer = { asked.append($0.messageText + " " + $0.informativeText); return .alertSecondButtonReturn }
+        let form = "<form method=post action='/ACTION'><input id=u type=email name=email value='me@a.example'><input id=p type=password name=p value=secret><button type=button id=eye onclick=\"p.type = 'text'\">Show</button><button id=go>In</button></form>"
+        let (p, _, port) = try await serve(["/good": ["<title>Sign in</title>" + form.replacing("ACTION", with: "home")], "/bad": ["<title>Sign in</title>" + form.replacing("ACTION", with: "again")],
+                                            "/home": ["<title>Home</title>welcome"], "/again": ["<title>Again</title>" + form]])
+        defer { p.terminate() }
+        Web.reinstall()
+        let t = Samesame.Tab(url: URL(string: "http://localhost:\(port)/good")!)
+        b.add(t, select: true)
+        try await show(t, "Sign in")
+        _ = try await t.webView.evaluateJavaScript("document.getElementById('eye').click()")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(t.signIn == nil && asked.isEmpty)
+        _ = try await t.webView.evaluateJavaScript("document.getElementById('go').click()")
+        try await show(t, "Home")
+        #expect(try await until { asked == ["Save password for localhost? me@a.example"] })
+        #expect(t.signIn == nil) // nothing is kept after the answer
+        // The site asks again: that wasn't the password.
+        t.load(URL(string: "http://localhost:\(port)/bad")!)
+        try await show(t, "Sign in")
+        _ = try await t.webView.evaluateJavaScript("document.getElementById('go').click()")
+        #expect(try await until { t.signIn != nil })
+        try await show(t, "Again")
+        #expect(try await until { t.signIn == nil })
+        #expect(asked.count == 1)
+    }
+
     @Test func aPageThatKeepsCrashingStops() async throws {
         let (p, seen, port) = try await serve(["/a": ["<title>A</title>"]])
         defer { p.terminate() }

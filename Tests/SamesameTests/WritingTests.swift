@@ -158,6 +158,31 @@ import WebKit
     #expect(shown == ["n": "Yves Klein", "e": "y@k.example", "c": "Nice", "z": "06000", "t": "+33 1"])
 }
 
+/// What the page's side tells about a sign-in form: the pair once it is sent, and when the form is gone.
+@MainActor @Test func signInFormsAreHeard() async throws {
+    var said: [String] = []
+    let page = try await Page(Passwords.script, "ssPassword", """
+        <form id=f onsubmit="return false"><input id=u type=email name=email value="me@a.example"><input id=p type=password value="half">
+        <button id=eye type=button onclick="p.type = p.type == 'text' ? 'password' : 'text'">Show</button><button id=go>Sign in</button></form>
+        """) { m in
+        let m = m as! [String: String]
+        said.append([m["type"], m["user"], m["pass"]].compactMap(\.self).joined(separator: " "))
+        return nil
+    }
+    try await page.run("document.getElementById('eye').click()")
+    #expect(said.isEmpty) // looking at it isn't signing in
+    try await page.run("const p = document.getElementById('p'); p.value = 'whole'; document.getElementById('go').click()")
+    #expect(Set(said) == ["typed me@a.example whole"]) // and it is heard though it shows as text
+    said = []
+    try await page.run("document.getElementById('p').dispatchEvent(new Event('input', { bubbles: true }))")
+    #expect(said == ["wrong"]) // typing again: that wasn't it
+    try await page.run("document.getElementById('go').click()")
+    said = []
+    try await page.run("document.getElementById('f').remove()")
+    for _ in 0..<60 where said.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(said == ["gone"])
+}
+
 @MainActor @Test func snippetsAreTyped() async throws {
     let page = try await Page(Snippets.script, "ssSnippet", "<textarea id=t></textarea><div id=d contenteditable>hi&nbsp;</div>") { m in
         let m = m as! [String: String]

@@ -5,7 +5,7 @@ import SwiftUI
 import WebKit
 
 /// Saved passwords in the login Keychain (internet-password items marked as Blue's).
-/// Submitting a login form offers to save it; clicking into a login field offers to fill it after
+/// Signing in offers to save what was typed, once it has worked; clicking into a login field offers to fill it after
 /// Touch ID / the Mac password. Chrome and Safari CSV exports can be imported (Settings → Passwords).
 @MainActor
 enum Passwords {
@@ -74,6 +74,17 @@ enum Passwords {
 
     static func allowsFill() async -> Bool { if Prefs.on(Prefs.unlockPasswords) { await unlock() } else { true } }
 
+    // MARK: Offer to save
+
+    /// What was typed into a sign-in form. In memory only, for as long as signing in takes.
+    final class Attempt {
+        let login: Login, password: String
+        init(_ login: Login, _ password: String) { (self.login, self.password) = (login, password) }
+    }
+
+    /// What is saved already. Tests answer here instead of the keychain.
+    static var saved: @MainActor (Login) -> String? = password
+
     // MARK: Checkup (Settings → Passwords)
 
     enum Trouble: String { case leaked = "Found in a leak", reused = "Used on other sites too", weak = "Easy to guess" }
@@ -114,9 +125,14 @@ enum Passwords {
       if (window.__ssPw) return; window.__ssPw = true;
       const post = m => window.webkit.messageHandlers.ssPassword.postMessage(m);
       const visible = i => i.getClientRects().length > 0;
-      const passwordIn = root => [...root.querySelectorAll('input[type=password]')].find(visible);
+      // "Show password" makes it a text field: one that was a password field stays one for us.
+      const known = new WeakSet(), secret = i => i.type === 'password' || known.has(i) || i.type === 'text' && /(current|new)-password/.test(i.autocomplete);
+      const passwordIn = root => {
+        for (const i of document.querySelectorAll('input[type=password]')) known.add(i);
+        return [...root.querySelectorAll('input')].find(i => secret(i) && visible(i));
+      };
       const userFor = pw => [...(pw.form || document).querySelectorAll('input')]
-        .filter(i => /^(text|email|tel|)$/.test(i.type) && visible(i) && (i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING))
+        .filter(i => /^(text|email|tel|)$/.test(i.type) && !secret(i) && visible(i) && (i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING))
         .pop() || null;
       // Two-step logins (email first, password on the next page): remember what was typed as the user.
       document.addEventListener('change', e => {
@@ -124,17 +140,34 @@ enum Passwords {
         if (i instanceof HTMLInputElement && /^(text|email)$/.test(i.type) && /user|login|mail|account|identifier/i.test(i.name + i.id + i.autocomplete))
           sessionStorage.setItem('__ssUser', i.value);
       }, true);
-      let sent = '';
-      const capture = root => {
-        const pw = passwordIn(root); if (!pw || !pw.value) return;
-        const u = userFor(pw), user = u ? u.value : (sessionStorage.getItem('__ssUser') || '');
-        if (sent === user + '\\u0000' + pw.value) return;
-        sent = user + '\\u0000' + pw.value;
-        post({ type: 'save', user, pass: pw.value });
+      const typed = root => {
+        const pw = passwordIn(root); if (!pw || !pw.value) return null;
+        const u = userFor(pw);
+        return { pw, as: pw.type, user: u ? u.value : (sessionStorage.getItem('__ssUser') || ''), pass: pw.value };
       };
-      document.addEventListener('submit', e => capture(e.target), true);
-      document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) capture(e.target.form || document); }, true);
-      document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button, input[type=submit], [role=button]'); if (b) capture(b.form || document); }, true);
+      // Blue holds the pair and asks once the sign-in is over: another page came, or here the form went away.
+      let waits = 0;
+      const stop = () => { clearInterval(waits); waits = 0; };
+      const hold = t => {
+        if (!t) return;
+        post({ type: 'typed', user: t.user, pass: t.pass });
+        stop();
+        let looks = 0, gone = 0;
+        waits = setInterval(() => {
+          gone = passwordIn(document) ? 0 : gone + 1;
+          if (gone > 1) { stop(); post({ type: 'gone' }); } else if (++looks > 100) stop();
+        }, 500);
+      };
+      if (window !== top) addEventListener('pagehide', () => { if (waits) post({ type: 'gone' }); });
+      document.addEventListener('focusin', () => passwordIn(document), true);
+      document.addEventListener('input', e => { if (waits && e.target instanceof HTMLInputElement && secret(e.target)) { stop(); post({ type: 'wrong' }); } }, true);
+      document.addEventListener('submit', e => hold(typed(e.target)), true);
+      document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) hold(typed(e.target.form || document)); }, true);
+      document.addEventListener('click', e => {
+        const b = e.target.closest && e.target.closest('button, input[type=submit], [role=button]'), t = typed(b && b.form || document);
+        // Once the page has had the click: a button that shows or hides the password signs nobody in.
+        if (b && t) setTimeout(() => { if (t.pw.type === t.as) hold(t); });
+      }, true);
       const set = (el, v) => {
         if (!el) return;
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v);
@@ -194,32 +227,65 @@ enum Passwords {
     }
 }
 
-/// Save offers and fill requests from `Passwords.script`.
+extension Tab {
+    /// The page or the form that asked for the password is gone. If the site asks for it again, it was the wrong one.
+    func signedIn() async {
+        guard let attempt = signIn else { return }
+        try? await Task.sleep(for: .milliseconds(700)) // the next page draws itself
+        let asks = "[...document.querySelectorAll('input[type=password]')].some(i => i.getClientRects().length > 0 && getComputedStyle(i).visibility !== 'hidden')"
+        let site = registrable(attempt.login.host)
+        for frame in [nil] + (await frameInfos()).filter({ registrable($0.securityOrigin.host) == site }).map(Optional.some) {
+            guard signIn === attempt, isLoaded else { return }
+            if (try? await webView.evaluateJavaScript(asks, in: frame, contentWorld: .defaultClient)) as? Bool == true { signIn = nil; return }
+        }
+        guard signIn === attempt else { return }
+        await offerToSave(in: webView.window)
+    }
+
+    func offerToSave(in window: NSWindow?) async {
+        guard let attempt = signIn else { return }
+        signIn = nil
+        let login = attempt.login, exists = Passwords.saved(login) != nil
+        let alert = NSAlert()
+        alert.messageText = exists ? L("Update the saved password for \(login.host)?") : L("Save password for \(login.host)?")
+        alert.informativeText = login.user
+        alert.addButton(withTitle: exists ? L("Update") : L("Save"))
+        alert.addButton(withTitle: L("Not Now"))
+        if !exists { alert.addButton(withTitle: L("Never for This Site")) }
+        switch await alert.ask(in: window) {
+        case .alertFirstButtonReturn: Passwords.save(login, attempt.password)
+        case .alertThirdButtonReturn: UserDefaults.standard.set(Passwords.never + [login.host], forKey: Passwords.neverKey)
+        default: break
+        }
+    }
+}
+
+/// What was typed and fill requests from `Passwords.script`.
 final class PasswordHandler: NSObject, WKScriptMessageHandlerWithReply {
     @MainActor
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard let m = message.body as? [String: Any], let webView = message.webView,
+        guard let m = message.body as? [String: Any], let webView = message.webView, let tab = (webView as? FocusWebView)?.tab,
               let host = message.frameInfo.securityOrigin.host.nilIfEmpty,
               message.frameInfo.securityOrigin.protocol == "https" || host == "localhost",
               webView.configuration.websiteDataStore.isPersistent, // private tabs: nothing saved
               !Stage.holds(webView) else { return (nil, nil) } // an agent's click in the background; `sign_in` is its way
         switch m["type"] as? String {
-        case "save":
+        case "typed":
             guard Prefs.on(Prefs.offerPasswords), let pass = m["pass"] as? String, !Passwords.never.contains(host) else { return (nil, nil) }
             let login = Passwords.Login(host: host, user: m["user"] as? String ?? "")
-            guard Passwords.password(login) != pass else { return (nil, nil) }
-            let exists = Passwords.password(login) != nil
-            let alert = NSAlert()
-            alert.messageText = exists ? L("Update the saved password for \(host)?") : L("Save password for \(host)?")
-            alert.informativeText = login.user.isEmpty ? "" : login.user
-            alert.addButton(withTitle: exists ? L("Update") : L("Save"))
-            alert.addButton(withTitle: L("Not Now"))
-            if !exists { alert.addButton(withTitle: L("Never for This Site")) }
-            switch await alert.ask(in: webView.window) {
-            case .alertFirstButtonReturn: Passwords.save(login, pass)
-            case .alertThirdButtonReturn: UserDefaults.standard.set(Passwords.never + [host], forKey: Passwords.neverKey)
-            default: break
+            guard Passwords.saved(login) != pass else { return (nil, nil) }
+            let attempt = Passwords.Attempt(login, pass)
+            tab.signIn = attempt
+            Task { [weak tab] in
+                try? await Task.sleep(for: .seconds(60))
+                if tab?.signIn === attempt { tab?.signIn = nil }
             }
+            return (nil, nil)
+        case "wrong": // typed again
+            tab.signIn = nil
+            return (nil, nil)
+        case "gone":
+            await tab.signedIn()
             return (nil, nil)
         case "fill":
             let logins = Prefs.on(Prefs.fillPasswords) ? Passwords.logins(for: host) : []
