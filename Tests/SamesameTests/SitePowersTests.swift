@@ -289,6 +289,51 @@ import WebKit
 
     // MARK: Pages and files
 
+    @Test func attachmentsAreDownloaded() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let (path, asks) = (UserDefaults.standard.object(forKey: Prefs.downloadsPath), UserDefaults.standard.object(forKey: Prefs.askWhereToSave))
+        UserDefaults.standard.set(dir.path, forKey: Prefs.downloadsPath)
+        UserDefaults.standard.set(false, forKey: Prefs.askWhereToSave)
+        defer { UserDefaults.standard.set(path, forKey: Prefs.downloadsPath); UserDefaults.standard.set(asks, forKey: Prefs.askWhereToSave); try? FileManager.default.removeItem(at: dir) }
+        let (p, _, port) = try await serve(["/a": ["<title>A</title><body style='margin:0'><a href=/note target=_blank style='display:block;height:50px'>x</a>"], "/inline": ["Content-Disposition: inline; filename=\"attachment.html\"", "<title>Inline</title>"],
+                                            "/bill": ["Content-Disposition: Attachment; filename=\"bill.html\"", "<title>Ran</title>"], "/note": ["Content-Type: text/plain", "Content-Disposition: attachment", "hello"]])
+        defer { p.terminate() }
+        let t = Samesame.Tab(url: URL(string: "http://127.0.0.1:\(port)/a")!)
+        b.add(t, select: true)
+        try await show(t, "A")
+        for (n, page) in ["bill", "note"].enumerated() {
+            t.load(URL(string: "http://127.0.0.1:\(port)/\(page)")!)
+            #expect(try await until { b.downloads.count == n + 1 && b.downloads[0].done })
+        }
+        #expect(try String(contentsOf: dir.appending(path: "bill.html"), encoding: .utf8) == "<title>Ran</title>")
+        #expect(t.title == "A" && t.loadError == nil)
+        // A tab opened for the file alone closes again, and the file still comes.
+        let w = FrontWindow(t.webView)
+        defer { w.close() }
+        press(t)
+        #expect(try await until { b.downloads.count == 3 && b.downloads[0].done && b.tabs.count == 1 })
+        t.load(URL(string: "http://127.0.0.1:\(port)/inline")!)
+        try await show(t, "Inline")
+    }
+
+    @Test func aPageThatKeepsCrashingStops() async throws {
+        let (p, seen, port) = try await serve(["/a": ["<title>A</title>"]])
+        defer { p.terminate() }
+        let t = Samesame.Tab(url: URL(string: "http://127.0.0.1:\(port)/a")!)
+        b.add(t, select: true)
+        try await show(t, "A")
+        for n in 1...3 {
+            t.webViewWebContentProcessDidTerminate(t.webView)
+            if n < 3 { #expect(try await until { seen.all.filter { $0 == "/a" }.count == n + 1 }); try await show(t, "A") }
+        }
+        #expect(try await until { t.loadError != nil })
+        #expect(t.loadError?.title == "This page keeps crashing")
+        #expect(seen.all.filter { $0 == "/a" }.count == 3)
+        t.reload() // the button
+        #expect(try await until { t.loadError == nil && seen.all.filter { $0 == "/a" }.count == 4 })
+    }
+
     @Test func httpsIsTriedAndPrivacyAsked() async throws {
         for (address, tried) in [("http://example.com/", true), ("http://localhost:3000/", false), ("http://192.168.1.1/", false), ("http://8.8.8.8/", false), ("http://nas.local/", false), ("http://router/", false), ("http://[::1]/", false)] {
             #expect(Samesame.Tab.triesHTTPS(URL(string: address)) == tried, "\(address)")

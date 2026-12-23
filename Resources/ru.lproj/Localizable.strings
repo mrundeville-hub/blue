@@ -1359,6 +1359,8 @@
 "Start page for new tabs" = "Стартовая страница для новых вкладок";
 "The field with your sites, tabs and tasks on a page of its own, not over the one you're on. Without open tabs it is there anyway." = "Строка поиска, ваши сайты, вкладки и задачи на отдельной странице, а не поверх текущей. Когда ни одна вкладка не открыта, она видна и так.";
 "Start Page" = "Стартовая страница";
+"This page keeps crashing" = "Страница всё время падает";
+"Blue stopped loading it again by itself." = "Blue больше не перезагружает её сам.";
 "No app on this Mac opens “%@” links" = "На этом Mac нет программы для ссылок «%@»";
 "Blue doesn't open “%@” links" = "Blue не открывает ссылки «%@»";
 "Open this link in %@?" = "Открыть ссылку в программе «%@»?";

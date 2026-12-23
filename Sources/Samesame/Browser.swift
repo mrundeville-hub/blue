@@ -64,6 +64,7 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var touched: String?
     @ObservationIgnored var preferences: WKWebpagePreferences?
     @ObservationIgnored var coming: WKWebpagePreferences?
+    @ObservationIgnored private var crashes: [Date] = []
     /// Where the text last taken from the page was selected; nil = the page itself.
     @ObservationIgnored var selectionFrame: WKFrameInfo?
     /// Navigations started and committed, and the last agent ref used: how agents know a page moved on.
@@ -350,7 +351,9 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        response.canShowMIMEType ? .allow : .download
+        // "attachment": the site means a file to keep, whatever could be shown of it.
+        let said = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.trimmingCharacters(in: .whitespaces).lowercased()
+        return response.canShowMIMEType && said?.hasPrefix("attachment") != true ? .allow : .download
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -430,11 +433,13 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         browser?.shut(self)
     }
 
-    /// The page's process crashed (or was killed for memory): reload if visible, otherwise sleep it.
+    /// The page's process crashed (or was killed for memory): reload if visible, otherwise sleep it. One that keeps crashing stops.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if let then = leaving { leaving = nil; return then(true) }
         if ended { ended = false; return } // our own doing: the next page is on its way
-        if browser?.isActive(self) == true { webView.reload() } else { unload() }
+        guard browser?.isActive(self) == true else { return unload() }
+        crashes = crashes.filter { $0.timeIntervalSinceNow > -300 } + [.now]
+        if crashes.count > 2 { loadError = LoadError(crashing: url) } else { webView.reload() }
     }
 
     func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
@@ -518,6 +523,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
+        defer { closeIfEmpty() }
         let ruled = DownloadRule.folder(for: suggestedFilename, from: [download.originalRequest?.url?.host(), url?.host()]), dir = ruled ?? Prefs.downloadsDir
         if agent, let browser {
             let named = agentName.isEmpty ? "Agent" : agentName
