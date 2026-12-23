@@ -193,6 +193,7 @@ enum Sandbox {
 /// "accounts.google.com" → "google.com", but "me.github.io" stays itself: neighbours on a shared domain are strangers.
 /// The public suffix list is the system's own (what WebKit uses for cookies).
 func registrable(_ host: String) -> String {
+    if host.contains(":") || host.split(separator: ".").last?.allSatisfy(\.isNumber) == true { return host } // 10.0.0.1 and 127.0.0.1 have only an ending in common
     typealias Top = @convention(c) (CFString) -> Bool
     let labels = host.lowercased().split(separator: ".")
     guard labels.count > 2, let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_CFHostIsDomainTopLevel") else { return host.lowercased() }

@@ -131,4 +131,17 @@ import WebKit
         #expect(try await t.webView.callAsyncJavaScript("return await Notification.requestPermission()", contentWorld: .page) as? String == "denied")
         #expect(asked == ["127.0.0.1 wants to show notifications"])
     }
+
+    @Test func clearsOneSite() async throws {
+        #expect(registrable("192.168.1.5") == "192.168.1.5" && registrable("::1") == "::1" && registrable("www.x.com") == "x.com")
+        Web.resetPrivate()
+        let t = Samesame.Tab(url: nil, lazy: true, isPrivate: true)
+        b.add(t, select: true)
+        let jar = t.webView.configuration.websiteDataStore.httpCookieStore
+        for h in ["x.com", "api.x.com", "netflix.com", "x.com.example"] { await jar.setCookie(HTTPCookie(properties: [.domain: h, .path: "/", .name: "s", .value: "1", .expires: Date.now + 9999])!) }
+        t.url = URL(string: "https://www.x.com/home")
+        b.clearSiteDataAndReload()
+        #expect(try await until { await jar.allCookies().count < 4 })
+        #expect(Set(await jar.allCookies().map(\.domain)) == ["netflix.com", "x.com.example"])
+    }
 }
