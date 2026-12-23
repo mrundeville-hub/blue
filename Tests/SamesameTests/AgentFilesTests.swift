@@ -124,4 +124,52 @@ extension AgentReachTests {
         await #expect { try await Agent.$program.withValue("looker") { try await call("upload", ["ref": "Other", "files": [file]]) } } throws: { "\($0)".contains("only look") }
         #expect(t.given.isEmpty && b.agentApprovals.isEmpty)
     }
+
+    @Test func filesFromThePage() async throws {
+        let p = Process(), out = Pipe(), dir = try folder(["x": ""])
+        p.executableURL = URL(filePath: "/usr/bin/env")
+        p.arguments = ["python3", "-I", URL(filePath: #filePath).deletingLastPathComponent().appending(path: "slow-server.py").path]
+        p.standardOutput = out
+        try p.run()
+        let before = UserDefaults.standard.string(forKey: Prefs.downloadsPath)
+        UserDefaults.standard.set(dir.path, forKey: Prefs.downloadsPath)
+        defer { p.terminate(); UserDefaults.standard.set(before, forKey: Prefs.downloadsPath); try? FileManager.default.removeItem(at: dir); b.downloads = []; b.agentAllowedHosts = []; Agent.carried = [:] }
+        let site = "http://127.0.0.1:" + String(decoding: out.fileHandleForReading.availableData, as: UTF8.self).split(separator: "\n")[0]
+        let html = """
+            <a href="\(site)/file">Report</a><a href="\(site)/gone">Lost</a><a href="https://online.mybank.kz/s.pdf">Statement</a><a href="\(site)/file">Delete old report</a>
+            <button onclick="setTimeout(() => location.href = '\(site)/plain', 300)">Export</button><button onclick="1">Nothing</button>
+            <button onclick="const a = document.createElement('a'); a.href = window.URL.createObjectURL(new Blob(['made here'])); a.download = 'made.txt'; a.click()">Make</button>
+            """
+        let (t, call) = try await open(html)
+        func have(_ name: String) -> Int? { (try? Data(contentsOf: dir.appending(path: name)))?.count }
+        // A link: asked under the file's own name, waited for, and told where it is.
+        let link = await answered([.once]) { try await call("download", ["ref": "Report"]) }
+        #expect(link.asked.first?.text.contains("save the file “big.bin”") == true && link.said.hasPrefix("saved big.bin (4") && link.said.hasSuffix(dir.path + "/big.bin"), "\(link.said)")
+        #expect(have("big.bin") == 1 << 22)
+        #expect(await answered([.once]) { try await call("download", ["ref": "Export"]) }.said.contains(dir.path + "/big 2.bin"))
+        #expect(await answered([.once]) { try await call("download", ["ref": "Make"]) }.said.contains("saved made.txt (9 bytes)"))
+        #expect(await answered([.deny]) { try await call("download", ["ref": "Make"]) }.said.contains("declined to save"))
+        #expect(await answered([]) { try await call("download", ["ref": "Lost"]) }.said.contains("answered 404"))
+        #expect(await answered([]) { try await call("download", ["ref": "Statement"]) }.said.contains("closed to agents"))
+        #expect(await answered([.deny]) { try await call("download", ["ref": "Delete old report"]) }.asked.first?.text.contains("click “Delete old report”") == true) // the address may do what it says
+        #expect(b.downloads.count == 3 && have("made 2.txt") == nil && b.agentApprovals.isEmpty)
+
+        // One that takes long: how far it is, and the same call again waits on.
+        b.agentAllowedHosts = ["this page|download"]
+        let s = Saving(by: "x"), d = await t.webView.startDownload(using: URLRequest(url: URL(string: site + "/file")!))
+        (s.download, t.saving) = (d, s)
+        d.delegate = t
+        #expect(try await until { s.item != nil })
+        #expect(try await Agent.saved(s, t, wait: 0.3).contains("“big 3.bin” is still coming: "))
+        #expect(try await call("download", [:]).contains("saved big 3.bin"))
+        // A click that turns out to give a file says so, and what became of it.
+        #expect(try await call("click", ["ref": "Make"]).contains("call download with tab \(t.num)"))
+        #expect(try await call("download", [:]).contains("saved made 2.txt"))
+        b.agentAllowedHosts = []
+        // In the user's own tab the file is asked about just the same.
+        t.agent = false
+        Agent.lend(t, to: Agent.session)
+        #expect(await answered([.once, .deny]) { try await call("click", ["ref": "Make"]) }.asked.last?.text.contains("save the file “made.txt”") == true)
+        #expect(have("made 3.txt") == nil)
+    }
 }

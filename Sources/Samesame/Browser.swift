@@ -79,6 +79,8 @@ final class Tab: NSObject, Identifiable {
     /// Files the user let an agent give this page, and what answers its next file chooser with them (AgentFiles.swift).
     @ObservationIgnored var given: [GivenFiles] = []
     @ObservationIgnored var chooser: ((WKOpenPanelParameters, WKFrameInfo) -> [URL]?)?
+    /// The last file an agent's work here made the page give.
+    @ObservationIgnored var saving: Saving?
     @ObservationIgnored var dialog: PageDialog? { didSet { if dialog != nil { for f in Array(onDialog.values) { f() } } } }
     @ObservationIgnored var onDialog: [UUID: () -> Void] = [:]
     /// Why the last page didn't load; shown instead of it.
@@ -447,6 +449,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         (tab.clicked, clicked) = (clicked, nil)
         tab.scripted = action.navigationType != .linkActivated
         tab.agentName = agentName
+        tab.saving = saving?.download == nil ? saving : nil // a button may give its file through a window of its own
         tab.agent = agent // what an agent's tab opens is the agent's, and doesn't take over the user's screen
         nest(tab)
         browser?.add(tab, select: !agent)
@@ -544,8 +547,8 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         return answer == .OK ? panel.urls : nil
     }
 
-    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
-    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { began(download) }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { began(download) }
     /// Download Image, Video and Linked File of the page's menu: WebKit drops them unless someone takes them here.
     @objc(_webView:contextMenuDidCreateDownload:) func menuDownload(_ webView: WKWebView, _ download: WKDownload) { download.delegate = self }
 
@@ -559,15 +562,20 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     /// Before there is a file; from then on it is the item's.
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
+        if saving?.download === download, saving?.end == nil { saving?.end = "The download stopped: \(error.localizedDescription)" }
         if (error as NSError).code != NSURLErrorCancelled { browser?.show(L("Download stopped")) }
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
         defer { closeIfEmpty() }
         let ruled = DownloadRule.folder(for: suggestedFilename, from: [download.originalRequest?.url?.host(), url?.host()]), dir = ruled ?? Prefs.downloadsDir
-        if agent, let browser {
-            let named = agentName.isEmpty ? "Agent" : agentName
-            guard await Agent.$caller.withValue(named, operation: { await browser.askAgent(L("save the file “\(suggestedFilename.prefix(80))” in \(dir.lastPathComponent)"), host: Agent.place(self), kind: "download") }) else { return nil }
+        let asked = saving?.download === download ? saving : nil
+        if let asked, let code = (response as? HTTPURLResponse)?.statusCode, code >= 400 { asked.end = "The site has no such file: it answered \(code)."; return nil }
+        if agent || asked != nil, let browser {
+            let named = asked?.by ?? (agentName.isEmpty ? "Agent" : agentName)
+            asked?.asking = true
+            defer { asked?.asking = false }
+            guard await Agent.$caller.withValue(named, operation: { await browser.askAgent(L("save the file “\(suggestedFilename.prefix(80))” in \(dir.lastPathComponent)"), host: Agent.place(self), kind: "download") }) else { asked?.end = "The user declined to save “\(suggestedFilename)”. Ask them what to do instead."; return nil }
         } else if ruled == nil, Prefs.asksWhereToSave {
             // "Save As…" opening in the folder used last time; that folder is remembered for the next one.
             let panel = NSSavePanel()
@@ -591,6 +599,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             dest = dir.appending(path: ext.isEmpty ? "\(name) \(n)" : "\(name) \(n).\(ext)")
         }
         browser?.startDownload(download, file: dest, from: self)
+        asked?.item = browser?.downloads.first
         return dest
     }
 }

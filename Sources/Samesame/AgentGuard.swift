@@ -172,7 +172,7 @@ extension Agent {
         case "dialog":
             let t = try target(args)
             (to, payload, what) = (registrable(place(t)), args["text"] as? String ?? "", L("answer the page in tab \(t.num)"))
-        case "click", "press", "hover": // letter by letter, or a link for each: slow, but it adds up
+        case "click", "press", "hover", "download": // letter by letter, or a link for each: slow, but it adds up
             let t = try target(args)
             (to, payload, what) = (registrable(place(t)), args[tool == "press" ? "key" : "ref"] as? String ?? "", L("work on this page in tab \(t.num)"))
         default: return nil

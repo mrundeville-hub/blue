@@ -1394,3 +1394,6 @@
 "Giving the page a file" = "Передаёт странице файл";
 "Gave the page a file: %@" = "Передал странице файл: %@";
 "giving it files from your Mac" = "передача файлов с вашего Mac";
+"Saving a file" = "Сохраняет файл";
+"Saved a file" = "Сохранил файл";
+"Saved a file: %@" = "Сохранил файл: %@";

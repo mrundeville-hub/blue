@@ -19,7 +19,7 @@ extension Agent {
     struct Question { let what: String, host: String, always: Bool, detail: String?; var kind = "use" }
 
     static let reads: Set = ["snapshot", "text", "screenshot", "wait", "hover"], moves: Set = ["navigate", "back", "close"]
-    static let acts: Set = ["click", "type", "fill", "press", "dialog", "eval", "boost", "upload"]
+    static let acts: Set = ["click", "type", "fill", "press", "dialog", "eval", "boost", "upload", "download"]
 
     static func place(_ t: Tab) -> String { t.url?.host() ?? L("this page") }
 

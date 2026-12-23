@@ -184,6 +184,8 @@ enum Agent {
     /// per site and every change; scripts are always asked.
     static func approvalNeeded(_ tool: String, _ args: [String: Any]) async throws -> Question? {
         guard acts.contains(tool) || moves.contains(tool) || reads.contains(tool), tool != "upload" else { return nil } // it asks by itself, every time
+        // What a download does to the page is a click, or only a look at what the tab shows; the file itself is asked about when it comes.
+        if tool == "download" { return try await approvalNeeded((args["ref"] as? String ?? "").isEmpty ? "text" : "click", args) }
         let t = try target(args), host = place(t)
         if reads.contains(tool) { return t.agent || t.lent[session] == host || mode == .rarely ? nil : Question(what: L("read your tab “\(String(t.displayTitle.prefix(60)))”"), host: host, always: true, detail: nil) }
         if moves.contains(tool) {
@@ -281,9 +283,12 @@ enum Agent {
     static func gated(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
         if tool != "open" { await wake(args) }
         let tab = tool == "open" ? nil : try? target(args), step = await Journal.step(tool, args, on: tab)
+        // In the user's own tab too a file that comes of this is asked about.
+        if let tab, !tab.agent, acts.contains(tool), tool != "download" { tab.saving = Saving(by: caller) }
+        defer { if let tab, !tab.agent, let s = tab.saving, s.download == nil { (s.end, tab.saving) = ("it gave no file", nil) } }
         do {
             let out = try await pass(tool, args)
-            Journal.end(step, on: tab ?? browser?.agentTabs.first { out.0.contains("tab \($0.num):") })
+            Journal.end(step, on: tab ?? browser?.agentTabs.first { out.0.contains("tab \($0.num):") }, said: out.0)
             return out
         } catch {
             Journal.end(step, on: tab, error: error)
@@ -308,7 +313,7 @@ enum Agent {
         try checkLevel(tool, on: tab)
         if tool == "eval", !scripts { throw AgentError("The user has turned agents' scripts off. Use snapshot, text, click and type.") }
         // A control named by its text becomes a ref first, so what the user approves is what gets clicked.
-        if ["click", "type", "press", "hover", "upload"].contains(tool), let name = args["ref"] as? String, !name.isEmpty {
+        if ["click", "type", "press", "hover", "upload", "download"].contains(tool), let name = args["ref"] as? String, !name.isEmpty {
             args["ref"] = try await locate(try target(args), name, field: tool == "type" || tool == "press", anything: tool == "upload").ref
         }
         guard !mute.contains(session) else { throw AgentError("no tools here: answer from the text you were given") }
@@ -455,6 +460,8 @@ enum Agent {
             return (await outcome(t, tool == "click" ? "clicked." : "hovering.", since: before, in: at.frame), nil)
         case "upload":
             return (try await upload(try tab(), try string("ref"), args["files"] as? [String] ?? list(args["files"])), nil)
+        case "download":
+            return (try await download(try tab(), args["ref"] as? String ?? ""), nil)
         case "type":
             let t = try tab(), before = mark(t), submit = args["submit"] as? Bool ?? false, at = try await locate(t, try string("ref"))
             await remember(t)

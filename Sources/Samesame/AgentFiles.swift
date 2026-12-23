@@ -3,7 +3,8 @@ import UniformTypeIdentifiers
 import WebKit
 
 // Files between the user's Mac and a page an agent works on.
-// Up: a page can talk an agent into sending out private files, so the user is asked every time, whatever the mode, and sees the files
+// Down (`download`): through Blue's own downloads, asked like any file an agent's tab gives, and never opened.
+// Up (`upload`): a page can talk an agent into sending out private files, so the user is asked every time, whatever the mode, and sees the files
 // as Blue found them, not as the agent calls them. What goes is a copy made before the question: a yes is for what was in it then.
 
 /// Copies of the user's files for one page. It may read them much later, when its form goes off, so they stay as long as the tab does.
@@ -160,5 +161,88 @@ extension Agent {
         let wants = accept.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let ext = file.pathExtension.lowercased(), type = UTType(filenameExtension: ext)?.preferredMIMEType?.lowercased()
         return wants.isEmpty || wants.contains { $0 == "*/*" || $0 == "." + ext || type == nil && !$0.hasPrefix(".") || $0 == type || $0.hasSuffix("/*") && type?.hasPrefix($0.dropLast()) == true }
+    }
+}
+
+/// A file on its way because of an agent: from the first sign of it to the user's answer and the end.
+@MainActor
+final class Saving {
+    /// Who asked for it.
+    let by: String
+    var download: WKDownload?, item: DownloadItem?
+    /// The question is on screen.
+    var asking = false
+    /// The page it came from, by the tab's count.
+    var commits = 0
+    /// Why there will be no file.
+    var end: String?
+
+    init(by: String) { self.by = by }
+}
+
+extension Tab {
+    /// Something on the page turned out to be a file.
+    func began(_ download: WKDownload) {
+        download.delegate = self
+        if agent, saving == nil || saving?.download != nil || saving?.end != nil {
+            saving = Saving(by: agentName.isEmpty ? "Agent" : agentName)
+            notes.append("That is a file, and the user is asked before it is saved: call download with tab \(num) and no ref to hear how it goes.")
+        }
+        if let saving, saving.download == nil { (saving.download, saving.commits) = (download, commits) }
+    }
+}
+
+extension Agent {
+    /// Saves a link's file, the one a button gives, or without `ref` what the tab shows; one already on its way is waited for.
+    static func download(_ t: Tab, _ ref: String) async throws -> String {
+        if ref.isEmpty, let s = t.saving, s.download != nil, s.item?.running != false || s.commits == t.commits { return try await saved(s, t) }
+        guard !t.offline else { throw AgentError("this page is offline since your script ran on it: navigate to its address first") }
+        let s = Saving(by: caller), before = mark(t)
+        var link = t.webView.url?.absoluteString ?? "", at: (frame: Frame?, ref: String)?
+        if !ref.isEmpty {
+            let spot = try await locate(t, ref)
+            // Following a link may only show the file, so it is fetched; one that names its file or belongs to a script is pressed.
+            link = try await page(t, "const a = find(ref).closest('a[href]'); return a && !a.hasAttribute('download') && !/^#/.test(a.getAttribute('href')) ? a.href : ''", ["ref": spot.ref], in: spot.frame) as? String ?? ""
+            at = spot
+        }
+        if let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased()) {
+            try refuseClosed(url.host() ?? "")
+            let d = await t.webView.startDownload(using: URLRequest(url: url))
+            (s.download, s.commits, t.saving) = (d, t.commits, s)
+            d.delegate = t
+        } else {
+            guard let at else { throw AgentError("this tab shows no file: give the ref of a link or a button") }
+            await remember(t)
+            t.saving = s
+            func over() { if s.download == nil { s.end = "it gave no file"; t.saving = nil } }
+            defer { over() }
+            try await point(t, .click, at.frame, at.ref)
+            for _ in 0..<200 where s.download == nil && t.commits == before.commits && t.dialog == nil && t.loadError == nil { try await Task.sleep(for: .milliseconds(50)) }
+            guard s.download != nil else {
+                over()
+                return await outcome(t, "clicked, but it gave no file.", since: before, in: at.frame)
+            }
+        }
+        return try await saved(s, t)
+    }
+
+    /// Waits for the file, but not longer than a client waits for an answer; the user's time to think doesn't count.
+    static func saved(_ s: Saving, _ t: Tab, wait: Double = 25) async throws -> String {
+        func size(_ n: Int64) -> String { n.formatted(.byteCount(style: .file)) }
+        var since = Date.now
+        while Date.now.timeIntervalSince(since) < wait {
+            if s.asking { since = .now }
+            if let why = s.end { t.saving = nil; throw AgentError(why) }
+            if let i = s.item, !i.running {
+                if i.paused { return "The user paused “\(i.name)” at \(size(i.got))." }
+                t.saving = nil
+                guard i.done else { throw AgentError("The download of “\(i.name)” stopped at \(size(i.got)).") }
+                let bytes = (try? FileManager.default.attributesOfItem(atPath: i.file.path))?[.size] as? Int64 ?? i.got
+                return "saved \(i.file.lastPathComponent) (\(size(bytes))): \(i.file.path)"
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let far = s.item.map { "“\($0.name)” is still coming: \(size($0.got))" + ($0.size > 0 ? " of \(size($0.size))" : "") } ?? "The site hasn't begun to send it"
+        return far + ". It goes on by itself; call download with tab \(t.num) and no ref to wait for it."
     }
 }
