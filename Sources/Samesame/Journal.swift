@@ -1,7 +1,7 @@
 import SwiftUI
 
 // What agents did, kept on this Mac: pages opened, controls pressed, sign-ins, and what the user answered when asked.
-// samesame://agents shows it. Private tabs aren't in it (agents don't see them), typed text only where the user was asked about it.
+// samesame://agents shows it. Private tabs aren't in it (agents don't see them), typed text only where the user was asked about it or where it went to a site (Receipt.swift).
 
 /// One step. `tool` and `what` are kept apart, so the words are made when it's shown.
 struct AgentStep: Identifiable {
@@ -14,6 +14,14 @@ struct AgentStep: Identifiable {
     var result = ""
     /// The whole script or text the user was shown, or why it failed.
     var detail = ""
+    /// What went to the site because of it, as JSON.
+    var sentText = ""
+    var sent: [Sent] { sentText.isEmpty ? [] : (try? JSONDecoder().decode([Sent].self, from: Data(sentText.utf8))) ?? [] }
+    /// The calls it was, to be made again without the agent, as JSON.
+    var callsText = ""
+    var calls: [Call] { callsText.isEmpty ? [] : (try? JSONDecoder().decode([Call].self, from: Data(callsText.utf8))) ?? [] }
+    /// When it was written down.
+    var ended = Date.now
 
     var words: String {
         let none = what.isEmpty
@@ -71,51 +79,62 @@ enum Journal {
     }
 
     /// How it ended.
-    static func end(_ step: AgentStep?, on tab: Tab?, error: (any Error)? = nil) {
-        guard var s = step else { return }
+    static func end(_ step: AgentStep?, on tab: Tab?, _ receipt: Receipt? = nil, error: (any Error)? = nil) {
+        guard var s = step else { return Repeat.write(with: nil) }
         if let tab, ["open", "navigate", "read"].contains(s.tool) { (s.url, s.title) = (Agent.shortAddress(tab), tab.displayTitle) } // where it led
         if let error { (s.result, s.detail) = ("failed", String("\(error)".prefix(300))) }
         if s.tool == "read" {
-            guard lastRead[s.session] != s.url else { return }
+            guard lastRead[s.session] != s.url else { return Repeat.write(with: nil) }
             lastRead[s.session] = s.url
         }
-        add(s)
+        (s.sentText, s.ended) = (receipt?.text ?? "", .now)
+        s.id = add(s)
+        receipt?.step = s
+        Repeat.write(with: s)
+    }
+
+    /// Something went out after its step was written.
+    static func late(_ receipt: Receipt) {
+        guard let s = receipt.step, let browser = Agent.browser else { return }
+        browser.historyStore.keep(receipt.text, of: s.id, s.date)
+        browser.store.journalVersion += 1
     }
 
     /// The user was asked.
     static func asked(_ text: String, host: String, detail: String?, _ answer: ChatSession.Answer) {
         guard days > 0, var s = blank else { return }
-        (s.tool, s.what, s.detail) = ("ask", text, String((detail ?? "").prefix(4000)))
+        (s.tool, s.what, s.detail) = ("ask", text, Receipt.veiled(String((detail ?? "").prefix(4000))))
         if host.contains(".") { s.url = "https://\(host)/" }
         s.result = switch answer { case .once, .look: "allowed"; case .always: "always"; case .deny: "declined"; case .never: "never" }
         add(s)
     }
 
     /// Who is at work now; nil for a conversation that began on a private page.
-    private static var blank: AgentStep? {
+    static var blank: AgentStep? {
         guard let browser = Agent.browser else { return nil }
         let chat = (browser.tasks + browser.store.windows.map(\.chat)).first { $0.id.uuidString == Agent.session }
         guard chat?.isPrivate != true else { return nil }
         return AgentStep(session: Agent.session, agent: Agent.displayName(Agent.caller), task: chat?.title ?? "")
     }
 
-    private static func add(_ s: AgentStep) {
-        guard let browser = Agent.browser else { return }
-        browser.historyStore.add(s)
+    @discardableResult private static func add(_ s: AgentStep) -> Int64 {
+        guard let browser = Agent.browser else { return 0 }
+        let id = browser.historyStore.add(s)
         if tidied < .now - 86400 { tidied = .now; browser.tidyJournal() }
         browser.store.journalVersion += 1
+        return id
     }
 
     private static var tidied = Date.distantPast
 
-    /// Steps in a row of one conversation, newest first.
+    /// Steps in a row of one conversation, newest first. A program outside has the same one for good: a quarter of an hour of nothing ends a run.
     struct Run: Identifiable {
         var steps: [AgentStep]
         var id: Int64 { steps[0].id }
     }
     static func runs(_ steps: [AgentStep]) -> [Run] {
         steps.reduce(into: []) { out, s in
-            if let last = out.last?.steps.last, last.session == s.session, last.agent == s.agent { out[out.count - 1].steps.append(s) } else { out.append(Run(steps: [s])) }
+            if let last = out.last?.steps.last, last.session == s.session, last.agent == s.agent, last.date.timeIntervalSince(s.date) < 900 { out[out.count - 1].steps.append(s) } else { out.append(Run(steps: [s])) }
         }
     }
 }
@@ -151,6 +170,12 @@ struct JournalView: View {
                                 AgentMark().frame(width: 16)
                                 Text(run.steps[0].agent).fontWeight(.semibold)
                                 Text(run.steps[0].task).foregroundStyle(.secondary).lineLimit(1)
+                                Spacer(minLength: 8)
+                                switch Repeat.script(run.steps.reversed()) {
+                                case .steps(let calls): RepeatButton(calls: calls, name: run.steps[0].task).font(.caption)
+                                case .no(let why): Text(Repeat.words(why)).font(.caption).foregroundStyle(.tertiary).lineLimit(1).help(Repeat.words(why))
+                                case nil: EmptyView()
+                                }
                             }
                             .padding(.top, 6).listRowSeparator(.hidden)
                             ForEach(run.steps) { StepRow(step: $0).listRowSeparator(.hidden) }
@@ -183,6 +208,7 @@ private struct StepRow: View {
                 Text(url?.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             if open { Text(step.detail).font(.caption.monospaced()).textSelection(.enabled).padding(.leading, 82) }
+            SentRow(sent: step.sent).font(.caption).foregroundStyle(.secondary).padding(.leading, 82)
         }
         .contextMenu {
             if let url { Button("Open Page") { browser.add(Tab(url: url), select: true) } }

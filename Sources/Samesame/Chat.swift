@@ -15,10 +15,14 @@ final class ChatSession {
     }
 
     var items: [Item] = []
-    var running = false { didSet { if running != oldValue { usedAt = .now }; if !running, oldValue { onEnd?() } } }
+    var running = false { didSet { if running != oldValue { usedAt = .now }; if running, !oldValue { began = .now }; if !running, oldValue { onEnd?() } } }
     /// Ended while nobody was looking.
     var unseen = false
     @ObservationIgnored private(set) var usedAt = Date.now
+    /// When its last turn did.
+    @ObservationIgnored private(set) var began = Date.now
+    /// What is left of steps Blue took by itself and couldn't go on with, for an agent (Repeat.swift).
+    var left: String?
     /// Called when a turn ends: the conversation saves itself.
     @ObservationIgnored var onEnd: (() -> Void)?
     private(set) var id = UUID()
@@ -151,6 +155,17 @@ final class ChatSession {
         guard choice.backend == "claude-api" else { return runACP(message, choice) }
         guard let key = ClaudeAPI.key else { return items.append(Item(role: .error, text: L("Add a Claude API key in Settings → Models."))) }
         runAPI(message, key: key, choice)
+    }
+
+    /// Work Blue does by itself, shown like a task: no agent and no model.
+    func does(_ title: String, _ work: @escaping (ChatSession) async throws -> String) {
+        guard !running else { return }
+        items.append(Item(role: .user, text: title))
+        running = true
+        apiTask = Task {
+            defer { running = false; apiTask = nil }
+            do { items.append(Item(role: .assistant, text: try await work(self))) } catch is CancellationError {} catch { items.append(Item(role: .error, text: "\(error)")) }
+        }
     }
 
     func stop() {

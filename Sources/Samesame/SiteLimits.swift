@@ -50,6 +50,7 @@ extension Tab {
     /// A click or a key in the page, before the page hears of it.
     func used() {
         guard !Input.sending else { clicked = nil; return }
+        loads.receipt = nil // from here on it is the user's doing
         clicked = .now
         touched = webView.url?.host().map(registrable)
         let update = NSSelectorFromString("_updateWebpagePreferences:")

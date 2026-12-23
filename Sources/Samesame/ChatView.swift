@@ -172,6 +172,7 @@ struct ChatView: View {
                     if chat.running, case .item(let last)? = blocks.last, last.role != .assistant {
                         HStack(spacing: 8) { AgentMark(working: true); Text("Thinking") }.foregroundStyle(.secondary)
                     }
+                    if !chat.running { AfterTask(chat: chat).id(chat.id) }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
@@ -268,6 +269,27 @@ struct ChatView: View {
     }
 }
 
+/// What a finished turn leaves to be done with it.
+private struct AfterTask: View {
+    @Environment(Browser.self) private var browser
+    let chat: ChatSession
+    @State private var calls: [Call]?
+
+    var body: some View {
+        // Not a Group: an empty one never appears, and there would be no offer.
+        VStack(alignment: .leading, spacing: 0) {
+            if let left = chat.left, AI.level != .off {
+                Button("Hand the Rest to the Agent") { chat.left = nil; chat.send(left, tab: nil) }
+            } else if let calls { RepeatButton(calls: calls, name: chat.title).font(.system(size: 12)) }
+        }
+        .onAppear {
+            guard chat.items.last?.role == .assistant else { return }
+            let turn = browser.historyStore.steps(limit: 200).filter { $0.session == chat.id.uuidString && $0.date >= chat.began }
+            if case .steps(let c) = Repeat.script(turn.reversed()) { calls = c }
+        }
+    }
+}
+
 private struct IdeaRow: View {
     let text: String
     let tab: Tab?
@@ -340,7 +362,7 @@ private struct ChatSteps: View {
             Button { open.toggle() } label: {
                 HStack(spacing: 8) {
                     AgentMark(working: working)
-                    Text(working || steps.count == 1 ? steps.last!.text : "\(steps.count) steps").lineLimit(1)
+                    Text(working || steps.count == 1 ? steps.last!.text : L("\(steps.count) steps")).lineLimit(1)
                     if steps.count > 1 { Icon(open ? "caret-up" : "caret-down", size: 10) }
                 }
                 .contentShape(.rect)
