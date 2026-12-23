@@ -172,9 +172,9 @@ extension Agent {
         case "dialog":
             let t = try target(args)
             (to, payload, what) = (registrable(place(t)), args["text"] as? String ?? "", L("answer the page in tab \(t.num)"))
-        case "click", "press", "hover", "download", "scroll": // letter by letter, or a link for each: slow, but it adds up
+        case "click", "press", "hover", "download", "scroll", "drag": // letter by letter, or a link for each: slow, but it adds up
             let t = try target(args)
-            (to, payload, what) = (registrable(place(t)), tool == "scroll" ? "down" : args[tool == "press" ? "key" : "ref"] as? String ?? "", L("work on this page in tab \(t.num)"))
+            (to, payload, what) = (registrable(place(t)), tool == "scroll" ? "down" : args[tool == "press" ? "key" : tool == "drag" ? "from" : "ref"] as? String ?? "", L("work on this page in tab \(t.num)"))
         default: return nil
         }
         let opens = tool == "open" || tool == "navigate", types = tool == "type" || tool == "fill" || tool == "dialog"

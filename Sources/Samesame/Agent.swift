@@ -196,6 +196,7 @@ enum Agent {
             }
             return t.agent || mode == .rarely ? nil : Question(what: what, host: host, always: true, detail: nil)
         }
+        if tool == "drag" { return try await dragNeeds(t, args) }
         let ref = args["ref"] as? String ?? "", key = tool == "press" ? (args["key"] as? String ?? "").lowercased() : ""
         var controls: [(frame: Frame?, ref: String)] = []
         if tool == "press", ref.isEmpty { controls = try await focused(t) } else if tool != "dialog", !ref.isEmpty {
@@ -315,6 +316,9 @@ enum Agent {
         // A control named by its text becomes a ref first, so what the user approves is what gets clicked.
         if ["click", "type", "press", "hover", "upload", "download"].contains(tool), let name = args["ref"] as? String, !name.isEmpty {
             args["ref"] = try await locate(try target(args), name, field: tool == "type" || tool == "press", anything: tool == "upload").ref
+        }
+        if tool == "drag" {
+            for end in ["from", "to"] { if let name = args[end] as? String, !name.isEmpty, offset(name) == nil { args[end] = try await locate(try target(args), name, anything: true).ref } }
         }
         guard !mute.contains(session) else { throw AgentError("no tools here: answer from the text you were given") }
         if tool == "every" { return (try await Routines.add(args["when"] as? String ?? "", args["task"] as? String ?? "", watch: args["watch"] as? Bool == true), nil) }
@@ -460,6 +464,8 @@ enum Agent {
             return (await outcome(t, tool == "click" ? "clicked." : "hovering.", since: before, in: at.frame), nil)
         case "scroll":
             return (try await scroll(try tab(), to: (args["to"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "down", ref: args["ref"] as? String ?? ""), nil)
+        case "drag":
+            return (try await drag(try tab(), args), nil)
         case "upload":
             return (try await upload(try tab(), try string("ref"), args["files"] as? [String] ?? list(args["files"])), nil)
         case "download":

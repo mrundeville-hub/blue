@@ -280,6 +280,7 @@ extension Agent {
       let s = `[${refOf(el)}] ${role} "${name}"`;
       if (['textbox', 'select', 'combobox', 'searchbox'].includes(role)) s += ` value="${isSecret(el) ? (el.value ? '••' : '') : String(el.value ?? el.innerText ?? '').slice(0, 60)}"`;
       if (el.type === 'file' && el.files?.length) s += ` value="${[...el.files].map(f => f.name).join(', ').slice(0, 60)}"`;
+      if (role === 'slider') s += ` value="${el.getAttribute('aria-valuetext') || el.getAttribute('aria-valuenow') || el.value || ''}"`;
       if (el.checked || el.getAttribute('aria-checked') === 'true') s += ' checked';
       if (el.getAttribute('aria-expanded') === 'true') s += ' expanded';
       if (el.disabled) s += ' disabled';

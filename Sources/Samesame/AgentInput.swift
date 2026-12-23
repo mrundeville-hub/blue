@@ -17,20 +17,45 @@ enum Input {
 
     /// `x`,`y` in the page's CSS pixels; `width` is the page's innerWidth, so page zoom is accounted for.
     static func mouse(_ kind: Mouse, _ view: WKWebView, x: Double, y: Double, width: Double) {
-        guard let window = view.window, width > 0, !Task.isCancelled else { return }
-        sending = true
-        defer { sending = false }
-        let scale = view.bounds.width / width
-        let point = view.convert(NSPoint(x: x * scale, y: y * scale), to: nil)
-        func event(_ type: NSEvent.EventType, _ clicks: Int) -> NSEvent? {
-            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: type == .leftMouseDown ? 1 : 0)
-        }
-        if let e = event(.mouseMoved, 0) { view.mouseMoved(with: e) }
-        guard case .click = kind, let down = event(.leftMouseDown, 1), let up = event(.leftMouseUp, 1) else { return }
-        view.mouseDown(with: down)
-        view.mouseUp(with: up)
+        guard view.window != nil, width > 0, !Task.isCancelled else { return }
+        let p = point(view, x: x, y: y, width: width)
+        send(.mouseMoved, view, at: p)
+        guard case .click = kind else { return }
+        send(.leftMouseDown, view, at: p)
+        send(.leftMouseUp, view, at: p)
     }
+
+    /// The page's pixels → the window's.
+    static func point(_ view: WKWebView, x: Double, y: Double, width: Double) -> NSPoint {
+        let scale = view.bounds.width / width
+        return view.convert(NSPoint(x: x * scale, y: y * scale), to: nil)
+    }
+
+    static func send(_ type: NSEvent.EventType, _ view: WKWebView, at p: NSPoint) {
+        guard let window = view.window, let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                                   context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: type == .leftMouseDown || type == .leftMouseDragged ? 1 : 0) else { return }
+        _ = buttons
+        (sending, held) = (true, e.pressure > 0)
+        defer { (sending, held) = (false, false) }
+        switch type {
+        case .leftMouseDown: view.mouseDown(with: e)
+        case .leftMouseDragged: view.mouseDragged(with: e)
+        case .leftMouseUp: view.mouseUp(with: e)
+        default: view.mouseMoved(with: e)
+        }
+    }
+
+    /// WebKit doesn't take the pressed button from the event but asks the Mac about the user's own: pages would see a drag with no button down.
+    /// So while one of these events is handed over, and only then, the answer is the agent's.
+    nonisolated(unsafe) private static var held = false
+    private static let buttons: Void = {
+        let get = #selector(getter: NSEvent.pressedMouseButtons)
+        guard let m = class_getClassMethod(NSEvent.self, get) else { return }
+        typealias Get = @convention(c) (AnyClass, Selector) -> Int
+        let own = unsafeBitCast(method_getImplementation(m), to: Get.self)
+        let mine: @convention(block) (AnyClass) -> Int = { held && Thread.isMainThread ? 1 : own($0, get) }
+        method_setImplementation(m, imp_implementationWithBlock(mine))
+    }()
 
     /// Files dropped at a point; false = the page doesn't take them there.
     static func drop(_ files: [URL], _ view: WKWebView, x: Double, y: Double, width: Double) async -> Bool {
@@ -38,8 +63,8 @@ enum Input {
         let board = NSPasteboard.withUniqueName() // the user's own stay as they are
         board.writeObjects(files as [NSURL])
         defer { Task { try? await Task.sleep(for: .seconds(5)); board.releaseGlobally() } } // the page reads it in its own time
-        let scale = view.bounds.width / width, drag = PageDrag(view, board, at: view.convert(NSPoint(x: x * scale, y: y * scale), to: nil))
-        return await drag.over() && drag.drop()
+        let drag = PageDrag(view, board, at: point(view, x: x, y: y, width: width))
+        return await !drag.over().isEmpty && drag.drop()
     }
 
     private static let named: [String: (Int, String)] = [
@@ -97,27 +122,33 @@ final class PageDrag: NSObject, @MainActor NSDraggingInfo {
     private let view: WKWebView
     let draggingPasteboard: NSPasteboard
     var draggingLocation: NSPoint
+    let draggingSource: Any?, draggingSourceOperationMask: NSDragOperation
     private var entered = false
 
-    init(_ view: WKWebView, _ board: NSPasteboard, at: NSPoint) { (self.view, draggingPasteboard, draggingLocation) = (view, board, at) }
+    init(_ view: WKWebView, _ board: NSPasteboard, at: NSPoint, from source: Any? = nil, _ mask: NSDragOperation = .every) {
+        (self.view, draggingPasteboard, draggingLocation, draggingSource, draggingSourceOperationMask) = (view, board, at, source, mask)
+    }
+
+    func move(to p: NSPoint) {
+        draggingLocation = p
+        _ = entered ? view.draggingUpdated(self) : view.draggingEntered(self)
+        entered = true
+    }
 
     /// Stays at a point until the page has said whether it takes this here: its answer to one step comes with a later one.
-    func over() async -> Bool {
+    func over() async -> NSDragOperation {
         for _ in 0..<10 {
-            _ = entered ? view.draggingUpdated(self) : view.draggingEntered(self)
-            entered = true
+            move(to: draggingLocation)
             try? await Task.sleep(for: .milliseconds(30))
         }
-        return !view.draggingUpdated(self).isEmpty
+        return view.draggingUpdated(self)
     }
 
     func drop() -> Bool { view.prepareForDragOperation(self) && view.performDragOperation(self) }
 
     var draggingDestinationWindow: NSWindow? { view.window }
-    var draggingSourceOperationMask: NSDragOperation { .every }
     var draggedImageLocation: NSPoint { draggingLocation }
     var draggedImage: NSImage? { nil }
-    var draggingSource: Any? { nil }
     var draggingSequenceNumber: Int { ObjectIdentifier(self).hashValue }
     var draggingFormation = NSDraggingFormation.default, animatesToDestination = false, numberOfValidItemsForDrop = 1
     var springLoadingHighlight: NSSpringLoadingHighlight { .none }
@@ -200,22 +231,18 @@ extension Agent {
 
     // MARK: Pointer
 
-    /// Brings the control into view, checks nothing lies over it, and moves, clicks or drops there. false = it doesn't take what was dropped.
-    @discardableResult static func point(_ t: Tab, _ kind: Input.Mouse, _ frame: Frame?, _ ref: String) async throws -> Bool {
+    /// A point the page library finds (`aim` and the like), in its frame's own pixels and in the page's. nil = there is nothing to point at.
+    static func spot(_ t: Tab, _ frame: Frame?, _ find: String, _ args: [String: Any]) async throws -> (own: (x: Double, y: Double), top: (x: Double, y: Double, width: Double))? {
         // Something passing over it (a closing menu, a fading overlay) gets a second to go.
-        var aimed: [String: Any]?, click = false
-        if case .click = kind { click = true }
+        var aimed: [String: Any]?
         for attempt in 0..<10 {
-            aimed = try await page(t, "return aim(find(ref), kind)", ["ref": ref, "kind": click ? "click" : "move"], in: frame) as? [String: Any]
+            aimed = try await page(t, find, args, in: frame) as? [String: Any]
             guard aimed?["covered"] as? Bool == true, attempt < 9 else { break }
             try await Task.sleep(for: .milliseconds(100))
         }
-        guard let spot = aimed else { return false }
-        if let why = spot["refuse"] as? String { throw AgentError(why) }
-        guard spot["script"] as? Bool != true, var x = spot["x"] as? Double, var y = spot["y"] as? Double, var width = spot["w"] as? Double else {
-            if click { _ = try await page(t, "find(ref).click()", ["ref": ref], in: frame) } // nothing to point at (0 × 0, hidden input)
-            return click
-        }
+        if let why = aimed?["refuse"] as? String { throw AgentError(why) }
+        guard let aimed, aimed["script"] as? Bool != true, var x = aimed["x"] as? Double, var y = aimed["y"] as? Double, var width = aimed["w"] as? Double else { return nil }
+        let own = (x, y)
         // A frame's own coordinates → the page's: add where each frame sits in the one around it.
         if let frame {
             let all = await frames(t)
@@ -226,6 +253,17 @@ extension Agent {
                 if let why = at["refuse"] as? String { throw AgentError(why) }
                 (x, y, width) = (ox, oy, w)
             }
+        }
+        return (own, (x, y, width))
+    }
+
+    /// Brings the control into view, checks nothing lies over it, and moves, clicks or drops there. false = it doesn't take what was dropped.
+    @discardableResult static func point(_ t: Tab, _ kind: Input.Mouse, _ frame: Frame?, _ ref: String) async throws -> Bool {
+        var click = false
+        if case .click = kind { click = true }
+        guard let (x, y, width) = try await spot(t, frame, "return aim(find(ref), kind)", ["ref": ref, "kind": click ? "click" : "move"])?.top else {
+            if click { _ = try await page(t, "find(ref).click()", ["ref": ref], in: frame) } // nothing to point at (0 × 0, hidden input)
+            return click
         }
         if case .drop(let files) = kind { return await Input.drop(files, t.webView, x: x, y: y, width: width) }
         Input.mouse(kind, t.webView, x: x, y: y, width: width)

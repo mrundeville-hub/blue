@@ -28,6 +28,7 @@ struct AgentStep: Identifiable {
         case "fill": none ? L("Filled in a form") : L("Filled in: \(what)")
         case "sign_in": L("Signed in")
         case "download": none ? L("Saved a file") : L("Saved a file: \(what)")
+        case "drag": L("Dragged \(what)")
         case "upload": L("Gave the page a file: \(what)")
         case "handoff": none ? L("Left the page to you") : L("Left the page to you: \(what)")
         case "dialog": none ? L("Answered the page") : L("Answered the page: “\(what)”")
@@ -44,7 +45,7 @@ enum Journal {
     /// 0: nothing is kept.
     static var days: Int { UserDefaults.standard.object(forKey: daysKey) as? Int ?? 90 }
     private static let reads: Set = ["snapshot", "text", "screenshot", "scroll"]
-    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download"]
+    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download", "drag"]
     /// The page a conversation read last: looking at it again isn't a new step.
     static var lastRead: [String: String] = [:]
 
@@ -54,17 +55,19 @@ enum Journal {
         s.tool = reads.contains(tool) ? "read" : tool
         if let tab { (s.url, s.title) = (Agent.shortAddress(tab), tab.displayTitle) }
         let ref = args["ref"] as? String ?? ""
+        func called(_ ref: String) async -> String {
+            guard ref.wholeMatch(of: /(f\d+)?e\d+/) != nil else { return ref } // a number from a snapshot says nothing to the user
+            guard let tab, let at = try? await Agent.locate(tab, ref) else { return "" }
+            return (try? await Agent.page(tab, "return about(find(ref)).name", ["ref": at.ref], in: at.frame)) as? String ?? ""
+        }
         switch tool {
         case "open", "navigate": s.what = String((args["url"] as? String ?? "").replacing(/^https?:\/\/(www\.)?/, with: "").prefix(120))
         case "click", "type", "press":
-            var name = ref
-            if ref.wholeMatch(of: /(f\d+)?e\d+/) != nil { // a number from a snapshot says nothing to the user
-                name = ""
-                if let tab, let at = try? await Agent.locate(tab, ref) { name = (try? await Agent.page(tab, "return about(find(ref)).name", ["ref": at.ref], in: at.frame)) as? String ?? "" }
-            }
+            let name = await called(ref)
             let key = args["key"] as? String ?? ""
             s.what = tool == "press" ? key + (name.isEmpty ? "" : " (\(name))") : name
         case "fill": s.what = ((try? Agent.fields(args)) ?? [:]).keys.filter { $0.wholeMatch(of: /(f\d+)?e\d+/) == nil }.sorted().joined(separator: ", ")
+        case "drag": s.what = await called(args["from"] as? String ?? "") + " → " + called(args["to"] as? String ?? "")
         case "upload": s.what = (args["files"] as? [String] ?? Agent.list(args["files"])).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
         case "handoff": s.what = args["reason"] as? String ?? ""
         case "dialog": s.what = String((tab?.dialog?.message ?? "").prefix(120))
