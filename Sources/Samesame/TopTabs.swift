@@ -43,6 +43,7 @@ struct TopTabs: View {
                 }
                 .tip(Updates.replaces ? L("Blue \(r.version) is ready") : L("A new version is out"))
             }
+            else if let r = Updates.shared.news { WhatsNew(release: r, top: true).fixedSize() }
             Button { showDownloads.toggle() } label: {
                 DownloadsIcon()
             }

@@ -11,7 +11,7 @@ final class Updates {
     nonisolated static let repo = "mrundeville-hub/blue"
     static var on: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 
-    struct Release: Equatable { let version: String, page: URL; var zip: URL? }
+    struct Release: Equatable, Codable { let version: String, page: URL; var zip: URL?; var notes = "" }
     private(set) var new: Release?
     /// Fetched and checked, waiting for the quit.
     private(set) var ready: URL?
@@ -43,7 +43,22 @@ final class Updates {
               let page = (j["html_url"] as? String).flatMap(URL.init), page.scheme == "https", page.host() == "github.com" else { return nil }
         let zip = (j["assets"] as? [[String: Any]])?.compactMap { ($0["browser_download_url"] as? String).flatMap(URL.init) }
             .first { $0.scheme == "https" && $0.host() == "github.com" && $0.pathExtension == "zip" }
-        return Release(version: String(tag.drop { !$0.isNumber }), page: page, zip: zip)
+        return Release(version: String(tag.drop { !$0.isNumber }), page: page, zip: zip, notes: (j["body"] as? String ?? "").replacingOccurrences(of: "\r", with: "").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    // MARK: What's new
+
+    /// This version's notes, from the first start after the update until they are read, closed or left alone for ten minutes. In memory only: once is enough.
+    var news: Release? = arrived(version)
+    private nonisolated static let newsKey = "updateNotes"
+
+    nonisolated static func keep(_ r: Release, in d: UserDefaults = .standard) { if !r.notes.isEmpty { d.set(try? JSONEncoder().encode(r), forKey: newsKey) } }
+
+    /// What was kept when `version` was fetched. Taken out: the next start says nothing.
+    nonisolated static func arrived(_ version: String, in d: UserDefaults = .standard) -> Release? {
+        guard let kept = d.data(forKey: newsKey).flatMap({ try? JSONDecoder().decode(Release.self, from: $0) }), !version.isEmpty, !isNewer(kept.version, than: version) else { return nil }
+        d.removeObject(forKey: newsKey)
+        return kept.version == version ? kept : nil
     }
 
     func regularly() {
@@ -67,6 +82,7 @@ final class Updates {
             return L("This is the newest Blue")
         }
         if ready == nil, let app = Self.installed { ready = await Self.fetch(new, for: app) }
+        if ready != nil { Self.keep(new) }
         if ready != nil || Self.installed == nil { next = .now + Self.week } // not kept: if this one never gets in, the next start asks again
         return ready == nil ? (Self.replaces ? L("Couldn't download Blue \(new.version)") : L("Blue \(new.version) is out")) : L("Blue \(new.version) is ready: it takes over when you quit")
     }
@@ -187,5 +203,59 @@ struct UpdateBar: View {
         .padding(.leading, 12).padding(.trailing, 6).frame(height: 34)
         .background(AgentMark.blue, in: .rect(cornerRadius: 10))
         .help(stage == .ready ? L("Restarts into the new version; your tabs stay. Or it takes over when you quit") : "")
+    }
+}
+
+/// After an update, where it was announced: a quiet row that opens the notes. Nothing opens by itself.
+struct WhatsNew: View {
+    @Environment(Browser.self) private var browser
+    let release: Updates.Release
+    /// In the row of tabs at the top.
+    var top = false
+    @State private var open = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { open = true } label: {
+                Text(top ? L("What's New") : L("What's new in Blue \(release.version)")).lineLimit(1)
+                    .frame(maxWidth: top ? nil : .infinity, alignment: .leading).contentShape(.rect)
+            }
+            Button { Updates.shared.news = nil } label: { Icon("x", size: 11) }.buttonStyle(Lit(side: 22)).help("Close").accessibilityLabel("Close")
+        }
+        .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
+        .padding(.leading, 10).padding(.trailing, 4).frame(height: top ? 26 : 30)
+        .hoverChip()
+        .popover(isPresented: $open, arrowEdge: top ? .bottom : .trailing) { ReleaseNotes(release: release) { browser.add(Tab(url: release.page), select: true); open = false }.appScheme() }
+        .onChange(of: open) { if !open { Updates.shared.news = nil } }
+        .task(id: open) {
+            guard !open, (try? await Task.sleep(for: .seconds(600))) != nil else { return }
+            Updates.shared.news = nil
+        }
+    }
+}
+
+struct ReleaseNotes: View {
+    let release: Updates.Release
+    let more: () -> Void
+
+    /// "- **One**" → a line with a dot; no other markdown than inside a line.
+    private var lines: [AttributedString] {
+        release.notes.split(separator: "\n").map { line in
+            let own = line.trimmingCharacters(in: .whitespaces), l = own.hasPrefix("- ") || own.hasPrefix("* ") ? "• " + own.dropFirst(2) : String(own.trimmingPrefix { "# ".contains($0) })
+            return (try? AttributedString(markdown: l, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(l)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Blue \(release.version)").font(.system(size: 14, weight: .semibold))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) { ForEach(Array(lines.enumerated()), id: \.offset) { Text($0.element).fixedSize(horizontal: false, vertical: true) } }
+                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            }
+            .scrollBounceBehavior(.basedOnSize).frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
+            Button("On GitHub", action: more).buttonStyle(.link)
+        }
+        .font(.system(size: 13)).padding(16).frame(width: 340)
     }
 }
