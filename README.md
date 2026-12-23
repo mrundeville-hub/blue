@@ -9,6 +9,7 @@ A light, native web browser for macOS: WebKit, vertical tabs, and a safe way in 
 - **Tabs in a sidebar**, or in a row on top: favorites, pinned tabs, folders, nested tabs, split view. Unused tabs sleep.
 - **One window for everything**: ⌘T searches, switches tabs and does sums; Tab there lists every action.
 - **Built in**: ad blocking, reader, page and video translation, capture, floating video, passwords in the Keychain, import from other browsers.
+- **Profiles**: separate sign-ins for work and home, and rules for which site opens in which.
 - **Agents**: Claude Code, Codex and others work in tabs of their own over MCP or the `blue` command. You decide who gets in and how far; banks and the like are closed to them from the start, and they can never pay.
 - English and Russian.
 

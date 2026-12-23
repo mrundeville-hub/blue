@@ -16,6 +16,7 @@ final class Store {
     var tabs: [Tab] = []
     var folders: [Folder] = []
     var profiles: [Profile] = []
+    var linkRules: [LinkRule] = []
     var downloads: [DownloadItem] = []
     var boosts: [String: Boost] = [:]
     var archive: [Archived] = []

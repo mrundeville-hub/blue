@@ -13,13 +13,13 @@ enum PageMenu {
         if let link, ["http", "https"].contains(link.scheme?.lowercased()), let first = theirs("OpenLink"), !tab.isInternal {
             let url = CleanLinks.opened(link)
             var ways = [item(L("Open Link in New Tab"), "plus.square.on.square") { // behind this one, like ⌘-click
-                let new = tab.sibling(url)
+                let new = tab.linked(url)
                 tab.nest(new)
                 browser.add(new, select: false)
             }]
             if browser.tabs.contains(where: { $0 === tab }), browser.partner(of: tab) != nil || tab.webView.bounds.width >= 640 {
                 ways.append(item(L("Open Link in Split View"), "rectangle.split.2x1") {
-                    let new = tab.sibling(url)
+                    let new = tab.linked(url)
                     browser.add(new, select: true)
                     browser.split(tab, with: new)
                 })

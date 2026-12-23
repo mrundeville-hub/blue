@@ -364,7 +364,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
               let url = clean?.url ?? action.request.url, let browser else { return go(clean) }
         // ⌘-click and the middle button; with ⇧ the new tab comes to the front.
         if action.modifierFlags.contains(.command) || action.buttonNumber == Self.middle {
-            let tab = sibling(url)
+            let tab = linked(url)
             nest(tab)
             browser.add(tab, select: action.modifierFlags.contains(.shift))
             return (.cancel, preferences)
@@ -372,9 +372,10 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         // Peek: shift-click (Settings → Tabs), or a favorite/pinned tab leaving its site.
         let leavesSite = kind != .today && Self.site(url) != Self.site(webView.url)
         if browser.peek !== self, Prefs.peeks(action.modifierFlags) || leavesSite {
-            browser.openPeek(sibling(url))
+            browser.openPeek(linked(url))
             return (.cancel, preferences)
         }
+        if followsRule(action, url) { return (.cancel, preferences) }
         return go(clean)
     }
 
@@ -1337,6 +1338,7 @@ final class Browser {
         }
         profiles.removeAll { $0.id == id }
         write(profiles, to: "profiles.json")
+        forgetRules { $0.profile == id }
         KeptSignIns.stale = true // without its own
         Task { await Web.removeProfileData(id) }
     }
@@ -1626,6 +1628,7 @@ final class Browser {
         bookmarks = load("bookmarks.json")
         boosts = load("boosts.json")
         profiles = load("profiles.json")
+        linkRules = load("links.json")
         restoreDownloads()
         Web.install(boosts: boosts)
         let session = lastSession()

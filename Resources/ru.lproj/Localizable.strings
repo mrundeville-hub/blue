@@ -333,6 +333,7 @@
 "Duplicate" = "Дублировать";
 "Duplicate Tab" = "Дублировать вкладку";
 "Dusk" = "Сумерки";
+"Each profile has its own cookies and logins. Open a tab in a profile from File → New Tab in Profile." = "У каждого профиля свои cookies и входы. Открыть вкладку в профиле: Файл → Новая вкладка в профиле.";
 "Each profile has its own cookies and logins. Open a tab in a profile from File → New Tab in Profile; links and popups stay in their tab's profile." = "У каждого профиля свои cookies и входы. Открыть вкладку в профиле: Файл → Новая вкладка в профиле; ссылки и всплывающие окна остаются в профиле своей вкладки.";
 "Earlier" = "Раньше";
 "Earlier chats" = "Прежние чаты";
@@ -734,6 +735,10 @@
 "Private tabs can't be pinned" = "Приватные вкладки не закрепляются";
 "Profile %lld" = "Профиль %lld";
 "Profiles" = "Профили";
+"Profile" = "Профиль";
+"Always Open This Site In" = "Всегда открывать этот сайт в профиле";
+"Always Open %@ in “%@”" = "Всегда открывать %@ в профиле «%@»";
+"Links to a site here open in its profile, in a new tab: from other apps and from pages in another profile. Signing in through another site stays in its tab." = "Ссылки на эти сайты открываются в своём профиле, в новой вкладке: и из других программ, и со страниц в другом профиле. Вход через другой сайт остаётся в своей вкладке.";
 "Programs" = "Программы";
 "Prompt" = "Запрос";
 "Prompts" = "Запросы";
@@ -1088,7 +1093,7 @@
 "Zoom Out" = "Мельче";
 "`%@` stopped. Is it installed and signed in?" = "`%@` остановился. Он установлен, вход выполнен?";
 "about you remember notes facts forget" = "о вас помнить заметки факты забыть";
-"accounts work personal" = "аккаунты работа личное";
+"accounts work personal links rules always open" = "аккаунты работа личное ссылки правила всегда открывать";
 "address" = "адрес";
 "address card credit name phone email forms" = "адрес карта имя телефон почта формы анкеты";
 "ads trackers block filter lists easylist ublock adguard malware youtube cookie banners consent" = "реклама трекеры блокировка фильтры списки ютуб вредоносное адблок куки баннеры согласие";

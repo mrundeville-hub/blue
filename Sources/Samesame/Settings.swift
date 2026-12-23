@@ -345,7 +345,7 @@ struct SettingsView: View {
             case .autofill: "address card credit name phone email forms"
             case .ads: "ads trackers block filter lists easylist ublock adguard malware youtube cookie banners consent"
             case .privacy: "cookies history cache camera microphone location certificates sign-ins fraud phishing safe browsing clean links tracking utm text search pages words"
-            case .profiles: "accounts work personal"
+            case .profiles: "accounts work personal links rules always open"
             case .extensions: "chrome web store safari ublock"
             case .boosts: "css js custom site"
             case .bringIn: "import export bookmarks html passwords csv chrome safari arc firefox"
@@ -531,10 +531,12 @@ struct ProfilesSettings: View {
                     }
                 }
             } footer: {
-                Text("Each profile has its own cookies and logins. Open a tab in a profile from File → New Tab in Profile; links and popups stay in their tab's profile.")
+                Text(browser.linkRules.isEmpty ? "Each profile has its own cookies and logins. Open a tab in a profile from File → New Tab in Profile; links and popups stay in their tab's profile."
+                    : "Each profile has its own cookies and logins. Open a tab in a profile from File → New Tab in Profile.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Button("Add Profile") { browser.addProfile() }
+            if !browser.profiles.isEmpty { LinkRulesSection() }
         }
         .formStyle(.grouped)
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {

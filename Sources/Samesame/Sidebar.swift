@@ -300,6 +300,7 @@ struct TabMenu: View {
         if tab.kind != .today, tab.isLoaded {
             Button("Unload") { browser.close(tab) } // keep it in the sidebar, free its memory
         }
+        RuleMenu(tab: tab)
         if !tab.agent, tab.url != nil { Button("Move to New Window") { browser.newWindow(with: tab) } }
         if tab.agent { Button("Keep (move to Today)") { (tab.agent, tab.windowID) = (false, browser.id); browser.save() } }
         Button("Close") { browser.close(tab, remove: true) }
