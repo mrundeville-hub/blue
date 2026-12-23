@@ -7,7 +7,7 @@ A light, native web browser for macOS: WebKit, vertical tabs, and a safe way in 
 ![Blue's window: favorites, folders and tabs in a blue sidebar with a wave pattern, a Wikipedia page beside it](docs/window.webp)
 
 - **Tabs in a sidebar**, or in a row on top: favorites, pinned tabs, folders, nested tabs, split view. Unused tabs sleep.
-- **One window for everything**: ⌘T searches, switches tabs and does sums; Tab there lists every action.
+- **One window for everything**: ⌘T searches, switches tabs, does sums and, at “lo”, lists the web servers you run on this Mac; Tab there lists every action.
 - **Built in**: ad blocking, reader, page and video translation, capture, floating video, passwords in the Keychain, import from other browsers.
 - **Profiles**: separate sign-ins for work and home, and rules for which site opens in which.
 - **Pages remembered**: what changed on a page since your last visit, a word when a page you watch changes, and the last text of a page that is gone. Compared on your Mac, without AI.
@@ -87,6 +87,7 @@ And these only when you use them:
 - **Watched pages**: each is loaded again every six hours, or as often as you choose, signed in as you are.
 - **Link previews**: ⇧ over a link shows its address; only Space then fetches the page, without cookies.
 - **Password checkup**: the first five characters of each password's SHA-1 go to Have I Been Pwned, never the password or the site.
+- **Servers on this Mac**: when you type “localhost” or a port in the field, each of your own programs that listens gets one `HEAD` request, to tell web servers from the rest.
 - **Exchange rates** for a price you selected: open.er-api.com, once a day at most. The amount isn't sent.
 - **Extensions**: from the Chrome Web Store when you add one.
 - **Video translation**, when you turn it on for a video: Yandex's servers and the translator's own.

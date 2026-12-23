@@ -536,6 +536,8 @@ struct CommandBar: View {
     @State private var text = ""
     @State private var highlighted = 0 // 0 = the typed text itself, 1... = suggestions
     @State private var searches: [String] = []
+    /// Web servers on this Mac, when the text asks for them (LocalServers.swift).
+    @State private var servers: [LocalServer] = []
     /// The tallest the list has been since it opened: centered by that, the field stays put while typing shortens the list.
     @State private var tallest: CGFloat = 0
     @State private var room: CGFloat = 0
@@ -551,7 +553,7 @@ struct CommandBar: View {
         let local = splitting && text.isEmpty
             ? browser.splitCandidates.compactMap { t in t.url.map { Suggestion(url: $0, title: t.displayTitle, tab: t) } }
             : splitting ? [] : home && resting ? browser.newTabPrivate ? [] : browser.recentTabs() : browser.commandBar == .newTab && text.isEmpty ? browser.startSuggestions()
-            : Self.answers(browser, text) + Self.actions(browser, matching: text) + browser.suggestions(for: text)
+            : Self.answers(browser, text) + Self.actions(browser, matching: text) + Self.with(servers, browser.suggestions(for: text))
         let suggestions = acting ? Self.commands(browser, matching: text) : local + searches.prefix(max(3, 8 - local.count)).map {
             Suggestion(url: Prefs.engine.url($0), title: $0, isSearch: true)
         }
@@ -634,6 +636,10 @@ struct CommandBar: View {
                 let found = await Prefs.engine.suggestions(q)
                 if !Task.isCancelled { searches = found }
             }
+            .task(id: acting ? nil : LocalServer.ports(for: text)) {
+                let ports = acting || splitting ? nil : LocalServer.ports(for: text), found = if let ports { await LocalServer.find(ports) } else { [LocalServer]() }
+                if !Task.isCancelled { servers = found }
+            }
             .padding(6).frame(maxWidth: 560)
             .panel(.rect(cornerRadius: 20), shadow: home ? 8 : 24)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !acting { tallest = max(tallest, $0) } }
@@ -683,6 +689,13 @@ struct CommandBar: View {
                 b.show(L("Copied \(a.copied)"))
             }, glyph: a.glyph)
         }
+    }
+
+    /// The servers over the pages; one that is open in a tab, or a page of history at the same address, isn't there twice.
+    static func with(_ servers: [LocalServer], _ pages: [Suggestion]) -> [Suggestion] {
+        let open = Set(pages.filter { $0.tab != nil }.map(\.url))
+        let new = servers.filter { !open.contains($0.url) }.map { Suggestion(url: $0.url, title: "localhost:\($0.port)", section: "Server", place: $0.place) }
+        return new + pages.filter { p in !new.contains { $0.url == p.url } }
     }
 
     /// Commands matching the typed text ("read", "split", "print"…), shown above pages.
@@ -787,7 +800,7 @@ struct CommandRow: View {
 
     @ViewBuilder private var icon: some View {
         let s = suggestion
-        if let glyph = s.glyph { Text(glyph) } else if s.section == "Ask" { AgentMark(size: 16).environment(\.colorScheme, chosen ? .dark : scheme) } else if s.action != nil { Icon("lightning-fill", size: 16) } else if s.isSearch {
+        if let glyph = s.glyph { Text(glyph) } else if s.section == "Ask" { AgentMark(size: 16).environment(\.colorScheme, chosen ? .dark : scheme) } else if s.action != nil { Icon("lightning-fill", size: 16) } else if s.section == "Server" { Icon("terminal-window-fill", size: 16).foregroundStyle(chosen ? Color.black : Color.secondary) } else if s.isSearch {
             Icon("magnifying-glass", size: 16).foregroundStyle(.secondary)
         } else {
             Favicon(url: s.url.scheme == "samesame" ? s.url : s.url.host().flatMap { URL(string: "https://\($0)/favicon.ico") }, ephemeral: s.tab?.isPrivate == true, size: 18, live: s.tab?.shownIcon)
