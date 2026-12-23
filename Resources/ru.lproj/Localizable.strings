@@ -1352,3 +1352,10 @@
 "Ready" = "Готово";
 "Set Up…" = "Настроить…";
 "Skip" = "Пропустить";
+"%lld unread" = "Непрочитанных: %lld";
+"Ask “%@”" = "Спросить: «%@»";
+"Private tab: search or enter URL" = "Приватная вкладка: запрос или адрес";
+"Search, enter URL or ask" = "Запрос, адрес или вопрос";
+"Start page for new tabs" = "Стартовая страница для новых вкладок";
+"The field with your sites, tabs and tasks on a page of its own, not over the one you're on. Without open tabs it is there anyway." = "Строка поиска, ваши сайты, вкладки и задачи на отдельной странице, а не поверх текущей. Когда ни одна вкладка не открыта, она видна и так.";
+"Start Page" = "Стартовая страница";

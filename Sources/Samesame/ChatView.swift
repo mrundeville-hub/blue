@@ -268,7 +268,7 @@ private struct IdeaRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                if let tab { Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate) } else { Icon("browsers", size: 16).foregroundStyle(.secondary) }
+                if let tab { Favicon(tab: tab) } else { Icon("browsers", size: 16).foregroundStyle(.secondary) }
                 Text(text).lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -289,7 +289,7 @@ private struct TabChip: View {
             // The × takes the icon's place, so the chip doesn't change its width under the pointer.
             if hover {
                 Button(action: remove) { Icon("x", size: 11).frame(width: 14, height: 14) }.buttonStyle(.plain).accessibilityLabel("Remove \(tab.displayTitle)")
-            } else { Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate, size: 14) }
+            } else { Favicon(tab: tab, size: 14) }
             Text(tab.displayTitle).font(.system(size: 12)).lineLimit(1).frame(maxWidth: 150, alignment: .leading).fixedSize()
         }
         .padding(.leading, 7).padding(.trailing, 9).frame(height: 26)
@@ -507,7 +507,7 @@ struct ModelPicker: View {
                         HStack {
                             Text(m.shown).lineLimit(1)
                             Spacer(minLength: 8)
-                            if m.id == now { AgentMark(size: 9) }
+                            if m.id == now { AgentMark() }
                         }
                         .padding(.horizontal, 8).frame(height: 28)
                         .background(.primary.opacity(hovered == m.id ? 0.07 : 0), in: .rect(cornerRadius: 7))
@@ -549,7 +549,7 @@ struct AskLine: View {
                 Divider()
             }
             HStack(spacing: 8) {
-                if chat.items.isEmpty { AgentMark(size: 9) }
+                if chat.items.isEmpty { AgentMark() }
                 TextField("Ask about this page, or give a task…", text: $input).textFieldStyle(.plain).focused($focused)
                     .onSubmit { send() }
                     .onExitCommand { browser.askLine = false }

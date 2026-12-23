@@ -12,6 +12,7 @@ enum Web {
     private static func controller() -> WKUserContentController {
         let c = WKUserContentController()
         c.add(MediaHandler(), contentWorld: .defaultClient, name: "media")
+        c.add(IconHandler(), contentWorld: .defaultClient, name: "ssIcon")
         c.add(TypedHandler(), contentWorld: .defaultClient, name: "typed")
         c.addScriptMessageHandler(PasswordHandler(), contentWorld: .defaultClient, name: "ssPassword")
         c.addScriptMessageHandler(SnippetHandler(), contentWorld: .defaultClient, name: "ssSnippet")
@@ -131,6 +132,7 @@ enum Web {
         all.append(WKUserScript(source: mediaJS, injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false, in: .defaultClient))
         all.append(TypedHandler.script)
+        all.append(IconHandler.script)
         if Prefs.showsJSONTree { all.append(JSONViewer.script) }
         for (host, boost) in boosts {
             for (source, time) in Boost.scripts(host: host, boost) {
@@ -436,7 +438,7 @@ final class Favicons {
 
     /// No icon yet, or one too small for a sharp picture on a Retina screen: the open page may name a better one.
     func wantsBetter(_ host: String) -> Bool { icons[host].map { $0.pixels < Self.sharp } ?? true }
-    nonisolated private static let sharp = 32
+    nonisolated static let sharp = 32
 
     /// nil: not a picture, or one with nothing on it (some sites answer so for /favicon.ico).
     nonisolated static func look(at data: Data) -> (Tone?, Int)? {
@@ -506,7 +508,7 @@ final class Favicons {
     nonisolated private static func session(_ ephemeral: Bool) -> URLSession { ephemeral ? URLSession(configuration: .ephemeral) : .shared }
 
     /// Only bytes that show something as an image (sites answer a missing icon with an HTML sign-in page, or an empty square).
-    nonisolated private static func download(_ url: URL, ephemeral: Bool) async -> Data? {
+    nonisolated static func download(_ url: URL, ephemeral: Bool) async -> Data? {
         guard let (data, response) = try? await session(ephemeral).data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200, look(at: data) != nil else { return nil }
         return data

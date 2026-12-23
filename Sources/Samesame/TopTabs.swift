@@ -79,8 +79,8 @@ private struct TopTab: View {
     var body: some View {
         let active = browser.isActive(tab), partner = browser.rowPartner(tab)
         HStack(spacing: 6) {
-            Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate).overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
-            if let partner { Favicon(url: partner.faviconURL, ephemeral: partner.isPrivate) }
+            Favicon(tab: tab).unread(width == nil ? tab : nil).overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
+            if let partner { Favicon(tab: partner) }
             if width != nil {
                 if tab.isPrivate { Icon("eye-slash", size: 12).foregroundStyle(.secondary) }
                 Title(tab.displayTitle)

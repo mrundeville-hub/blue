@@ -36,7 +36,7 @@ struct Sidebar: View {
             Label { Text("New tab") } icon: { Icon("plus", size: 15) }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8).frame(height: look.rowHeight)
-                .hoverChip(active: browser.commandBar == .newTab)
+                .hoverChip(active: browser.commandBar == .newTab || browser.selectedID == nil)
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
     }
@@ -110,7 +110,7 @@ struct FavoritesGrid: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: columns), spacing: 9) {
             ForEach(favorites) { tab in
                 let partner = browser.partner(of: tab)
-                Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate, size: 18)
+                Favicon(tab: tab, size: 18).unread(tab)
                     .frame(maxWidth: .infinity).frame(height: 34)
                     .sidebarChip(active: browser.isActive(tab), idle: 0.35)
                     .overlay(alignment: .bottomTrailing) {
@@ -175,7 +175,7 @@ struct TabRow: View {
         let partner = browser.partner(of: tab)
         let selected = browser.isActive(tab)
         HStack(spacing: 8) {
-            Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate)
+            Favicon(tab: tab)
                 .overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
             if tab.isPrivate { Icon("eye-slash", size: 13).foregroundStyle(.secondary).tip(L("Private")) }
             Title(tab.displayTitle)
@@ -183,7 +183,7 @@ struct TabRow: View {
             if let right {
                 // Split View pair shown as one row: "A | B".
                 Rectangle().fill(.secondary.opacity(0.4)).frame(width: 1, height: 14)
-                Favicon(url: right.faviconURL)
+                Favicon(tab: right)
                 Title(right.displayTitle)
             }
             if right == nil, let partner {
@@ -340,6 +340,8 @@ struct Favicon: View {
     /// Private tabs: keep the icon in memory only (no disk cache, no shared URL cache).
     var ephemeral = false
     var size: CGFloat = 16
+    /// What the page itself shows now, before the site's icon (LiveIcon.swift).
+    var live: Favicons.SiteIcon?
     @Environment(\.colorScheme) private var scheme
     @AppStorage(Prefs.tabIcons) private var icons = "site"
 
@@ -350,7 +352,7 @@ struct Favicon: View {
                     .frame(width: size, height: size).background(letter.1, in: .rect(cornerRadius: size * 0.25))
             } else if url?.scheme == "samesame" {
                 Icon(["history": "clock-counter-clockwise", "bookmarks": "bookmark-simple", "agents": "file-text"][url?.host()] ?? "gear")
-            } else if let icon = Favicons.shared.icon(for: url, ephemeral: ephemeral) {
+            } else if let icon = live ?? Favicons.shared.icon(for: url, ephemeral: ephemeral) {
                 // A black mark on a dark window (GitHub's) turns white, a white one on a light window black.
                 let lost = icon.tone == (scheme == .dark ? .dark : .light)
                 Image(nsImage: icon.image).renderingMode(lost ? .template : .original).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
@@ -521,7 +523,7 @@ struct TabPreview: ViewModifier {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(tab.displayTitle).font(.system(size: 14, weight: .medium)).lineLimit(2)
                     HStack(spacing: 6) {
-                        Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate)
+                        Favicon(tab: tab)
                         Text(tab.url.map { AddressBar.parts($0) }.map { $0.0 + $0.1 } ?? "")
                             .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                     }

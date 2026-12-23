@@ -263,7 +263,7 @@ struct LinkPreviewCard: View {
             if let s = preview.summary, !s.isEmpty { Text(s).fixedSize(horizontal: false, vertical: true) }
             else if !preview.text.isEmpty { Text(preview.text).foregroundStyle(.secondary).lineLimit(5) }
             HStack(spacing: 6) {
-                if !preview.done { AgentMark(working: true, size: 7) }
+                if !preview.done { AgentMark(working: true, size: 12) }
                 Text(preview.done && preview.title.isEmpty ? L("It doesn't say without opening") : preview.url.host() ?? "").font(.system(size: 11)).foregroundStyle(.tertiary)
             }
         }

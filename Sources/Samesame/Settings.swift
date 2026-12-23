@@ -45,6 +45,7 @@ enum Prefs {
     static let filtersAdded = "filtersAdded" // addresses
     static let siteSearches = "siteSearches" // ["yt": "https://…%s"], over the built-in ones; "" = removed
     static let fieldRecent = "fieldRecent", fieldFrequent = "fieldFrequent" // before typing
+    static let startPage = "startPage" // ⌘T opens it instead of the field over the page
     static let fieldTabs = "fieldTabs", fieldPages = "fieldPages", fieldCommands = "fieldCommands", fieldAnswers = "fieldAnswers"
     static let agentSound = "agentSound"
     static let offerPasswords = "offerPasswords", fillPasswords = "fillPasswords", unlockPasswords = "unlockPasswords"

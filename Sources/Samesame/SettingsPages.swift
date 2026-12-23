@@ -109,6 +109,7 @@ struct GeneralSettings: View {
 struct FieldSettings: View {
     @AppStorage(Prefs.searchEngine) private var engine = SearchEngine.google.rawValue
     @AppStorage(Prefs.searchSuggestions) private var suggest = false
+    @AppStorage(Prefs.startPage) private var startPage = false
     @AppStorage(Prefs.fieldRecent) private var recent = true
     @AppStorage(Prefs.fieldFrequent) private var frequent = true
     @AppStorage(Prefs.fieldTabs) private var tabs = true
@@ -126,6 +127,7 @@ struct FieldSettings: View {
                 LabeledContent { Text("⇧↩").foregroundStyle(.secondary) } label: { Named(L("Open the top result at once"), L("Found by DuckDuckGo, whichever engine you use.")) }
             }
             Section("Before You Type") {
+                Toggle(isOn: $startPage) { Named(L("Start page for new tabs"), L("The field with your sites, tabs and tasks on a page of its own, not over the one you're on. Without open tabs it is there anyway.")) }
                 Toggle("Recent tabs", isOn: $recent)
                 Toggle(isOn: $frequent) { Named(L("Frequent sites"), L("Where you've been most this month.")) }
             }

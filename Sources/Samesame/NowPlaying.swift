@@ -125,7 +125,7 @@ struct PlayerCard: View {
         } else { icon }
     }
     private var icon: some View {
-        Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate).frame(width: 30, height: 30).background(.primary.opacity(0.06))
+        Favicon(tab: tab).frame(width: 30, height: 30).background(.primary.opacity(0.06))
     }
 
     private func skip(_ step: Int) { tab.skip(step); skips += 1 }

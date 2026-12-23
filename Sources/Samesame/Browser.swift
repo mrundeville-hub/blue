@@ -81,6 +81,9 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var coloredHost: String?
     @ObservationIgnored var topDue = Date.distantPast
     @ObservationIgnored var topTask: Task<Void, Never>?
+    /// The page's own icon, which it may change while it is open (LiveIcon.swift).
+    var icon: PageIcon?
+    @ObservationIgnored var iconAsked: String?
     /// Last look of the page, for the sidebar hover preview.
     /// Reader overlay showing (Reader.swift); a new page drops it.
     var reader = false
@@ -242,6 +245,7 @@ final class Tab: NSObject, Identifiable {
         _webView?.stopLoading()
         observers = []
         _webView = nil
+        icon = icon?.first
         cutOff = nil
         isLoaded = false
         isLoading = false
@@ -690,6 +694,7 @@ final class Browser {
                 return other.raise()
             }
             if !marked.isEmpty { marked = [] }
+            if selectedID == nil { (newTabProfile, newTabPrivate) = (nil, false) } else { startedFrom = nil }
             let previous = tabs.first { $0.id == oldValue }
             if recentCursor == nil, let selectedID { recent.removeAll { $0 == selectedID }; recent.insert(selectedID, at: 0) }
             previous?.lastActive = .now
@@ -736,7 +741,9 @@ final class Browser {
     var peek: Tab?
     /// Where the next command-bar tab goes: set when the bar opens (⌘T inherits the current tab's).
     @ObservationIgnored var newTabProfile: Profile.ID?
-    @ObservationIgnored var newTabPrivate = false
+    var newTabPrivate = false
+    /// The tab the start page was opened from: Esc and ⌘W go back to it.
+    @ObservationIgnored var startedFrom: Tab.ID?
     /// Most-recently-used order for ⌃Tab, and where ⌃Tab is while ⌃ is still held.
     @ObservationIgnored private var recent: [Tab.ID] = []
     @ObservationIgnored private var recentCursor: Int?
@@ -1039,9 +1046,24 @@ final class Browser {
 
     /// ⌘T / ⌘⇧N / "New Tab in Profile": open the command bar for a tab in that context.
     func newTab(profile: Profile.ID?? = nil, isPrivate: Bool? = nil) {
-        newTabProfile = profile ?? selected?.profile
-        newTabPrivate = isPrivate ?? selected?.isPrivate ?? false
-        commandBar = .newTab
+        let context = (profile ?? selected?.profile, isPrivate ?? selected?.isPrivate ?? false)
+        if UserDefaults.standard.bool(forKey: Prefs.startPage), selectedID != nil { openStartPage() }
+        (newTabProfile, newTabPrivate) = context
+        commandBar = .newTab // on the start page only its field takes the keyboard
+    }
+
+    /// The start page is what a window shows without a tab.
+    func openStartPage() {
+        guard let from = selectedID else { return }
+        selectedID = nil
+        startedFrom = from
+    }
+
+    /// Back to the tab it was opened from; false when there is none.
+    @discardableResult func leaveStartPage() -> Bool {
+        guard selectedID == nil, let from = startedFrom, tabs.contains(where: { $0.id == from }) else { return false }
+        selectedID = from
+        return true
     }
 
     /// Today tabs always go away. Pinned/favorite tabs only unload (⌘W) unless `remove`,
@@ -1425,13 +1447,16 @@ final class Browser {
 
     /// Before typing (Settings → Field): tabs used last, then the sites visited most this month that aren't open.
     func startSuggestions() -> [Suggestion] {
-        var seen = Set<URL>()
-        let recent = !Prefs.on(Prefs.fieldRecent) ? [] : tabs.filter { $0.id != selectedID && !$0.agent && $0.url.map { seen.insert($0).inserted } == true }
-            .sorted { $0.lastActive > $1.lastActive }.prefix(5).map { Suggestion(url: $0.url!, title: $0.displayTitle, tab: $0) }
         let open = Set(tabs.compactMap { $0.url?.host() })
         let often = !Prefs.on(Prefs.fieldFrequent) ? [] : historyStore.frequent().filter { !open.contains($0.url.host() ?? "") }.prefix(4)
             .map { Suggestion(url: $0.url, title: $0.title) }
-        return Routines.news(self) + recent + often
+        return Routines.news(self) + recentTabs() + often
+    }
+
+    func recentTabs() -> [Suggestion] {
+        var seen = Set<URL>()
+        return !Prefs.on(Prefs.fieldRecent) ? [] : tabs.filter { $0.id != selectedID && !$0.agent && $0.url.map { seen.insert($0).inserted } == true }
+            .sorted { $0.lastActive > $1.lastActive }.prefix(5).map { Suggestion(url: $0.url!, title: $0.displayTitle, tab: $0) }
     }
 
     // MARK: Persistence

@@ -105,46 +105,85 @@ extension Browser {
     }
 }
 
-/// The browser's sign for an agent: a square of International Klein Blue. It breathes while one works.
+/// The browser's sign for an agent: a square with a face. While one works it looks around and blinks; `asleep`, its eyes are closed.
+/// Below nine points it is a plain square of International Klein Blue.
 struct AgentMark: View {
     var working = false
-    var size: CGFloat = 10
+    var asleep = false
+    var size: CGFloat = 14
     static let blue = Color(red: 0, green: 0x2F / 255, blue: 0xA7 / 255)
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.28).fill(Self.blue)
-            .overlay { RoundedRectangle(cornerRadius: size * 0.28).stroke(.white.opacity(scheme == .dark ? 0.5 : 0), lineWidth: 0.5) } // keeps its edge on dark and blue windows
-            .opacity(working ? 0 : 1)
-            .overlay { if working { Breathing(size: size, edge: scheme == .dark) } }
-            .frame(width: size, height: size)
-    }
-
-    /// Core Animation runs this in the window server; SwiftUI's own would lay out the window on every frame.
-    private struct Breathing: NSViewRepresentable {
-        let size: CGFloat, edge: Bool
-
-        final class Square: NSView {
-            override func viewDidMoveToWindow() { // a layer outside a window loses its animations
-                guard window != nil, let layer else { return }
-                let a = CABasicAnimation(keyPath: "opacity")
-                (a.fromValue, a.toValue, a.duration, a.autoreverses, a.repeatCount) = (1, 0.35, 0.8, true, .infinity)
-                a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                a.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 30, preferred: 15)
-                layer.add(a, forKey: "breathing")
+        Group {
+            if size < 9 {
+                RoundedRectangle(cornerRadius: size * 0.28).fill(Self.blue)
+                    .overlay { RoundedRectangle(cornerRadius: size * 0.28).stroke(.white.opacity(scheme == .dark ? 0.5 : 0), lineWidth: 0.5) } // keeps its edge on dark and blue windows
+            } else {
+                AgentFace(size: size, mood: working ? .working : asleep ? .asleep : .awake, dark: scheme == .dark)
             }
         }
-
-        func makeNSView(context: Context) -> Square {
-            let v = Square()
-            v.wantsLayer = true
-            v.layer?.backgroundColor = NSColor(AgentMark.blue).cgColor
-            v.layer?.cornerRadius = size * 0.28
-            v.layer?.borderColor = .init(gray: 1, alpha: 0.5)
-            return v
-        }
-        func updateNSView(_ v: Square, context: Context) { v.layer?.borderWidth = edge ? 0.5 : 0 }
+        .frame(width: size, height: size).accessibilityHidden(true)
     }
+}
+
+/// Core Animation runs it in the window server; SwiftUI's own would lay out the window on every frame.
+struct AgentFace: NSViewRepresentable {
+    enum Mood { case awake, working, asleep }
+    let size: CGFloat, mood: Mood, dark: Bool
+
+    final class Face: NSView {
+        let gaze = CALayer(), eyes = [CALayer(), CALayer()]
+        var mood = Mood.awake { didSet { if mood != oldValue { move() } } }
+
+        init() {
+            super.init(frame: .zero)
+            wantsLayer = true
+            eyes.forEach(gaze.addSublayer)
+            layer?.addSublayer(gaze)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil } // a click is for the row it stands in
+        override func viewDidMoveToWindow() { move() } // a layer outside a window loses its animations
+
+        func draw(_ s: CGFloat, dark: Bool) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let blue = NSColor(AgentMark.blue).cgColor, white = CGColor(gray: 1, alpha: 1)
+            layer?.backgroundColor = dark ? white : blue // on a blue window it is the window that looks through the eyes
+            layer?.cornerRadius = s * 0.3
+            layer?.cornerCurve = .continuous
+            gaze.frame = CGRect(x: 0, y: 0, width: s, height: s)
+            let w = s * 0.14, h = mood == .asleep ? s * 0.08 : s * 0.32
+            for (eye, x) in zip(eyes, [0.33, 0.67]) {
+                eye.bounds = CGRect(x: 0, y: 0, width: mood == .asleep ? w * 1.7 : w, height: h)
+                eye.position = CGPoint(x: s * x, y: s * (mood == .asleep ? 0.44 : 0.53))
+                eye.cornerRadius = min(w, h) / 2
+                eye.backgroundColor = dark ? blue : white
+            }
+            CATransaction.commit()
+        }
+
+        private func move() {
+            (eyes + [gaze]).forEach { $0.removeAllAnimations() }
+            guard window != nil, mood == .working else { return } // Reduce Motion isn't asked: nothing travels, two dots stir within their own few points
+            func play(_ path: String, _ steps: [(Double, Double)], on layer: CALayer) {
+                let a = CAKeyframeAnimation(keyPath: path)
+                (a.keyTimes, a.values) = (steps.map { NSNumber(value: $0.0) }, steps.map(\.1))
+                (a.duration, a.repeatCount, a.calculationMode) = (5, .infinity, .linear)
+                a.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 30, preferred: 24)
+                layer.add(a, forKey: path)
+            }
+            let s = gaze.bounds.width
+            // Left along a line, back, down to the right, up: reading a page.
+            play("transform.translation.x", [(0, 0), (0.08, -0.14 * s), (0.28, -0.14 * s), (0.36, 0.14 * s), (0.56, 0.14 * s), (0.62, 0), (0.78, 0), (0.84, 0.08 * s), (0.94, 0.08 * s), (1, 0)], on: gaze)
+            play("transform.translation.y", [(0, 0), (0.08, 0.05 * s), (0.36, 0.05 * s), (0.56, 0.05 * s), (0.62, -0.1 * s), (0.78, -0.1 * s), (0.84, 0.08 * s), (0.94, 0.08 * s), (1, 0)], on: gaze)
+            for eye in eyes { play("transform.scale.y", [(0, 1), (0.3, 1), (0.32, 0.12), (0.34, 1), (0.68, 1), (0.7, 0.12), (0.72, 1), (0.74, 0.12), (0.76, 1), (1, 1)], on: eye) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Face { Face() }
+    func updateNSView(_ v: Face, context: Context) { v.draw(size, dark: dark); v.mood = mood; v.draw(size, dark: dark) }
 }
 
 /// The pill at the bottom of the sidebar. Resting the pointer on it opens the list; a click keeps the list open.
@@ -180,7 +219,7 @@ struct AgentPill: View {
                 if pinned { close() } else { pending?.cancel(); (open, pinned) = (true, true) }
             } label: {
                 HStack(spacing: 8) {
-                    AgentMark(working: browser.agentsWorking || busy).frame(width: 16)
+                    AgentMark(working: browser.agentsWorking || busy, asleep: !live).frame(width: 16)
                     Text(asking.map { L("\($0.agent) needs you") } ?? (tabs.isEmpty ? tasks.first(where: \.running) ?? tasks.first(where: \.unseen) : nil)?.title ?? (names.isEmpty ? "Tasks" : names.joined(separator: ", "))).lineLimit(1)
                     Spacer(minLength: 0)
                     if tasks.contains(where: \.unseen) { Circle().fill(AgentMark.blue).frame(width: 6, height: 6).accessibilityLabel("A task is done") }
@@ -189,6 +228,7 @@ struct AgentPill: View {
                 .foregroundStyle(live ? .primary : .secondary)
                 .padding(.horizontal, 8).frame(height: 28)
                 .sidebarChip(active: open || tabs.contains { browser.isActive($0) }, idle: 0.35)
+                .background(.ultraThinMaterial, in: .rect(cornerRadius: 8)) // its words stand over the sidebar's picture
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -285,7 +325,7 @@ private struct NowRow: View {
     var body: some View {
         let asked = browser.handoffs.first { $0.tab === tab }
         HStack(spacing: 8) {
-            Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate)
+            Favicon(tab: tab)
             VStack(alignment: .leading, spacing: 1) {
                 Text(tab.displayTitle).lineLimit(1)
                 Text(asked.map { "Needs you: \($0.reason)" } ?? "\(tab.agentName) · \(tab.agentDoing ?? (browser.agentsWorking && tab.agentAt.timeIntervalSinceNow > -20 ? "Thinking" : "Waiting"))")

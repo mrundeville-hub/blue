@@ -133,7 +133,7 @@ extension Browser {
     /// ⌘W: the page; an extra window with nothing on screen goes itself.
     func closeTabOrWindow() {
         if !marked.isEmpty { return closeMarked(remove: false) }
-        if let selected { close(selected) }
+        if let selected { close(selected) } else if leaveStartPage() { return }
         if !isMain, selected == nil, commandBar == nil { window?.close() }
     }
 

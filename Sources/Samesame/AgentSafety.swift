@@ -209,7 +209,7 @@ struct ApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(approval.program ? "Let \(approval.agent) use Blue?" : approval.host.isEmpty ? "\(approval.agent) wants to use Blue" : "\(approval.agent) wants to act on \(approval.host)").font(.callout.weight(.semibold))
-            Label { Text(approval.text).lineLimit(approval.program ? nil : 3).fixedSize(horizontal: false, vertical: true) } icon: { AgentMark(size: 9) }.font(.callout)
+            Label { Text(approval.text).lineLimit(approval.program ? nil : 3).fixedSize(horizontal: false, vertical: true) } icon: { AgentMark() }.font(.callout)
             if let code = approval.detail {
                 // All of it: a yes to something cut short is a yes to anything.
                 ScrollView { Text(code).font(.system(size: 11).monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(8) }

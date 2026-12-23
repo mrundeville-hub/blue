@@ -266,7 +266,7 @@ struct BrowserView: View {
             }
         }
         .animation(.snappy, value: browser.peek?.id)
-        .overlay { if browser.commandBar != nil { CommandBar() } }
+        .overlay { if browser.commandBar != nil, browser.selected != nil { CommandBar() } } // without a tab the start page has the field
         .overlay(alignment: .bottom) {
             if let toast = browser.toast {
                 Text(toast).padding(.horizontal, 16).padding(.vertical, 8)
@@ -349,12 +349,7 @@ struct Content: View {
             }
         } else {
             Color(nsColor: .windowBackgroundColor)
-                .overlay {
-                    Button { browser.newTab() } label: {
-                        HStack(spacing: 8) { Text("New Tab"); if !Shortcuts.shared[.newTab].isEmpty { KeyCap(Shortcuts.shared[.newTab]) } }.contentShape(.rect)
-                    }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
-                }
+                .overlay { CommandBar(home: true) }
                 .clipShape(.rect(cornerRadius: look.corners))
                 .overlay { RoundedRectangle(cornerRadius: look.corners).stroke(.black.opacity(0.1), lineWidth: 0.5) }
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 1) // a card like a page's
@@ -523,6 +518,8 @@ extension FindBar {
 }
 
 struct CommandBar: View {
+    /// On the start page (StartPage.swift), not over a page.
+    var home = false
     @Environment(Browser.self) private var browser
     @State private var text = ""
     @State private var highlighted = 0 // 0 = the typed text itself, 1... = suggestions
@@ -537,23 +534,24 @@ struct CommandBar: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let splitting = browser.commandBar == .split
+        let splitting = !home && browser.commandBar == .split, resting = text.isEmpty && !acting
         let commands = !splitting && Prefs.on(Prefs.fieldCommands)
         let local = splitting && text.isEmpty
             ? browser.splitCandidates.compactMap { t in t.url.map { Suggestion(url: $0, title: t.displayTitle, tab: t) } }
-            : splitting ? [] : browser.commandBar == .newTab && text.isEmpty ? browser.startSuggestions()
+            : splitting ? [] : home && resting ? browser.newTabPrivate ? [] : browser.recentTabs() : browser.commandBar == .newTab && text.isEmpty ? browser.startSuggestions()
             : Self.answers(browser, text) + Self.actions(browser, matching: text) + browser.suggestions(for: text)
         let suggestions = acting ? Self.commands(browser, matching: text) : local + searches.prefix(max(3, 8 - local.count)).map {
             Suggestion(url: Prefs.engine.url($0), title: $0, isSearch: true)
         }
+        let ask = splitting || acting ? nil : askRow
         ZStack(alignment: .top) {
-            Color.black.opacity(0.12).onTapGesture { browser.commandBar = nil }
+            if !home { Color.black.opacity(0.12).onTapGesture { browser.commandBar = nil } }
             VStack(spacing: 6) {
-                TextField("", text: $text, prompt: Text(acting ? "Find an action" : splitting ? "Open beside this page" : "Search or enter URL").foregroundStyle(Color.primary.opacity(0.3)))
+                TextField("", text: $text, prompt: Text(acting ? "Find an action" : splitting ? "Open beside this page" : home && browser.newTabPrivate ? "Private tab: search or enter URL" : home && AI.level != .off ? "Search, enter URL or ask" : "Search or enter URL").foregroundStyle(Color.primary.opacity(0.3)))
                     .textFieldStyle(.plain).font(.system(size: 20))
                     .accessibilityLabel(acting ? "Find an action" : "Search or enter URL")
                     .focused($focused)
-                    .onSubmit { choose(suggestions) }
+                    .onSubmit { choose(suggestions + [ask].compactMap(\.self)) }
                     .onKeyPress(.tab) {
                         if commands { act(!acting) }
                         return .handled
@@ -563,8 +561,8 @@ struct CommandBar: View {
                         browser.go(url)
                         return .handled
                     }
-                    .onExitCommand { browser.commandBar = nil }
-                    .onKeyPress(.downArrow) { highlighted = min(highlighted + 1, suggestions.count); return .handled }
+                    .onExitCommand { if !home { browser.commandBar = nil } else if !resting { act(false) } else { browser.leaveStartPage() } }
+                    .onKeyPress(.downArrow) { highlighted = min(highlighted + 1, suggestions.count + (ask == nil ? 0 : 1)); return .handled }
                     .onKeyPress(.upArrow) { highlighted = max(highlighted - 1, 0); return .handled }
                     // "pri" → Print is preselected; anything else keeps Enter = go to what was typed.
                     .onChange(of: text) {
@@ -610,6 +608,10 @@ struct CommandBar: View {
                         }
                     }
                 }
+                if let ask {
+                    Button { choose([ask], at: 1) } label: { CommandRow(suggestion: ask, chosen: highlighted == suggestions.count + 1, splitting: false) }
+                        .buttonStyle(.plain).keyboardShortcut(.return, modifiers: .command)
+                }
             }
             .task(id: text) {
                 // The engine's own suggestions, only when that setting is on; typing on cancels the fetch.
@@ -620,14 +622,18 @@ struct CommandBar: View {
                 let found = await Prefs.engine.suggestions(q)
                 if !Task.isCancelled { searches = found }
             }
-            .padding(6).frame(width: 560)
-            .panel(.rect(cornerRadius: 20), shadow: 24)
+            .padding(6).frame(maxWidth: 560)
+            .panel(.rect(cornerRadius: 20), shadow: home ? 8 : 24)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !acting { tallest = max(tallest, $0) } }
             // An address being edited starts with a short list that grows: room for it is kept from the start.
-            .padding(.top, max(12, (room - max(tallest, browser.commandBar == .edit ? 360 : 0)) / 2))
+            .padding(.top, home ? 0 : max(12, (room - max(tallest, browser.commandBar == .edit ? 360 : 0)) / 2))
+            .modifier(Home(on: home, room: room, below: resting && !browser.newTabPrivate))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
-        .onChange(of: browser.commandBar, initial: true) {
+        .onChange(of: browser.commandBar, initial: true) { old, new in
+            if home {
+                if new != nil { browser.commandBar = nil } else if old != nil { return } // asked for again: only the keyboard goes there
+            }
             text = browser.commandBar == .edit ? browser.selected?.url?.absoluteString ?? "" : ""
             highlighted = browser.commandBar == .split ? 1 : atRest
             focused = true
@@ -638,7 +644,18 @@ struct CommandBar: View {
     }
 
     /// Before anything is typed: the tab you were in last, one ↩ away.
-    private var atRest: Int { browser.commandBar == .newTab && browser.startSuggestions().first?.tab != nil ? 1 : 0 }
+    private var atRest: Int { !home && browser.commandBar == .newTab && browser.startSuggestions().first?.tab != nil ? 1 : 0 }
+
+    /// Last under what is typed: the agent gets it.
+    private var askRow: Suggestion? {
+        let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard home || browser.commandBar == .newTab, q.count > 1, !browser.newTabPrivate, AI.level != .off else { return nil }
+        return Suggestion(url: URL(string: "samesame://ask")!, title: L("Ask “\(q)”"), action: { [browser] in
+            browser.newChat()
+            browser.chat.send(q, tab: nil)
+            if !browser.chatShown { browser.toggleChat(floating: false) }
+        }, section: "Ask")
+    }
 
     private func act(_ on: Bool) {
         (acting, text, searches, highlighted) = (on, "", [], on ? 1 : atRest)
@@ -646,7 +663,7 @@ struct CommandBar: View {
     }
 
     static func answers(_ b: Browser, _ text: String) -> [Suggestion] {
-        guard b.commandBar == .newTab, Prefs.on(Prefs.fieldAnswers) else { return [] }
+        guard b.commandBar == .newTab || b.selectedID == nil, Prefs.on(Prefs.fieldAnswers) else { return [] }
         return Answers.for(text).map { a in
             Suggestion(url: URL(string: "samesame://answer/" + (a.copied.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))!, title: a.shown, action: {
                 NSPasteboard.general.clearContents()
@@ -669,6 +686,7 @@ struct CommandBar: View {
         let tab = b.selected
         let all: [(String, @MainActor () -> Void)] = [
             ("New Private Tab", { b.newTab(isPrivate: true) }),
+            ("Start Page", { b.openStartPage() }),
             ("Reopen Closed Tab", { b.reopenClosed() }),
             ("Close Tab", { if let tab { b.close(tab) } }),
             ("Copy Link", { b.copyURL() }),
@@ -698,7 +716,8 @@ struct CommandBar: View {
         }
     }
 
-    private func choose(_ suggestions: [Suggestion]) {
+    private func choose(_ suggestions: [Suggestion], at row: Int? = nil) {
+        let highlighted = row ?? highlighted
         guard highlighted > 0, suggestions.indices.contains(highlighted - 1) else {
             if !text.isEmpty { browser.go(Browser.url(from: text)) }
             return
@@ -706,6 +725,7 @@ struct CommandBar: View {
         let s = suggestions[highlighted - 1]
         if let action = s.action {
             browser.commandBar = nil
+            if home { act(false) } // the start page stays
             action()
         } else if let tab = s.tab {
             if browser.commandBar == .split, let current = browser.selected { browser.split(current, with: tab) } else { browser.selectedID = tab.id }
@@ -752,10 +772,10 @@ struct CommandRow: View {
 
     @ViewBuilder private var icon: some View {
         let s = suggestion
-        if let glyph = s.glyph { Text(glyph) } else if s.action != nil { Icon("lightning-fill", size: 16) } else if s.isSearch {
+        if let glyph = s.glyph { Text(glyph) } else if s.section == "Ask" { AgentMark(size: 16).environment(\.colorScheme, chosen ? .dark : scheme) } else if s.action != nil { Icon("lightning-fill", size: 16) } else if s.isSearch {
             Icon("magnifying-glass", size: 16).foregroundStyle(.secondary)
         } else {
-            Favicon(url: s.url.scheme == "samesame" ? s.url : s.url.host().flatMap { URL(string: "https://\($0)/favicon.ico") }, ephemeral: s.tab?.isPrivate == true, size: 18)
+            Favicon(url: s.url.scheme == "samesame" ? s.url : s.url.host().flatMap { URL(string: "https://\($0)/favicon.ico") }, ephemeral: s.tab?.isPrivate == true, size: 18, live: s.tab?.shownIcon)
                 .foregroundStyle(chosen ? Color.black : Color.primary)
                 .environment(\.colorScheme, chosen ? .light : scheme) // it stands on white then
         }
@@ -765,6 +785,7 @@ struct CommandRow: View {
         let s = suggestion
         if s.glyph != nil { return "Copy" }
         if s.section == "Now" { return "Read" }
+        if s.section == "Ask", !chosen { return "⌘↩" }
         if s.tab != nil { return splitting ? "Open in Split View" : chosen ? "Switch to Tab" : "Open Tab" }
         return nil
     }
