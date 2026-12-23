@@ -302,10 +302,16 @@ struct BrowserView: View {
                     .padding(.horizontal, 12)
                     .padding(sidebarRight ? .trailing : .leading, docked ? sidebarWidth : 0) // over the page, not the sidebar
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let t = browser.selected, !t.drafts.isEmpty {
+                DraftCard(tab: t).id(t.id)
+                    .padding(.horizontal, 12)
+                    .padding(sidebarRight ? .trailing : .leading, docked ? sidebarWidth : 0)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.snappy, value: browser.agentApproval?.id)
         .animation(.snappy, value: browser.handoffs.map(\.id))
+        .animation(.snappy, value: browser.selected?.drafts.isEmpty)
         // A click into the inactive window acts right away (tab, folder, button), not just focuses it —
         // with windows side by side, most clicks into Blue come from another app.
         .allowsWindowActivationEvents()

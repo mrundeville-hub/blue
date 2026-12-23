@@ -58,6 +58,8 @@ extension Browser {
             let types = WKWebsiteDataStore.allWebsiteDataTypes()
             let records = await store.dataRecords(ofTypes: types).filter { $0.displayName == domain || $0.displayName.hasSuffix("." + domain) }
             await store.removeData(ofTypes: types, for: records)
+            forgetDrafts { $0.profile == tab.profile && URL(string: $0.page)?.host().map(registrable) == domain }
+            tab.draftsOff = tab.commits // the page has a last word
             tab.webView.reloadFromOrigin()
             show(L("Cleared \(domain)"))
         }

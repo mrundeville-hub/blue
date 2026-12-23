@@ -1381,3 +1381,9 @@
 "Turn Blue's Changes Back On" = "Вернуть изменения Blue";
 "If the page looks broken" = "Если страница сломана";
 "On: Blue changes nothing here" = "Включено: Blue ничего не меняет";
+"Keep unfinished text" = "Хранить недописанный текст";
+"If a page is lost with something you typed and didn't send, Blue offers it when you open the page again. It stays on this Mac for two weeks. Nothing is kept of private tabs, passwords, cards and codes, and on the sites above." = "Если страница пропала вместе с тем, что вы напечатали и не отправили, Blue предложит вернуть текст, когда вы откроете её снова. Он хранится на этом Mac две недели. Из приватных вкладок, паролей, карт, кодов и с сайтов, названных выше, не хранится ничего.";
+"Text you didn't send" = "Неотправленный текст";
+"Its field isn't here now, or has text in it" = "Поля сейчас нет, или в нём уже есть текст";
+"Discard" = "Удалить";
+"Put Back" = "Вернуть";
