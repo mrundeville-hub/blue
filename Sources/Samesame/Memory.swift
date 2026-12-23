@@ -132,7 +132,8 @@ struct MemorySettings: View {
 
     private func reload() { notes = Memory.all() }
     private func new() {
-        let s = Memory.clean(subject)
+        let typed = Memory.clean(subject)
+        let s = notes.first { $0.subject.caseInsensitiveCompare(typed) == .orderedSame }?.subject ?? typed // "work" is the file "Work" on this disk
         guard !s.isEmpty else { return }
         if !notes.contains(where: { $0.subject == s }) { try? Memory.write(s, "") }
         reload()
