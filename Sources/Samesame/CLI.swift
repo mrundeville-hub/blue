@@ -131,7 +131,7 @@ enum CLI {
         return env["SAMESAME_AGENT"] ?? (env["CLAUDECODE"] != nil ? "claude-code" : "Terminal")
     }()
 
-    static func call(_ tool: String, _ args: [String: Any], progress: (String) -> Void = { _ in }) -> [String: Any] {
+    static func call(_ tool: String, _ args: [String: Any], id: String? = nil, progress: (String) -> Void = { _ in }) -> [String: Any] {
         var fd = Sock.connect()
         if fd == nil {
             let p = Process()
@@ -149,7 +149,14 @@ enum CLI {
             }
         }
         guard let fd else { return ["ok": false, "text": "Blue is not running and could not be launched"] }
-        defer { close(fd) }
+        func wait(on fd: Int32) -> Bool { // false = given up before it began
+            guard let id else { return true }
+            guard calls[id] != nil else { return false }
+            calls[id] = fd
+            return true
+        }
+        defer { waiting.withLock { _ = wait(on: -1); close(fd) } }
+        guard waiting.withLock({ wait(on: fd) }) else { return [:] }
         let req = try! JSONSerialization.data(withJSONObject: ["tool": tool, "args": args, "client": client,
                                                                 "session": ProcessInfo.processInfo.environment["SAMESAME_SESSION"] ?? ""])
         Sock.writeLine(fd, String(decoding: req, as: UTF8.self))
@@ -164,13 +171,23 @@ enum CLI {
 
     // MARK: MCP over stdio (JSON-RPC, one message per line)
 
+    /// Calls not answered yet, and the connection to the browser each waits on (-1 = not begun).
+    nonisolated(unsafe) private static var calls: [String: Int32] = [:]
+    private static let waiting = NSLock()
+
+    /// The client gave a call up (its own time limit, or the user's Esc): the browser drops it, with its question.
+    private static func giveUp(_ id: String) {
+        waiting.withLock { if let fd = calls.removeValue(forKey: id), fd >= 0 { shutdown(fd, SHUT_RDWR) } }
+    }
+
     private static func mcp() -> Never {
         var lanes: [String: DispatchQueue] = [:]
         while let line = readLine() {
             guard let msg = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                  let method = msg["method"] as? String,
-                  let id = msg["id"] else { continue } // notifications need no reply
+                  let method = msg["method"] as? String else { continue }
             let params = msg["params"] as? [String: Any] ?? [:]
+            if method == "notifications/cancelled", let id = params["requestId"] { giveUp("\(id)") }
+            guard let id = msg["id"] else { continue } // notifications need no reply
             switch method {
             case "initialize":
                 if let name = (params["clientInfo"] as? [String: Any])?["name"] as? String,
@@ -199,8 +216,12 @@ enum CLI {
                 let lane = name == "open" || name == "task" ? "\(id)" : "\(args["tab"] ?? "")"
                 let queue = lanes[lane] ?? DispatchQueue(label: "samesame.mcp.\(lane)", qos: .userInitiated)
                 lanes[lane] = queue
+                let key = "\(id)"
+                waiting.withLock { calls[key] = -1 }
                 queue.async {
-                    let reply = call(name, sendable)
+                    guard waiting.withLock({ calls[key] != nil }) else { return }
+                    let reply = call(name, sendable, id: key)
+                    guard waiting.withLock({ calls.removeValue(forKey: key) != nil }) else { return } // nobody listens any more
                     var content: [[String: Any]] = [["type": "text", "text": reply["text"] as? String ?? ""]]
                     if let img = reply["image"] as? String { content.append(["type": "image", "data": img, "mimeType": "image/jpeg"]) }
                     send(id, result: ["content": content, "isError": reply["ok"] as? Bool != true])

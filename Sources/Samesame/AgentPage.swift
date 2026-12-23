@@ -142,7 +142,7 @@ extension Agent {
         // The tag a new document in the frame would get; the one acted on keeps its own.
         t.frameCount += 1
         let next = frame.map { Frame(info: $0.info, tag: "f\(t.frameCount)", path: []) }
-        while elapsed() < (m.leaves ? 20 : 10), t.dialog == nil, t.loadError == nil {
+        while elapsed() < (m.leaves ? 20 : 10), t.dialog == nil, t.loadError == nil, !Task.isCancelled {
             var state = (try? await page(t, "return pageState()")) as? [String: Any]
             if let frame, t.starts == m.starts {
                 let inner = (try? await page(t, "return pageState()", in: next)) as? [String: Any]

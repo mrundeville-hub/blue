@@ -36,7 +36,7 @@ final class ChatSession {
     /// A private tab was part of it: never written to disk.
     @ObservationIgnored private(set) var isPrivate = false
     struct Approval: Identifiable {
-        let id = UUID()
+        var id = UUID()
         let agent: String, session: String
         let text: String
         let host: String

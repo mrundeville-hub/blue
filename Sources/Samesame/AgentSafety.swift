@@ -105,8 +105,10 @@ extension Agent {
         _ = try await page(t, "cover(true)")
         _ = await inFrames(t, "cover(true)")
         let r = await Result { try await work() }
-        _ = try? await page(t, "cover(false)")
-        _ = await inFrames(t, "cover(false)")
+        await Task { // of its own: a call given up halfway must not leave the page covered
+            _ = try? await page(t, "cover(false)")
+            _ = await inFrames(t, "cover(false)")
+        }.value
         return try r.get()
     }
 

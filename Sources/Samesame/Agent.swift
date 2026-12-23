@@ -65,20 +65,25 @@ enum Sock {
                 let client = accept(fd, nil, nil)
                 guard client >= 0 else { continue }
                 let peer = Peer.of(client)
-                Thread.detachNewThread {
-                    var buffer: [UInt8] = []
-                    while let line = readLine(client, &buffer) {
-                        let box = Box(), done = DispatchSemaphore(value: 0)
-                        Task { @MainActor in
-                            box.value = await Agent.handle(line, from: peer) { Sock.writeLine(client, $0) } // progress lines (tasks)
-                            done.signal()
-                        }
-                        done.wait()
-                        writeLine(client, box.value)
-                    }
-                    close(client)
-                }
+                Thread.detachNewThread { talk(client, peer) }
             }
+        }
+    }
+
+    static func talk(_ client: Int32, _ peer: Peer) {
+        var buffer: [UInt8] = []
+        while let line = readLine(client, &buffer) {
+            let box = Box(), done = DispatchSemaphore(value: 0)
+            let call = Task { @MainActor in
+                box.value = await Agent.handle(line, from: peer) { Sock.writeLine(client, $0) } // progress lines (tasks)
+                done.signal()
+            }
+            // Whoever asked may leave meanwhile: then nothing more is done for them, and no question stays open.
+            while done.wait(timeout: .now() + .milliseconds(300)) == .timedOut {
+                var byte: UInt8 = 0
+                if recv(client, &byte, 1, MSG_PEEK | MSG_DONTWAIT) == 0 { call.cancel() }
+            }
+            writeLine(client, box.value)
         }
     }
 }
@@ -151,7 +156,7 @@ enum Agent {
             }
             if let a = browser.agentApproval, !waiting { progress("waiting for your OK in Blue: \(a.text)") }
             waiting = browser.agentApproval != nil
-            if chat.running { try? await Task.sleep(for: .milliseconds(300)) }
+            if chat.running { try await Task.sleep(for: .milliseconds(300)) } // the caller may leave; its task goes on
         }
         let new = chat.items.dropFirst(start)
         if let error = new.last(where: { $0.role == .error }), new.last?.role == .error { throw AgentError(error.text) }
@@ -390,6 +395,7 @@ enum Agent {
     static func run(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
         guard let browser else { throw AgentError("browser not ready") }
         func string(_ key: String) throws -> String {
+        try Task.checkCancellation()
             guard let v = args[key] as? String, !v.isEmpty else { throw AgentError("missing '\(key)'") }
             return v
         }
@@ -503,7 +509,7 @@ enum Agent {
                 guard Date.now.timeIntervalSince(start) < limit else {
                     throw AgentError("still not there after \(Int(limit))s. \((try? await page(t, "return changes()")) as? String ?? "")")
                 }
-                try? await Task.sleep(for: .milliseconds(40))
+                try await Task.sleep(for: .milliseconds(40))
             }
             return ("there. " + summary(t) + "\n\n" + ((try? await page(t, "return changes()")) as? String ?? ""), nil)
         case "text":
@@ -592,6 +598,7 @@ enum Agent {
     /// Or freeze in a confirm(): then the call ends at once and the dialog is reported instead.
     private static func timed(_ seconds: Double = 30, in t: Tab, _ op: @escaping @MainActor () async throws -> String) async throws -> String {
         let id = UUID()
+        try Task.checkCancellation() // everything done in a page comes through here, or through `Input`
         return try await withCheckedThrowingContinuation { cont in
             let call = Call(cont) { t.onDialog[id] = nil }
             t.onDialog[id] = { call.finish(.failure(AgentError("the page opened a dialog"))) }

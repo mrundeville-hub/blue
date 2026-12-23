@@ -64,6 +64,7 @@ extension Agent {
 
     static func handoff(_ t: Tab, _ reason: String, wait: Double = 300) async throws -> String {
         guard let browser else { throw AgentError("browser not ready") }
+        try Task.checkCancellation()
         let before = mark(t)
         // Done while the agent wasn't listening: its next call hears of it instead of asking again.
         let h = browser.unclaimed.removeValue(forKey: t.id) ?? browser.handoffs.first { $0.tab === t } ?? browser.hand(over: t, agent: caller, reason: reason, session: session)

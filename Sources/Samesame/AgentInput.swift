@@ -11,7 +11,7 @@ enum Input {
 
     /// `x`,`y` in the page's CSS pixels; `width` is the page's innerWidth, so page zoom is accounted for.
     static func mouse(_ kind: Mouse, _ view: WKWebView, x: Double, y: Double, width: Double) {
-        guard let window = view.window, width > 0 else { return }
+        guard let window = view.window, width > 0, !Task.isCancelled else { return }
         let scale = view.bounds.width / width
         let point = view.convert(NSPoint(x: x * scale, y: y * scale), to: nil)
         func event(_ type: NSEvent.EventType, _ clicks: Int) -> NSEvent? {
@@ -60,6 +60,7 @@ enum Input {
 
     static func press(_ key: String, _ view: WKWebView) throws {
         let (code, text, flags) = try parse(key)
+        try Task.checkCancellation()
         guard let window = view.window else { return }
         window.makeFirstResponder(view)
         for type in [NSEvent.EventType.keyDown, .keyUp] {
@@ -130,7 +131,7 @@ extension Agent {
             }
             if !found.isEmpty, right || !field { break }
             guard Date.now < deadline, t.dialog == nil else { break }
-            try? await Task.sleep(for: .milliseconds(80))
+            try await Task.sleep(for: .milliseconds(80))
         }
         guard let first = found.first else { throw AgentError("no control named “\(target)”; take a snapshot") }
         guard found.count == 1 else {
@@ -150,7 +151,7 @@ extension Agent {
         for attempt in 0..<10 {
             aimed = try await page(t, "return aim(find(ref), kind)", ["ref": ref, "kind": kind == .click ? "click" : "move"], in: frame) as? [String: Any]
             guard aimed?["covered"] as? Bool == true, attempt < 9 else { break }
-            try? await Task.sleep(for: .milliseconds(100))
+            try await Task.sleep(for: .milliseconds(100))
         }
         guard let spot = aimed else { return }
         if let why = spot["refuse"] as? String { throw AgentError(why) }

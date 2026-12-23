@@ -800,26 +800,29 @@ final class Browser {
 
     func ask(_ text: String, host: String, always: Bool, detail: String? = nil, program: Bool = false) async -> ChatSession.Answer {
         callUser(program ? L("\(Agent.caller) wants to use Blue") : "\(Agent.caller) asks: \(text)")
-        var id: UUID?
-        let answer = await withCheckedContinuation { (c: CheckedContinuation<ChatSession.Answer, Never>) in
-            var done = false
-            let finish: (ChatSession.Answer) -> Void = { a in
-                guard !done else { return }
-                done = true
-                c.resume(returning: a)
+        let id = UUID(), script = Agent.script
+        script?.asking += 1
+        defer { script?.asking -= 1 }
+        let answer = await withTaskCancellationHandler {
+            await withCheckedContinuation { (c: CheckedContinuation<ChatSession.Answer, Never>) in
+                var done = false
+                let finish: (ChatSession.Answer) -> Void = { a in
+                    guard !done else { return }
+                    done = true
+                    c.resume(returning: a)
+                }
+                agentApprovals.append(ChatSession.Approval(id: id, agent: Agent.caller, session: Agent.session, text: text, host: host, canAlways: always, detail: detail, program: program, answer: finish))
+                Task { try? await Task.sleep(for: .seconds(300)); finish(.deny) }
             }
-            let a = ChatSession.Approval(agent: Agent.caller, session: Agent.session, text: text, host: host, canAlways: always, detail: detail, program: program, answer: finish)
-            id = a.id
-            agentApprovals.append(a)
-            Task { try? await Task.sleep(for: .seconds(300)); finish(.deny) }
-        }
+        } onCancel: { Task { @MainActor in self.agentApprovals.first { $0.id == id }?.answer(.deny) } } // nobody waits for the answer any more
         agentApprovals.removeAll { $0.id == id }
         Journal.asked(program ? L("use Blue") : text, host: host, detail: detail, answer)
         return answer
     }
 
-    /// A stopped agent's questions go with it (nil = every agent's).
+    /// A stopped agent's scripts and questions go with it (nil = every agent's).
     func dropQuestions(from session: String?) {
+        Exec.stop(from: session)
         for a in agentApprovals where session == nil || a.session == session { a.answer(.deny) }
         for h in handoffs where session == nil || h.session == session { finish(h, .declined) }
     }
