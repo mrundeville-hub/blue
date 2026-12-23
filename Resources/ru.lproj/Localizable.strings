@@ -1334,7 +1334,11 @@
 "Translate To" = "Перевести на";
 "Hidden. To bring it back: Styles in the site panel" = "Скрыто. Вернуть: «Стили» в панели сайта";
 "There's nothing to hide here" = "Здесь нечего скрывать";
-"Favorites, pinned tabs and folders" = "Избранное, закреплённые вкладки и папки";
+"Favorites, tabs and folders" = "Избранное, вкладки и папки";
+"From Arc's Export File…" = "Из файла экспорта Arc…";
+"This isn't the file Arc exports, “Arc Data Export.md”." = "Это не тот файл, который сохраняет Arc («Arc Data Export.md»).";
+"%lld open tabs" = "открытые вкладки: %lld";
+"%lld older ones into the archive" = "давние вкладки в архив: %lld";
 "Arc's sidebar couldn't be read." = "Не удалось прочитать боковую панель Arc.";
 "Space %lld" = "Пространство %lld";
 "%lld sidebar tabs" = "вкладки панели: %lld";

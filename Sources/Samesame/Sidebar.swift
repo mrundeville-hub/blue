@@ -326,7 +326,7 @@ struct ArchiveList: View {
                 EmptyNote(icon: "archive", title: query.isEmpty ? "Nothing archived" : "Nothing found", text: query.isEmpty ? "Tabs you haven't opened for a while come here." : nil).padding(.top, 60)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(items) { item in
                         HStack(spacing: 8) {
                             Favicon(url: item.url.host().flatMap { URL(string: "https://\($0)/favicon.ico") })

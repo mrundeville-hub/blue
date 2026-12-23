@@ -14,8 +14,8 @@ private func arcFolder() throws -> URL {
     func item(_ id: String, _ parent: String?, _ data: [String: Any], _ children: [String] = [], title: String? = nil) {
         items += [id, ["id": id, "parentID": parent as Any? ?? NSNull(), "title": title as Any? ?? NSNull(), "childrenIds": children, "data": data]]
     }
-    func tab(_ id: String, _ parent: String, _ url: String, _ saved: String, title: String? = nil) {
-        item(id, parent, ["tab": ["savedURL": url, "savedTitle": saved]], title: title)
+    func tab(_ id: String, _ parent: String, _ url: String, _ saved: String, title: String? = nil, last: Double? = nil) {
+        item(id, parent, ["tab": ["savedURL": url, "savedTitle": saved, "timeLastActiveAt": last as Any? ?? NSNull()]], title: title)
     }
     item("top", nil, ["itemContainer": [:]], ["f1"])
     tab("f1", "top", "https://mail.example/", "Inbox (3)", title: "Mail")
@@ -34,11 +34,16 @@ private func arcFolder() throws -> URL {
     tab("t6", "p2", "https://f.example/", "F")
     item("p3", nil, ["itemContainer": [:]], ["t7"])
     tab("t7", "p3", "https://g.example/", "G")
-    item("u1", nil, ["itemContainer": [:]], ["t8"])
-    tab("t8", "u1", "https://today.example/", "Today")
+    item("u1", nil, ["itemContainer": [:]], ["t8", "d4"])
+    tab("t8", "u1", "https://today.example/", "Today", title: "Mine", last: 700_000_000)
+    item("d4", "u1", ["splitView": [:]], ["t9", "t10"])
+    tab("t9", "d4", "https://later.example/", "Later", last: 700_000_500)
+    tab("t10", "d4", "https://a.example/", "A") // pinned as well
+    item("u2", nil, ["itemContainer": [:]], ["t11"])
+    tab("t11", "u2", "https://other.example/", "Other", last: 700_000_100)
     let main: [String: Any] = ["global": [:]], second: [String: Any] = ["custom": ["_0": ["directoryBasename": "Profile 1"]]]
     let spaces: [Any] = ["1", ["id": "1", "title": "Home", "profile": ["default": [:]], "containerIDs": ["unpinned", "u1", "pinned", "p1"]],
-                         "2", ["id": "2", "profile": ["default": [:]], "newContainerIDs": [["pinned": [:]], "p2"]],
+                         "2", ["id": "2", "profile": ["default": [:]], "newContainerIDs": [["unpinned": ["_0": ["shared": [:]]]], "u2", ["pinned": [:]], "p2"]],
                          "3", ["id": "3", "title": "Job", "profile": second, "containerIDs": ["pinned", "p3"]]]
     let json: [String: Any] = ["version": 1, "sidebar": ["containers": [
         ["littleBrowser": ["_0": "x"]], ["items": [], "spaces": []],
@@ -83,6 +88,18 @@ private func arcFolder() throws -> URL {
     #expect(b.pinned(in: work.id).map(\.title) == ["B", "C", "D"] && b.pinned.allSatisfy { !$0.isLoaded && $0.homeURL == $0.url })
     #expect(b.importSidebar(r.sidebar) == 0 && b.folders.count == 4) // again: nothing new, no empty folders
 
+    // Unpinned tabs of every space, last used first; the page that is pinned too isn't opened twice.
+    #expect(r.sidebar.open.map(\.title) == ["Later", "Other", "Today", "A"])
+    b.addProfile()
+    let mine = Tab(url: url("other"), lazy: true, isPrivate: true)
+    b.add(mine, select: false)
+    #expect(b.importOpen(r.sidebar.open, upTo: 2) == (2, 1))
+    #expect(b.today.filter { $0 !== mine }.map(\.title) == ["Later", "Other"] && b.today.allSatisfy { !$0.isLoaded && $0.profile == nil })
+    #expect(b.archive.map(\.title) == ["Mine"] && b.archive[0].date == Date(timeIntervalSinceReferenceDate: 700_000_000))
+    #expect(b.importOpen(r.sidebar.open, upTo: 2) == (0, 0) && b.archive.count == 1)
+    b.archiveStale(after: 3600)
+    #expect(b.today.count == 3) // new here, however old it was there
+
     // The other profile has one space: no folder around it.
     let other = Browser(persist: false)
     other.importSidebar(try Importer.read(source("Profile 1"), [.sidebar]).sidebar)
@@ -92,6 +109,60 @@ private func arcFolder() throws -> URL {
         #expect(throws: (any Error).self) { try ArcSidebar.read(Data(bad.utf8), profile: "Default") }
     }
     #expect(ArcSidebar.host("https://a.b.example:8080/x*") == "a.b.example" && ArcSidebar.host("file:///*") == nil && ArcSidebar.host("*://*/*") == nil)
+}
+
+/// The layout Arc 1.170 and 1.176 write, as published by people who took real exports apart; the content is made up.
+@MainActor @Test func arcExportFile() throws {
+    let text = """
+        # Home
+
+        ## Favorites
+        - https://mail.example/
+        - https://www.docs.example/one
+        - arc://welcome
+
+        ## Work
+        - https://a.example/
+
+        ### Deep
+
+        #### Deeper
+        - https://b.example/x?y=1#z
+
+        ## Empty
+
+        ## Favorites
+        - https://c.example/
+
+        # Job
+
+        ## Favorites
+        - https://mail.example/
+        - https://d.example/
+
+        """
+    func url(_ s: String) -> URL { URL(string: "https://" + s)! }
+    func tab(_ s: String, _ title: String? = nil) -> ArcSidebar.Row { .tab(url(s), title: title ?? s, name: nil) }
+    let read = try ArcSidebar.read(export: text)
+    let rows: [ArcSidebar.Row] = [
+        .folder("Home", [tab("mail.example/"), tab("www.docs.example/one", "docs.example/one"),
+                         .folder("Work", [tab("a.example/"), .folder("Deep", [.folder("Deeper", [tab("b.example/x?y=1#z")])])]),
+                         .folder("Favorites", [tab("c.example/")])]), // the user's own folder of that name
+        .folder("Job", [tab("d.example/")]), // the shared favorite came with the first space
+    ]
+    #expect(read.spaces.map(\.rows) == [rows] && read.favorites.isEmpty && read.open.isEmpty)
+    #expect(try ArcSidebar.read(export: "\u{FEFF}" + text.replacing("\n", with: "\r\n")) == read)
+
+    let b = Browser(persist: false)
+    b.add(Tab(url: url("a.example/"), lazy: true), select: false) // came with the unpinned tabs from Arc's folder
+    b.archive = [Archived(url: url("d.example/"), title: "D", date: .now)]
+    #expect(b.importSidebar(read, mixed: true) == 4 && b.pinned.count == 4 && b.pinned.allSatisfy { !$0.isLoaded })
+    #expect(b.folders.map(\.name) == ["Home", "Work", "Deep", "Deeper", "Favorites"] && b.folders.allSatisfy { !$0.open })
+    #expect(b.importSidebar(read, mixed: true) == 0 && b.folders.count == 5)
+
+    for bad in ["", "# Notes\n- https://a.example/", "{\"roots\": {}}", "## Favorites\n- https://a.example/"] {
+        #expect(throws: (any Error).self) { try ArcSidebar.read(export: bad) }
+    }
 }
 
 @MainActor extension AgentReachTests {

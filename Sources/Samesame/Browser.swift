@@ -1462,6 +1462,9 @@ final class Browser {
         }
     }
 
+    /// Room for everything someone had open in another browser (ImportArc.swift).
+    static let archiveLimit = 2000
+
     func archiveTabs(_ list: [Tab]) {
         guard !list.isEmpty else { return }
         list.forEach(unsplit)
@@ -1469,7 +1472,7 @@ final class Browser {
         let entries = list.filter { !$0.isPrivate }.compactMap { t in t.url.map { Archived(url: $0, title: t.displayTitle, date: .now, profile: t.profile) } }
         archive.removeAll { a in entries.contains { $0.id == a.id } }
         archive.insert(contentsOf: entries, at: 0)
-        archive = Array(archive.prefix(500))
+        archive = Array(archive.prefix(Self.archiveLimit))
         list.forEach(liftNested)
         tabs.removeAll { ids.contains($0.id) }
         write(archive, to: "archive.json")
