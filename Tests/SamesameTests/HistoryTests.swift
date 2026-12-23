@@ -67,4 +67,29 @@ import WebKit
         try await Task.sleep(for: .seconds(2.5))
         #expect(history() == before)
     }
+
+    @Test func cacheGoesInEveryProfile() async throws {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(filePath: "/usr/bin/python3")
+        (p.arguments, p.standardOutput) = (["-I", "-c", Self.site], out)
+        try p.run()
+        let said = Lines(out.fileHandleForReading)
+        #expect(try await until(10) { !said.all.isEmpty })
+        let site = "http://127.0.0.1:\(try #require(said.all.first))", types: Set = [WKWebsiteDataTypeFetchCache]
+        let b = Browser(persist: false)
+        b.addProfile()
+        let id = b.profiles[0].id, store = Web.store(profile: id, isPrivate: false)
+        do {
+            let t = Samesame.Tab(url: URL(string: site + "/a"), profile: id)
+            b.add(t, select: true)
+            #expect(try await until(10) { t.title == "Page /a" })
+            _ = try await t.webView.callAsyncJavaScript("document.cookie = 'n=1; max-age=999'; await (await caches.open('c')).put('/x', new Response('y'))", contentWorld: .page)
+        }
+        #expect(try await until { await !store.dataRecords(ofTypes: types).isEmpty })
+        await b.clearCache()
+        #expect(await store.dataRecords(ofTypes: types).isEmpty)
+        #expect(await store.httpCookieStore.allCookies().map(\.name) == ["n"])
+        b.deleteProfile(id)
+        p.terminate()
+    }
 }

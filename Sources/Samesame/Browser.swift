@@ -555,9 +555,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             let answer = if let window { await panel.beginSheetModal(for: window) } else { panel.runModal() }
             guard answer == .OK, let url = panel.url else { return nil } // cancelled: no download
             UserDefaults.standard.set(url.deletingLastPathComponent().path(percentEncoded: false), forKey: Prefs.downloadsPath)
-            try? FileManager.default.removeItem(at: url) // the panel already confirmed replacing; WebKit won't overwrite
-            browser?.startDownload(download, file: url, from: self)
-            return url
+            return browser?.startDownload(download, file: url, from: self) ?? url
         }
         let name = (suggestedFilename as NSString).deletingPathExtension, ext = (suggestedFilename as NSString).pathExtension
         var dest = dir.appending(path: suggestedFilename)
@@ -1468,10 +1466,20 @@ final class Browser {
 
     func clearWebsiteData() async {
         KeptSignIns.forget()
-        for id in [nil] + profiles.map({ Optional($0.id) }) {
-            await Web.store(profile: id, isPrivate: false).removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-        }
+        await clear(WKWebsiteDataStore.allWebsiteDataTypes())
         show(L("Cookies and site data cleared"))
+    }
+
+    func clearCache() async {
+        await clear([WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache])
+        show(L("Cache cleared"))
+    }
+
+    /// In every profile.
+    private func clear(_ types: Set<String>) async {
+        for id in [nil] + profiles.map({ Optional($0.id) }) {
+            await Web.store(profile: id, isPrivate: false).removeData(ofTypes: types, modifiedSince: .distantPast)
+        }
     }
 
     func didVisit(_ tab: Tab, title: String? = nil) {

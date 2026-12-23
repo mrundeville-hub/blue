@@ -3,7 +3,51 @@ import Foundation
 import Testing
 import WebKit
 
+/// "Save As" over a file: says where, as the panel does.
+@MainActor private final class Over: NSObject, WKDownloadDelegate {
+    let place: (WKDownload) -> URL
+    init(_ place: @escaping (WKDownload) -> URL) { self.place = place }
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? { place(download) }
+}
+
 extension AgentReachTests {
+    /// The file being replaced stays until the new one is all here, and for good when it never comes.
+    @Test func replacedFileStaysUntilTheEnd() async throws {
+        Agent.browser = b
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(filePath: "/usr/bin/env")
+        p.arguments = ["python3", "-I", URL(filePath: #filePath).deletingLastPathComponent().appending(path: "slow-server.py").path]
+        p.standardOutput = out
+        try p.run()
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), file = dir.appending(path: "big.bin"), old = Data("old".utf8)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { p.terminate(); try? FileManager.default.removeItem(at: dir); b.downloads = [] }
+        let port = String(decoding: out.fileHandleForReading.availableData, as: UTF8.self).split(separator: "\n")[0]
+        let t = Samesame.Tab(url: nil, lazy: true)
+        b.add(t, select: false)
+        func here() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: dir.path) }
+        for step in ["cancelled", "finished", "gone meanwhile"] {
+            if step != "gone meanwhile" { try old.write(to: file) }
+            let over = Over { [b] in b.startDownload($0, file: file, from: t) }
+            await t.webView.startDownload(using: URLRequest(url: URL(string: "http://127.0.0.1:\(port)/file")!)).delegate = over
+            #expect(try await until(10) { b.downloads.first.map { $0.progress > 0.2 } ?? false })
+            let item = try #require(b.downloads.first)
+            #expect(item.name == "big.bin" && item.running && item.file != file)
+            if step != "gone meanwhile" { #expect(try Data(contentsOf: file) == old) }
+            if step == "cancelled" {
+                b.remove(item)
+                #expect(try await until { try here() == ["big.bin"] })
+                #expect(try Data(contentsOf: file) == old)
+                continue
+            }
+            if step == "gone meanwhile" { try FileManager.default.removeItem(at: file) }
+            #expect(try await until(10) { item.done })
+            #expect(item.file == file && item.name == "big.bin")
+            #expect(try here() == ["big.bin"] && Data(contentsOf: file).count == 1 << 22)
+            b.downloads = []
+        }
+    }
+
     /// Pause, go on where it stopped, also from what was written down; a server that can't do that gives it all again.
     @Test func downloadsGoOn() async throws {
         Agent.browser = b

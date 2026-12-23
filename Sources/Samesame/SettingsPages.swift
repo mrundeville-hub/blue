@@ -606,13 +606,7 @@ struct PrivacySettings: View {
                 Toggle(isOn: $pageText) { Named(L("Search the text of pages"), L("Finds a page you opened by words from it, in History and in the field. The text stays on this Mac and goes with the history. Nothing is kept of private tabs, banks, government and medical sites, and pages that ask for a password.")) }
                     .onChange(of: pageText) { if !pageText { browser.historyStore.forgetWords() } }
                 LabeledContent("Cache") {
-                    Button("Clear") {
-                        Task {
-                            await Web.store(profile: nil, isPrivate: false).removeData(
-                                ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache], modifiedSince: .distantPast)
-                            browser.show(L("Cache cleared"))
-                        }
-                    }
+                    Button("Clear") { Task { await browser.clearCache() } }
                 }
                 Toggle(isOn: $keepsSignIns) { Named(L("Stay signed in after quitting"), L("Some sites, banks among them, sign you out when the browser quits. Blue keeps you in.")) }
                     .onChange(of: keepsSignIns) { if !keepsSignIns { KeptSignIns.forget() } }

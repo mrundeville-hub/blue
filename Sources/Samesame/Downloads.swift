@@ -8,6 +8,9 @@ import WebKit
 final class DownloadItem: NSObject, Identifiable, WKDownloadDelegate {
     let id: UUID
     var file: URL
+    /// The file the user agreed to replace: it stays until all of the new one is here.
+    @ObservationIgnored var replaces: URL?
+    var name: String { (replaces ?? file).lastPathComponent }
     var progress = 0.0
     var got: Int64 = 0
     var size: Int64 = 0
@@ -55,10 +58,18 @@ final class DownloadItem: NSObject, Identifiable, WKDownloadDelegate {
 }
 
 extension Browser {
-    func startDownload(_ download: WKDownload, file: URL, from tab: Tab) {
-        let item = DownloadItem(file: file, source: download.originalRequest?.url, profile: tab.profile, isPrivate: tab.isPrivate)
+    /// Says where to write: over a file that is there already nothing is, the download waits beside it as "report.pdf.download".
+    @discardableResult func startDownload(_ download: WKDownload, file: URL, from tab: Tab) -> URL {
+        var place = file, n = 1
+        while FileManager.default.fileExists(atPath: place.path) {
+            place = file.deletingLastPathComponent().appending(path: file.lastPathComponent + (n == 1 ? "" : " \(n)") + ".download")
+            n += 1
+        }
+        let item = DownloadItem(file: place, source: download.originalRequest?.url, profile: tab.profile, isPrivate: tab.isPrivate)
+        if place != file { item.replaces = file }
         item.follow(download)
         downloads.insert(item, at: 0)
+        return place
     }
 
     fileprivate func finish(_ item: DownloadItem, _ download: WKDownload, failed: Bool, resume: Data?) {
@@ -66,6 +77,11 @@ extension Browser {
         item.leave()
         (item.done, item.failed, item.resume) = (!failed, failed, resume)
         if !failed { item.progress = 1 }
+        if !failed, let old = item.replaces {
+            item.replaces = nil
+            // With the new file's own marks, "from the internet" among them. Where it can't be replaced, both stay.
+            if (try? FileManager.default.replaceItemAt(old, withItemAt: item.file, options: .usingNewMetadataOnly)) != nil { item.file = old }
+        }
         saveDownloads()
         store.front.show(failed ? L("Download stopped") : L("Downloaded \(item.file.lastPathComponent)"))
         if !failed { nameDownload(item) }
@@ -111,11 +127,11 @@ extension Browser {
 
     // MARK: Over a restart
 
-    fileprivate struct SavedDownload: Codable { var id: UUID; var file: URL; var source: URL?; var profile: Profile.ID?; var resume: Data?; var progress: Double, got: Int64, size: Int64 }
+    fileprivate struct SavedDownload: Codable { var id: UUID; var file: URL; var source: URL?; var profile: Profile.ID?; var resume: Data?; var progress: Double, got: Int64, size: Int64; var replaces: URL? }
 
     func saveDownloads() {
         let left = downloads.filter { !$0.done && !$0.running && !$0.isPrivate }
-        write(left.map { SavedDownload(id: $0.id, file: $0.file, source: $0.source, profile: $0.profile, resume: $0.resume, progress: $0.progress, got: $0.got, size: $0.size) }, to: "downloads.json")
+        write(left.map { SavedDownload(id: $0.id, file: $0.file, source: $0.source, profile: $0.profile, resume: $0.resume, progress: $0.progress, got: $0.got, size: $0.size, replaces: $0.replaces) }, to: "downloads.json")
     }
 
     func restoreDownloads() {
@@ -123,6 +139,7 @@ extension Browser {
         downloads = saved.map { s in
             let item = DownloadItem(id: s.id, file: s.file, source: s.source, profile: s.profile)
             (item.resume, item.progress, item.got, item.size, item.paused) = (s.resume, s.progress, s.got, s.size, true)
+            item.replaces = s.replaces
             return item
         }
     }
@@ -145,7 +162,7 @@ struct DownloadRow: View {
         HStack(spacing: 8) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.file.path)).resizable().frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.file.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                Text(item.name).lineLimit(1).truncationMode(.middle)
                 if !item.done {
                     ProgressView(value: min(max(item.progress, 0), 1)).controlSize(.small).opacity(item.running ? 1 : 0.5)
                     if !state.isEmpty { Text(state).font(.caption).foregroundStyle(item.failed ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)).monospacedDigit() }
