@@ -134,4 +134,36 @@ private func arcFolder() throws -> URL {
         b.sleepIdleTabs(after: 60)
         #expect(try await until { !t.isLoaded })
     }
+
+    /// "Clear" and closing a second window ask the pages too.
+    @Test func clearingKeepsUnfinishedText() async throws {
+        func page(_ typed: String) async throws -> Samesame.Tab {
+            let t = try await load("<textarea id=note></textarea>", "https://forum.example/\(typed)")
+            if !typed.isEmpty {
+                _ = try await t.webView.evaluateJavaScript("note.focus(); document.execCommand('insertText', false, '\(typed)')")
+                #expect(try await until { !t.typed.isEmpty })
+            }
+            return t
+        }
+        let plain = try await page(""), wiped = try await page("wiped"), kept = try await page("kept")
+        _ = try await wiped.webView.evaluateJavaScript("note.value = ''")
+        b.selectedID = wiped.id
+        b.clearToday()
+        #expect(!b.tabs.contains { $0 === plain } && b.tabs.contains { $0 === wiped }) // at once where nobody typed
+        #expect(try await until { !b.tabs.contains { $0 === wiped } && b.toast != nil })
+        #expect(b.tabs.map(\.id) == [kept.id] && kept.isLoaded && b.selectedID == kept.id && b.archive.count == 2)
+
+        b.newWindow(with: kept)
+        let w = b.store.windows[1], other = try await page("")
+        w.take(over: other)
+        #expect(kept.windowID == w.id && other.windowID == w.id)
+        b.toast = nil
+        w.windowClosed()
+        #expect(try await until { b.toast != nil })
+        #expect(b.today.map(\.id) == [kept.id] && kept.isLoaded && kept.browser === b && b.store.closed.count == 1)
+        _ = try await kept.webView.evaluateJavaScript("note.value = ''")
+        b.newWindow(with: kept)
+        b.store.windows[1].windowClosed()
+        #expect(try await until { b.tabs.isEmpty && b.store.closed.count == 2 })
+    }
 }

@@ -1391,11 +1391,12 @@ final class Browser {
         unlessUnfinished(tabs.filter(stale), still: stale) { [self] in archiveTabs($0) }
     }
 
-    /// "Clear": archive every Today tab.
+    /// "Clear": archive every Today tab without unfinished text.
     func clearToday() {
-        let all = today
-        archiveTabs(all)
-        if all.contains(where: { $0.id == selectedID }) { selectedID = ordered.first { $0.isLoaded }?.id }
+        unlessUnfinished(today, still: { [self] t in today.contains { $0 === t } }, stays: { [self] in show(L("A tab with unfinished text stays")) }) { [self] list in
+            archiveTabs(list)
+            if list.contains(where: { $0.id == selectedID }) { selectedID = ordered.first { $0.isLoaded }?.id }
+        }
     }
 
     func archiveTabs(_ list: [Tab]) {
