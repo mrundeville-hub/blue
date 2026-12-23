@@ -145,7 +145,7 @@ struct DownloadRow: View {
         HStack(spacing: 8) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.file.path)).resizable().frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.file.lastPathComponent).lineLimit(1)
+                Text(item.file.lastPathComponent).lineLimit(1).truncationMode(.middle)
                 if !item.done {
                     ProgressView(value: min(max(item.progress, 0), 1)).controlSize(.small).opacity(item.running ? 1 : 0.5)
                     if !state.isEmpty { Text(state).font(.caption).foregroundStyle(item.failed ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)).monospacedDigit() }
@@ -160,7 +160,7 @@ struct DownloadRow: View {
                 Button { browser.remove(item) } label: { Icon("x", size: 12) }.tip(L("Cancel"))
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Lit(side: 24))
         .contentShape(.rect)
         .onTapGesture { if item.done { NSWorkspace.shared.open(item.file) } }
     }

@@ -231,7 +231,7 @@ struct ApprovalCard: View {
         }
         .onModifierKeysChanged(mask: .option) { never = $1.contains(.option) }
         .padding(14).frame(width: approval.program ? 480 : 420)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .panel(.rect(cornerRadius: 16))
     }
 }
 

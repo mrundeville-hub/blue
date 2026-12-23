@@ -13,6 +13,8 @@ struct SidebarChip: ViewModifier {
             RoundedRectangle(cornerRadius: 8)
                 .fill(.white.opacity(active ? (dark ? 0.3 : 0.92) : (dark ? idle * 0.4 : idle)))
                 .shadow(color: .black.opacity(active && !dark ? 0.08 : 0), radius: 2, y: 1)
+                // On a white window a white chip has only its edge.
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(dark || active || idle > 0 ? (dark ? 0 : 0.07) : 0), lineWidth: 0.5) }
         }
     }
 }
@@ -34,6 +36,7 @@ struct Sidebar: View {
             Label { Text("New tab") } icon: { Icon("plus", size: 15) }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8).frame(height: look.rowHeight)
+                .hoverChip()
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
     }
@@ -66,8 +69,9 @@ struct Sidebar: View {
             // Bottom bar: downloads on the left, new tab on the right.
             HStack {
                 Button { showDownloads.toggle() } label: {
-                    Icon(browser.downloads.contains(where: \.running) ? "arrow-circle-down-fill" : "download-simple")
+                    DownloadsIcon()
                 }
+                .buttonStyle(Lit())
                 .tip(L("Downloads"))
                 .popover(isPresented: $showDownloads, arrowEdge: .top) { DownloadList().appScheme() }
                 Spacer()
@@ -79,11 +83,10 @@ struct Sidebar: View {
                     .tip(L("A new version is out"))
                     Spacer()
                 }
-                Button { browser.newTab() } label: { Icon("plus") }.tip(L("New tab"))
+                Button { browser.newTab() } label: { Icon("plus") }.buttonStyle(Lit()).tip(L("New tab"))
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
-            .padding(.horizontal, 6)
-            .padding(.bottom, 10)
+            .padding(.bottom, 6)
         }
         .font(.system(size: look.text))
         .padding(.leading, 12).padding(.trailing, 8)
@@ -292,9 +295,9 @@ struct ArchiveList: View {
             query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.url.absoluteString.localizedCaseInsensitiveContains(query)
         }
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Search archive", text: $query).textFieldStyle(.roundedBorder)
+            SearchField(prompt: "Search archive", text: $query)
             if items.isEmpty {
-                Text("Nothing archived").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding()
+                EmptyNote(icon: "archive", title: query.isEmpty ? "Nothing archived" : "Nothing found", text: query.isEmpty ? "Tabs you haven't opened for a while come here." : nil).padding(.top, 60)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -305,8 +308,8 @@ struct ArchiveList: View {
                             Spacer()
                             Text(item.date, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.secondary)
                         }
-                        .padding(.horizontal, 6).frame(height: 28)
-                        .contentShape(.rect)
+                        .padding(.horizontal, 8).frame(height: 32)
+                        .hoverRow()
                         .onTapGesture { browser.unarchive(item) }
                     }
                 }
@@ -337,6 +340,7 @@ struct Favicon: View {
     /// Private tabs: keep the icon in memory only (no disk cache, no shared URL cache).
     var ephemeral = false
     var size: CGFloat = 16
+    @Environment(\.colorScheme) private var scheme
     @AppStorage(Prefs.tabIcons) private var icons = "site"
 
     var body: some View {
@@ -346,8 +350,12 @@ struct Favicon: View {
                     .frame(width: size, height: size).background(letter.1, in: .rect(cornerRadius: size * 0.25))
             } else if url?.scheme == "samesame" {
                 Icon(["history": "clock-counter-clockwise", "bookmarks": "bookmark-simple", "agents": "file-text"][url?.host()] ?? "gear")
-            } else if let image = Favicons.shared.image(for: url, ephemeral: ephemeral) {
-                Image(nsImage: image).resizable().interpolation(.high)
+            } else if let icon = Favicons.shared.icon(for: url, ephemeral: ephemeral) {
+                // A black mark on a dark window (GitHub's) turns white, a white one on a light window black.
+                let lost = icon.tone == (scheme == .dark ? .dark : .light)
+                Image(nsImage: icon.image).renderingMode(lost ? .template : .original).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .foregroundStyle(scheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.85))
+                    .clipShape(.rect(cornerRadius: size * 0.2))
             } else {
                 Icon("globe-simple").foregroundStyle(.secondary)
             }
@@ -375,6 +383,7 @@ struct FolderRow: View {
     @State private var choosing = false
     @State private var name = ""
     @FocusState private var focused: Bool
+    private let look = Look()
 
     var body: some View {
         // A collapsed folder still shows its selected tab.
@@ -393,8 +402,8 @@ struct FolderRow: View {
                 if let n = folder.items?.filter({ !$0.read }).count, n > 0 { Text("\(n)").font(.caption).monospacedDigit() }
             }
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 8).frame(height: 32)
-            .contentShape(.rect)
+            .padding(.horizontal, 8).frame(height: look.rowHeight)
+            .hoverChip()
             // Single tap only (a double-tap handler would delay every click); rename is in the context menu.
             .onTapGesture { withAnimation(.snappy) { browser.updateFolder(folder.id) { $0.open.toggle() } } }
             .contextMenu {
@@ -459,16 +468,29 @@ struct DownloadList: View {
             HStack {
                 Text("Downloads").font(.headline)
                 Spacer()
-                Button("Clear") { browser.downloads.removeAll(where: \.done) }
-                    .disabled(!browser.downloads.contains(where: \.done))
+                if browser.downloads.contains(where: \.done) { Button("Clear") { browser.downloads.removeAll(where: \.done) }.buttonStyle(.bordered) }
             }
-            if browser.downloads.isEmpty {
-                Text("No downloads").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding()
-            }
+            .frame(height: 24)
+            if browser.downloads.isEmpty { EmptyNote(icon: "download-simple", title: "No downloads") }
             ForEach(browser.downloads) { DownloadRow(item: $0) }
         }
         .padding(12)
         .frame(width: 320)
+    }
+}
+
+/// The downloads button's picture: while something comes, a ring that fills.
+struct DownloadsIcon: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let running = browser.downloads.filter(\.running)
+        if running.isEmpty { Icon("download-simple") } else {
+            let part = running.map { min(max($0.progress, 0), 1) }.reduce(0, +) / Double(running.count)
+            Icon("arrow-left", size: 10).rotationEffect(.degrees(-90)).frame(width: 18, height: 18)
+                .background { Circle().stroke(.primary.opacity(0.2), lineWidth: 2) }
+                .overlay { Circle().trim(from: 0, to: max(0.03, part)).stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90)) }
+        }
     }
 }
 

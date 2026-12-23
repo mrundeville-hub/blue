@@ -373,10 +373,10 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         Task { try? await Task.sleep(for: .seconds(2)); lookAtTop(after: 0) } // apps draw themselves after loading
     }
 
-    /// Sites whose icon isn't at /favicon.ico (or is added by script): take it from the loaded page.
+    /// Sites whose icon isn't at /favicon.ico (or is added by script, or is tiny there): take it from the loaded page, a sharp one first.
     private func learnFavicon() {
-        guard let host = url?.host(), Favicons.shared.image(for: url, ephemeral: isPrivate) == nil else { return }
-        webView.evaluateJavaScript("[...document.querySelectorAll('link[rel~=icon i], link[rel=apple-touch-icon i]')].map(l => l.href).find(h => h.startsWith('http'))") { [weak self] value, _ in
+        guard let host = url?.host(), Favicons.shared.wantsBetter(host) else { return }
+        webView.evaluateJavaScript("[...document.querySelectorAll('link[rel~=icon i], link[rel=apple-touch-icon i]')].filter(l => l.href.startsWith('http')).map(l => { const apple = /apple/i.test(l.rel), n = /svg/.test(l.type + l.href) ? 512 : parseInt(l.sizes.value) || (apple ? 180 : 0); return [n >= 32 ? 0 : 1, apple ? 1 : 0, l.href] }).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2]") { [weak self] value, _ in
             guard let self, let s = value as? String, let icon = URL(string: s) else { return }
             Favicons.shared.learn(host: host, icon: icon, ephemeral: self.isPrivate)
         }

@@ -559,7 +559,7 @@ struct AskLine: View {
         }
         .font(.system(size: 13.5))
         .padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: 520)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .panel(.rect(cornerRadius: 18))
         .padding(.bottom, 20)
         .onAppear { focused = true }
         .environment(\.openURL, OpenURLAction { url in

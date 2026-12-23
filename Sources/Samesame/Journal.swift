@@ -139,28 +139,21 @@ struct JournalView: View {
         let _ = browser.store.journalVersion
         let steps = browser.historyStore.steps(matching: query)
         let byDay = Dictionary(grouping: steps) { Calendar.current.startOfDay(for: $0.date) }
-        VStack(spacing: 0) {
-            HStack {
-                TextField("Search what agents did", text: $query).textFieldStyle(.roundedBorder)
-                Button("Clear…") { confirm = true }.disabled(steps.isEmpty && query.isEmpty)
-            }
-            .padding(10)
-            if steps.isEmpty {
-                ContentUnavailableView(query.isEmpty ? "Nothing yet" : "Nothing found", image: "", description: Text(days == 0 ? "The journal is off in Settings → Agents." : "Pages agents open, what they press, and what you answer them stand here. Only on this Mac."))
-                    .frame(maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
-                        Section(day.formatted(date: .complete, time: .omitted)) {
-                            ForEach(Journal.runs(byDay[day]!)) { run in
-                                HStack(spacing: 8) {
-                                    AgentMark().frame(width: 16)
-                                    Text(run.steps[0].agent).fontWeight(.semibold)
-                                    Text(run.steps[0].task).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                .padding(.top, 6)
-                                ForEach(run.steps) { StepRow(step: $0) }
+        ListPage(prompt: "Search what agents did", query: $query, empty: !steps.isEmpty ? nil : !query.isEmpty ? EmptyNote(icon: "magnifying-glass", title: "Nothing found")
+            : EmptyNote(icon: "file-text", title: "Nothing yet", text: days == 0 ? "The journal is off in Settings → Agents." : "Pages agents open, what they press, and what you answer them stand here. Only on this Mac.")) {
+            if !steps.isEmpty { Button("Clear…") { confirm = true } }
+        } rows: {
+            List {
+                ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
+                    Section(dayTitle(day)) {
+                        ForEach(Journal.runs(byDay[day]!)) { run in
+                            HStack(spacing: 8) {
+                                AgentMark().frame(width: 16)
+                                Text(run.steps[0].agent).fontWeight(.semibold)
+                                Text(run.steps[0].task).foregroundStyle(.secondary).lineLimit(1)
                             }
+                            .padding(.top, 6).listRowSeparator(.hidden)
+                            ForEach(run.steps) { StepRow(step: $0).listRowSeparator(.hidden) }
                         }
                     }
                 }

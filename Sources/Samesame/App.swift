@@ -270,7 +270,7 @@ struct BrowserView: View {
         .overlay(alignment: .bottom) {
             if let toast = browser.toast {
                 Text(toast).padding(.horizontal, 16).padding(.vertical, 8)
-                    .glassEffect(.regular, in: .capsule)
+                    .panel(.capsule)
                     .padding(.bottom, ReadAloud.shared.tab == nil ? 24 : 72)
                     .transition(.opacity)
             }
@@ -356,6 +356,8 @@ struct Content: View {
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                 }
                 .clipShape(.rect(cornerRadius: look.corners))
+                .overlay { RoundedRectangle(cornerRadius: look.corners).stroke(.black.opacity(0.1), lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.15), radius: 3, y: 1) // a card like a page's
         }
     }
 }
@@ -374,7 +376,7 @@ struct Pane: View {
         let barSpace = browser.focusMode ? 0 : AddressBar.height
         VStack(spacing: 0) {
             if !browser.focusMode { AddressBar(tab: tab, split: split).zIndex(1) } // its tooltips hang over the page
-            if bookmarksBar, !browser.focusMode, !split { BookmarksBar() }
+            if bookmarksBar, !browser.focusMode, !split { BookmarksBar(tab: tab) }
             if tab.isInternal {
                 Group {
                     if tab.url == Tab.historyURL { HistoryView() } else if tab.url == Tab.bookmarksURL { BookmarksView() } else if tab.url == Tab.journalURL { JournalView() } else { SettingsView() }
@@ -421,7 +423,7 @@ struct Pane: View {
             .overlay {
                 if browser.dropBeside == tab.id {
                     RoundedRectangle(cornerRadius: corners).fill(Color.accentColor.opacity(0.18))
-                        .overlay { Text("Open Beside").font(.headline).padding(.horizontal, 16).padding(.vertical, 8).glassEffect(.regular, in: .capsule) }
+                        .overlay { Text("Open Beside").font(.headline).padding(.horizontal, 16).padding(.vertical, 8).panel(.capsule) }
                         .allowsHitTesting(false)
                 }
             }
@@ -479,13 +481,15 @@ struct FindBar: View {
                 .onChange(of: query) { browser.findText = query; find(backwards: false) }
                 .onChange(of: browser.findStep) { find(backwards: $1 < $0) }
             if let count { Text(count == 0 ? L("Not found") : count > 999 ? "999+" : "\(count)").font(.caption).monospacedDigit().foregroundStyle(.secondary) }
-            Button { find(backwards: true) } label: { Icon("caret-up", size: 13) }.tip(L("Previous match"))
-            Button { find(backwards: false) } label: { Icon("caret-down", size: 13) }.tip(L("Next match"))
-            Button { browser.findOpen = false } label: { Icon("x") }.tip(L("Close find"))
+            HStack(spacing: 0) {
+                Button { find(backwards: true) } label: { Icon("caret-up", size: 13) }.tip(L("Previous match")).disabled(count ?? 0 == 0)
+                Button { find(backwards: false) } label: { Icon("caret-down", size: 13) }.tip(L("Next match")).disabled(count ?? 0 == 0)
+                Button { browser.findOpen = false } label: { Icon("x", size: 13) }.tip(L("Close find"))
+            }
         }
-        .buttonStyle(.plain)
-        .padding(10)
-        .glassEffect(.regular, in: .rect(cornerRadius: 12))
+        .buttonStyle(Lit(side: 26))
+        .padding(.leading, 12).padding(.trailing, 6).frame(height: 38)
+        .panel(.rect(cornerRadius: 12))
         .padding(10)
         .onAppear { query = browser.findText; focused = true }
     }
@@ -525,7 +529,6 @@ struct CommandBar: View {
     @State private var acting = false
     /// Where the pointer was: a row that appears under a resting pointer isn't chosen.
     @State private var pointer = NSEvent.mouseLocation
-    @Environment(\.colorScheme) private var scheme
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -612,9 +615,7 @@ struct CommandBar: View {
                 if !Task.isCancelled { searches = found }
             }
             .padding(6).frame(width: 560)
-            .background(scheme == .dark ? Color(white: 0.19).opacity(0.9) : .white.opacity(0.85), in: .rect(cornerRadius: 20))
-            .glassEffect(.regular, in: .rect(cornerRadius: 20))
-            .shadow(color: .black.opacity(0.22), radius: 24, y: 10)
+            .panel(.rect(cornerRadius: 20), shadow: 24)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !acting { tallest = max(tallest, $0) } }
             // An address being edited starts with a short list that grows: room for it is kept from the start.
             .padding(.top, max(12, (room - max(tallest, browser.commandBar == .edit ? 360 : 0)) / 2))
@@ -712,6 +713,7 @@ struct CommandRow: View {
     let suggestion: Suggestion
     let chosen: Bool
     let splitting: Bool
+    @Environment(\.colorScheme) private var scheme
     private var look = Look()
 
     init(suggestion: Suggestion, chosen: Bool, splitting: Bool) {
@@ -728,7 +730,7 @@ struct CommandRow: View {
                 if let address = s.place ?? Self.address(s) { Text(address).opacity(0.65).lineLimit(1) }
             }
             Spacer(minLength: 12)
-            if let hint { Text(hint).opacity(0.7).fixedSize() }
+            if let hint { Text(hint).font(.system(size: 13)).opacity(chosen ? 0.8 : 0.5).fixedSize() }
             if chosen { KeyCap("↵") }
         }
         .font(.system(size: 14))
@@ -746,6 +748,7 @@ struct CommandRow: View {
         } else {
             Favicon(url: s.url.scheme == "samesame" ? s.url : s.url.host().flatMap { URL(string: "https://\($0)/favicon.ico") }, ephemeral: s.tab?.isPrivate == true, size: 18)
                 .foregroundStyle(chosen ? Color.black : Color.primary)
+                .environment(\.colorScheme, chosen ? .light : scheme) // it stands on white then
         }
     }
 
@@ -787,9 +790,9 @@ struct BoostEditor: View {
                 Toggle("Enabled", isOn: $boost.enabled).toggleStyle(.switch)
             }
             Text("CSS").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $boost.css).font(.system(.body, design: .monospaced)).frame(minHeight: 120)
+            code($boost.css)
             Text("JavaScript (runs when the page is ready)").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $boost.js).font(.system(.body, design: .monospaced)).frame(minHeight: 120)
+            code($boost.js)
             HStack {
                 if browser.boosts[host]?.isEmpty == false {
                     Button("Delete Boost", role: .destructive) { browser.setBoost(nil, for: host); dismiss() }
@@ -803,6 +806,11 @@ struct BoostEditor: View {
         .frame(width: 520, height: 460)
         .onAppear { boost = browser.boosts[host] ?? Boost() }
     }
+
+    private func code(_ text: Binding<String>) -> some View {
+        TextEditor(text: text).font(.system(.body, design: .monospaced)).scrollContentBackground(.hidden)
+            .padding(8).frame(minHeight: 120).background(.primary.opacity(0.06), in: .rect(cornerRadius: 8))
+    }
 }
 
 /// The bar on top of each page: nav buttons, the site name in the middle, page tools on the right.
@@ -813,12 +821,18 @@ struct AddressBar: View {
     let tab: Tab
     let split: Bool
     @State private var hoverURL = false
+    @Environment(\.colorScheme) private var scheme
     @AppStorage("sidebarRight") private var sidebarRight = false
     @AppStorage("tabsOnTop") private var onTop = false
 
+    /// The page's own color, so the bar is a part of it; Blue's pages and the one about an error have the window's.
+    static func paint(_ tab: Tab, _ scheme: ColorScheme) -> (color: Color, dark: Bool) {
+        guard !tab.isInternal, tab.loadError == nil, let c = tab.themeColor?.usingColorSpace(.sRGB) else { return (Color(nsColor: .windowBackgroundColor), scheme == .dark) }
+        return (Color(nsColor: c), 0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent < 0.55)
+    }
+
     var body: some View {
-        let color = tab.themeColor?.usingColorSpace(.sRGB) ?? NSColor.windowBackgroundColor.usingColorSpace(.sRGB)
-        let dark = color.map { 0.299 * $0.redComponent + 0.587 * $0.greenComponent + 0.114 * $0.blueComponent < 0.55 } ?? false
+        let (color, dark) = Self.paint(tab, scheme)
         let fg = dark ? Color.white : Color.black
         let (sub, site) = tab.isInternal ? ("", tab.displayTitle) : Self.parts(tab.url)
         let _ = browser.siteVersion
@@ -858,19 +872,22 @@ struct AddressBar: View {
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hoverURL = h } }
             .padding(.leading, 120).padding(.trailing, dev ? 220 : 120)
 
-            HStack(spacing: 18) {
-                Button { tab.webView.goBack() } label: { Icon("arrow-left", size: 17) }.accessibilityLabel("Back").modifier(KeyTip(Shortcuts.shared.tip(.back), leading: true))
-                    .contextMenu { StepsMenu(tab: tab, back: true) }
-                    .disabled(!tab.canGoBack)
-                    .padding(.leading, sidebarRight && !onTop && browser.showSidebar ? 64 : 0) // room for the traffic lights
-                Button { tab.webView.goForward() } label: { Icon("arrow-right", size: 17) }.accessibilityLabel("Forward").modifier(KeyTip(Shortcuts.shared.tip(.forward), leading: true))
-                    .contextMenu { StepsMenu(tab: tab, back: false) }
-                    .disabled(!tab.canGoForward)
-                Button { if tab.isLoading { tab.webView.stopLoading() } else { tab.reload() } } label: {
-                    Icon(tab.isLoading ? "x" : "arrow-clockwise", size: 17)
+            HStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Button { tab.webView.goBack() } label: { Icon("arrow-left", size: 17) }.accessibilityLabel("Back").modifier(KeyTip(Shortcuts.shared.tip(.back), leading: true))
+                        .contextMenu { StepsMenu(tab: tab, back: true) }
+                        .disabled(!tab.canGoBack)
+                        .padding(.leading, sidebarRight && !onTop && browser.showSidebar ? 57 : -7) // room for the traffic lights
+                    Button { tab.webView.goForward() } label: { Icon("arrow-right", size: 17) }.accessibilityLabel("Forward").modifier(KeyTip(Shortcuts.shared.tip(.forward), leading: true))
+                        .contextMenu { StepsMenu(tab: tab, back: false) }
+                        .disabled(!tab.canGoForward)
+                    Button { if tab.isLoading { tab.webView.stopLoading() } else { tab.reload() } } label: {
+                        Icon(tab.isLoading ? "x" : "arrow-clockwise", size: 17)
+                    }
+                    .accessibilityLabel(tab.isLoading ? "Stop" : "Reload").modifier(KeyTip(tab.isLoading ? "Stop" : Shortcuts.shared.tip(.reload), leading: true))
+                    .disabled(tab.isInternal)
                 }
-                .accessibilityLabel(tab.isLoading ? "Stop" : "Reload").modifier(KeyTip(tab.isLoading ? "Stop" : Shortcuts.shared.tip(.reload), leading: true))
-                .disabled(tab.isInternal)
+                .buttonStyle(Lit(side: 30, fg: fg)) // only these: the panels below would take it on too
                 Spacer()
                 // Page tools act on a web page; Blue's own pages (Settings) have none.
                 if !tab.isInternal { HStack(spacing: 4) { pageTools(fg, dev: dev) }.padding(.trailing, -7) }
@@ -882,7 +899,7 @@ struct AddressBar: View {
         .padding(.horizontal, 14)
         .frame(height: Self.height)
         .background { if dev { Hatching() } }
-        .background(color.map { Color(nsColor: $0) } ?? Color(nsColor: .windowBackgroundColor))
+        .background(color)
         .animation(.easeInOut(duration: 0.25), value: tab.themeColor)
     }
 
@@ -944,8 +961,11 @@ struct AddressBar: View {
 /// Under the address bar (Settings → Appearance, off at first): single bookmarks as links, folders as menus.
 struct BookmarksBar: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
+    let tab: Tab
 
     var body: some View {
+        let (color, dark) = AddressBar.paint(tab, scheme)
         let marks = browser.bookmarks
         let folders = marks.reduce(into: [String]()) { if !$0.contains($1.folder) { $0.append($1.folder) } }
         ScrollView(.horizontal) {
@@ -970,15 +990,16 @@ struct BookmarksBar: View {
         .scrollIndicators(.never)
         .buttonStyle(.plain).font(.system(size: 12))
         .frame(height: 28)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(color)
         .overlay(alignment: .bottom) { Rectangle().fill(.primary.opacity(0.08)).frame(height: 0.5) }
+        .environment(\.colorScheme, dark ? .dark : .light) // the bar goes with the page, not the window
     }
 
     /// What browsers keep on their bar itself, and our own ⇧⌘D.
     static func loose(_ folder: String) -> Bool { folder == "Bookmarks" || folder.hasSuffix(" Bookmarks") }
 
     private func chip(@ViewBuilder _ content: () -> some View) -> some View {
-        HStack(spacing: 5, content: content).padding(.horizontal, 7).frame(height: 22).contentShape(.rect)
+        HStack(spacing: 5, content: content).padding(.horizontal, 7).frame(height: 22).hoverRow()
     }
 }
 
@@ -988,14 +1009,12 @@ struct BarButton: View {
     let fg: Color
     var active = false
     let action: () -> Void
-    @State private var hover = false
 
     var body: some View {
         Button(action: action) {
-            Icon(icon, size: 17).frame(width: 30, height: 30)
-                .background(fg.opacity(active || hover ? 0.1 : 0), in: .rect(cornerRadius: 8)).contentShape(.rect)
+            Icon(icon, size: 17)
         }
-        .buttonStyle(.plain).onHover { hover = $0 }.modifier(KeyTip(help, off: active)).accessibilityLabel(help)
+        .buttonStyle(Lit(side: 30, fg: fg, active: active)).modifier(KeyTip(help, off: active)).accessibilityLabel(help)
     }
 }
 

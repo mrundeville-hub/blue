@@ -455,6 +455,29 @@ extension AgentReachTests {
     #expect(c?.isSecure == true && c?.isHTTPOnly == true && c?.sameSitePolicy == .sameSiteLax)
 }
 
+/// GitHub's black mark turns white on a dark window; a picture with its own background stays; an empty one is none.
+@Test func iconsLostOnTheirBackground() throws {
+    func icon(_ size: Int, _ draw: (NSRect) -> Void) throws -> Data {
+        let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        draw(NSRect(x: 0, y: 0, width: size, height: size))
+        NSGraphicsContext.restoreGraphicsState()
+        return try #require(rep.representation(using: .png, properties: [:]))
+    }
+    func circle(_ color: NSColor, on back: NSColor? = nil) throws -> (Favicons.Tone?, Int)? {
+        Favicons.look(at: try icon(64) { r in back?.setFill(); if back != nil { r.fill() }; color.setFill(); NSBezierPath(ovalIn: r).fill() })
+    }
+    #expect(try circle(.black)?.0 == .dark)
+    #expect(try circle(.white)?.0 == .light)
+    #expect(try circle(.red)?.0 == nil)
+    #expect(try circle(.black, on: .black)?.0 == nil)
+    #expect(try circle(.black)?.1 == 64)
+    #expect(try Favicons.look(at: icon(16) { _ in }) == nil)
+    #expect(Favicons.look(at: Data("<html>".utf8)) == nil)
+}
+
 @Test func faviconLinksFromPage() {
     let html = #"<head><link rel="mask-icon" href="/m.svg"><link href="/favicon.png" rel="shortcut icon"><link rel='apple-touch-icon' href='//cdn.x.com/t.png?a=1&amp;b=2'><link rel=stylesheet href=/s.css></head>"#
     #expect(Favicons.iconLinks(in: html, base: URL(string: "https://calendar.google.com/calendar/")!).map(\.absoluteString)

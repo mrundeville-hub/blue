@@ -120,7 +120,7 @@ struct ReadAloudBar: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 16).frame(height: 38)
-            .glassEffect(.regular, in: .capsule)
+            .panel(.capsule)
             .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
             .frame(maxWidth: 460) // a long title gives way
         }

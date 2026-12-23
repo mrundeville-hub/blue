@@ -1230,7 +1230,11 @@
 "Always" = "Всегда";
 "Opened" = "Открыт";
 "Links opened in a new tab too." = "И ссылки, открытые в новой вкладке.";
-"No bookmarks yet. %@ keeps the page you're on." = "Закладок пока нет. %@ сохранит открытую страницу.";
+"No bookmarks yet" = "Закладок пока нет";
+"%@ keeps the page you're on." = "%@ сохраняет открытую страницу.";
+"No history yet" = "История пока пуста";
+"Pages you open are kept here, only on this Mac." = "Здесь будут страницы, которые вы открывали. Только на этом Mac.";
+"Tabs you haven't opened for a while come here." = "Сюда уходят вкладки, которые вы давно не открывали.";
 "Bookmark" = "В закладки";
 "%@ wants to share your screen" = "%@ хочет показать ваш экран";
 "location" = "геопозиция";

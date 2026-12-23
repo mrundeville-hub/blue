@@ -406,42 +406,85 @@ extension Color {
 @Observable @MainActor
 final class Favicons {
     static let shared = Favicons()
-    private var images: [String: NSImage] = [:]
+    /// A site's icon. Drawn in one dark or light color without a background it would be lost on a surface like itself.
+    struct SiteIcon { let image: NSImage, tone: Tone?, pixels: Int }
+    enum Tone { case dark, light }
+    private var icons: [String: SiteIcon] = [:]
+    @ObservationIgnored private var learned: Set<String> = []
     @ObservationIgnored private var requested: Set<String> = [] // includes failures: no retry storms
     nonisolated private static let dir = URL.cachesDirectory.appending(path: "Samesame/favicons")
 
     /// The icon for a page's site, or nil while it loads (the view re-renders when it arrives).
-    func image(for url: URL?, ephemeral: Bool = false) -> NSImage? {
+    func icon(for url: URL?, ephemeral: Bool = false) -> SiteIcon? {
         guard let host = url?.host() else { return nil }
-        if let image = images[host] { return image }
+        if let icon = icons[host] { return icon }
         if requested.insert(host).inserted {
             Task.detached(priority: .utility) {
                 guard let data = await Self.fetch(host, ephemeral: ephemeral) else { return }
-                await MainActor.run { self.images[host] = NSImage(data: data) }
+                await self.keep(data, host)
             }
         }
         return nil
     }
 
+    private func keep(_ data: Data, _ host: String) {
+        guard let image = NSImage(data: data), let (tone, pixels) = Self.look(at: data), pixels > icons[host]?.pixels ?? 0 else { return }
+        icons[host] = SiteIcon(image: image, tone: tone, pixels: pixels)
+    }
+
+    /// No icon yet, or one too small for a sharp picture on a Retina screen: the open page may name a better one.
+    func wantsBetter(_ host: String) -> Bool { icons[host].map { $0.pixels < Self.sharp } ?? true }
+    nonisolated private static let sharp = 32
+
+    /// nil: not a picture, or one with nothing on it (some sites answer so for /favicon.ico).
+    nonisolated static func look(at data: Data) -> (Tone?, Int)? {
+        let n = 32
+        guard let image = NSImage(data: data), let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                                         colorSpaceName: .deviceRGB, bytesPerRow: n * 4, bitsPerPixel: 32), let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        image.draw(in: NSRect(x: 0, y: 0, width: n, height: n))
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        guard let p = rep.bitmapData else { return nil }
+        var (seen, dark, light) = (0.0, 0.0, 0.0)
+        for i in 0..<n * n {
+            let a = Double(p[i * 4 + 3]) / 255
+            guard a > 0.05 else { continue }
+            let rgb = (0..<3).map { Double(p[i * 4 + $0]) / 255 / a } // premultiplied
+            seen += a
+            // By the brightest and the darkest of the three: red and navy are colors, and stay.
+            if rgb.max()! < 0.4 { dark += a } else if rgb.min()! > 0.85 { light += a }
+        }
+        guard seen > Double(n * n) * 0.01 else { return nil }
+        let pixels = image.representations.map { $0 is NSBitmapImageRep ? $0.pixelsWide : 512 }.max() ?? 0 // a drawing (SVG) is sharp at any size
+        // A picture with its own background shows on anything.
+        return (seen > Double(n * n) * 0.9 ? nil : dark > seen * 0.95 ? .dark : light > seen * 0.95 ? .light : nil, pixels)
+    }
+
     /// A loaded page's own `<link rel=icon>`: catches icons added by scripts (SPAs) and pages behind a sign-in.
     func learn(host: String, icon: URL, ephemeral: Bool) {
-        guard images[host] == nil else { return }
+        guard wantsBetter(host), learned.insert(host).inserted else { return }
         requested.insert(host)
         Task.detached(priority: .utility) {
-            guard let data = await Self.download(icon, ephemeral: ephemeral) else { return }
+            guard let data = await Self.download(icon, ephemeral: ephemeral), let new = Self.look(at: data)?.1 else { return }
+            guard new > (await self.icons[host]?.pixels ?? 0) else { return }
             if !ephemeral { Self.store(data, host) }
-            await MainActor.run { self.images[host] = NSImage(data: data) }
+            await self.keep(data, host)
         }
     }
 
-    /// /favicon.ico, else the icons the site's home page declares.
+    /// /favicon.ico; when that is missing, empty or tiny, the sharpest of the icons the site's home page declares.
     nonisolated private static func fetch(_ host: String, ephemeral: Bool) async -> Data? {
-        if let data = try? Data(contentsOf: dir.appending(path: host)) { return data }
+        if let data = try? Data(contentsOf: dir.appending(path: host)), look(at: data) != nil { return data }
         guard let root = URL(string: "https://\(host)/") else { return nil }
         var data = await download(root.appending(path: "favicon.ico"), ephemeral: ephemeral)
-        if data == nil, let (html, base) = await page(root, ephemeral: ephemeral) {
-            for icon in iconLinks(in: html, base: base) {
-                if let d = await download(icon, ephemeral: ephemeral) { data = d; break }
+        var best = data.flatMap { look(at: $0)?.1 } ?? 0
+        if best < sharp, let (html, base) = await page(root, ephemeral: ephemeral) {
+            for icon in iconLinks(in: html, base: base).prefix(6) {
+                guard let d = await download(icon, ephemeral: ephemeral), let size = look(at: d)?.1, size > best else { continue }
+                (data, best) = (d, size)
+                if size >= sharp { break }
             }
         }
         if let data, !ephemeral { store(data, host) }
@@ -450,10 +493,10 @@ final class Favicons {
 
     nonisolated private static func session(_ ephemeral: Bool) -> URLSession { ephemeral ? URLSession(configuration: .ephemeral) : .shared }
 
-    /// Only bytes that decode as an image (sites answer a missing icon with an HTML sign-in page).
+    /// Only bytes that show something as an image (sites answer a missing icon with an HTML sign-in page, or an empty square).
     nonisolated private static func download(_ url: URL, ephemeral: Bool) async -> Data? {
         guard let (data, response) = try? await session(ephemeral).data(from: url),
-              (response as? HTTPURLResponse)?.statusCode == 200, NSImage(data: data) != nil else { return nil }
+              (response as? HTTPURLResponse)?.statusCode == 200, look(at: data) != nil else { return nil }
         return data
     }
 

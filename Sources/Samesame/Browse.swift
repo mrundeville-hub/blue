@@ -268,7 +268,7 @@ struct LinkPreviewCard: View {
             }
         }
         .font(.system(size: 13)).padding(14).frame(maxWidth: 420, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .panel(.rect(cornerRadius: 16))
         .padding(.bottom, 24)
         .allowsHitTesting(false)
     }

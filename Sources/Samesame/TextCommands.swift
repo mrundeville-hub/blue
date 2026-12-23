@@ -317,7 +317,7 @@ struct TextResultCard: View {
             } else { Text("Working…").foregroundStyle(.secondary) }
         }
         .padding(14).frame(width: 460)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .panel(.rect(cornerRadius: 16))
         .padding(.bottom, 24)
     }
 

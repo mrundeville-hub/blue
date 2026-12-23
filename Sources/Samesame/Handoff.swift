@@ -213,7 +213,7 @@ struct HandoffCard: View {
         .font(.system(size: 13))
         .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 9)
         .frame(maxWidth: 440)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .panel(.rect(cornerRadius: 16))
         .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
         .padding(.bottom, 20)
     }

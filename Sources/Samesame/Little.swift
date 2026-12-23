@@ -37,6 +37,9 @@ struct LittleView: View {
     @State private var text = ""
     @FocusState private var focused: Bool
 
+    /// The site; the whole address while it's being edited.
+    private var shown: String { tab.url == nil ? "" : { $0.0 + $0.1 }(AddressBar.parts(tab.url)) }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -62,7 +65,8 @@ struct LittleView: View {
         .background(.ultraThinMaterial)
         .ignoresSafeArea(.container, edges: .top) // URL row sits beside the traffic lights
         .onAppear { if tab.url == nil { focused = true } }
-        .onChange(of: tab.url, initial: true) { if !focused { text = tab.url?.absoluteString ?? "" } }
+        .onChange(of: tab.url, initial: true) { if !focused { text = shown } }
+        .onChange(of: focused) { text = focused ? tab.url?.absoluteString ?? "" : shown }
     }
 }
 

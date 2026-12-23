@@ -29,8 +29,8 @@ struct TopTabs: View {
                         .frame(width: max(0, min(g.size.width - 32, CGFloat(today.count) * (width + 4) - 4)))
                         .onChange(of: browser.selectedID) { if let id = browser.selectedID { withAnimation(.snappy) { scroll.scrollTo(id) } } }
                     }
-                    Button { browser.newTab() } label: { Icon("plus", size: 15).frame(width: 28, height: 28).contentShape(.rect) }
-                        .buttonStyle(.plain).foregroundStyle(.secondary).tip(L("New tab"))
+                    Button { browser.newTab() } label: { Icon("plus", size: 15) }
+                        .buttonStyle(Lit()).foregroundStyle(.secondary).tip(L("New tab"))
                         .dropTabs(.before) { browser.move($0, before: nil, kind: .today) }
                 }
                 .frame(height: g.size.height)
@@ -44,8 +44,9 @@ struct TopTabs: View {
                 .tip(Updates.replaces ? L("Blue \(r.version) is ready") : L("A new version is out"))
             }
             Button { showDownloads.toggle() } label: {
-                Icon(browser.downloads.contains(where: \.running) ? "arrow-circle-down-fill" : "download-simple").frame(width: 28, height: 28).contentShape(.rect)
+                DownloadsIcon()
             }
+            .buttonStyle(Lit())
             .foregroundStyle(.secondary).tip(L("Downloads"))
             .popover(isPresented: $showDownloads, arrowEdge: .bottom) { DownloadList().appScheme() }
         }

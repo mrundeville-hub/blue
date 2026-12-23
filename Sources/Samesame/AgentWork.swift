@@ -256,7 +256,7 @@ struct AgentList: View {
         }
         .font(.system(size: 13))
         .padding(6)
-        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .panel(.rect(cornerRadius: 14))
         .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
     }
 

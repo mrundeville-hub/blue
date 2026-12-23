@@ -381,13 +381,8 @@ struct SettingsView: View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let shown = Section.allCases.filter { q.isEmpty || $0.rawValue.lowercased().contains(q) || $0.keywords.contains(q) || $0.title.lowercased().contains(q) || named($0.keywords).contains(q) }
         return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                Icon("magnifying-glass", size: 14).foregroundStyle(.secondary)
-                TextField("Search", text: $query).textFieldStyle(.plain)
-                    .onSubmit { if let first = shown.first { go(first) } }
-            }
-            .padding(.horizontal, 12).frame(height: 32)
-            .background(.primary.opacity(0.07), in: .capsule)
+            SearchField(prompt: "Search", text: $query)
+                .onSubmit { if let first = shown.first { go(first) } }
             .padding(.bottom, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -414,8 +409,8 @@ struct SettingsView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6).frame(height: 28)
-        .background(section == s ? Color.primary.opacity(0.12) : .clear, in: .rect(cornerRadius: 7))
-        .contentShape(.rect)
+        .background(section == s ? Color.primary.opacity(0.12) : .clear, in: .rect(cornerRadius: 8))
+        .hoverRow()
         .onTapGesture { go(s) }
         .accessibilityElement(children: .combine).accessibilityAddTraits(section == s ? [.isButton, .isSelected] : .isButton).accessibilityAction { go(s) }
     }
@@ -556,14 +551,11 @@ struct HistoryView: View {
         let named = Set(visits.map(\.url))
         let found = Prefs.on(PageText.key) ? browser.historyStore.find(query, limit: 20).filter { !named.contains($0.visit.url) } : []
         let days = Dictionary(grouping: visits) { Calendar.current.startOfDay(for: $0.last) }
-        VStack(spacing: 0) {
-            HStack {
-                TextField("Search history", text: $query).textFieldStyle(.roundedBorder)
-                Button("Delete") { browser.deleteHistory(selection); selection = [] }.disabled(selection.isEmpty)
-                ClearHistoryMenu()
-            }
-            .padding(10)
-            .onChange(of: query) { allFound = false }
+        ListPage(prompt: "Search history", query: $query, empty: !visits.isEmpty || !found.isEmpty ? nil : query.isEmpty
+            ? EmptyNote(icon: "clock-counter-clockwise", title: "No history yet", text: "Pages you open are kept here, only on this Mac.") : EmptyNote(icon: "magnifying-glass", title: "Nothing found")) {
+            if !selection.isEmpty { Button("Delete") { browser.deleteHistory(selection); selection = [] } }
+            ClearHistoryMenu()
+        } rows: {
             List(selection: $selection) {
                 if !found.isEmpty {
                     Section("In the Text of Pages") {
@@ -578,13 +570,13 @@ struct HistoryView: View {
                                 Spacer(minLength: 8)
                                 Text(f.visit.url.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
-                            .tag(f.visit.url)
+                            .tag(f.visit.url).listRowSeparator(.hidden)
                         }
                         if found.count > 5, !allFound { Button("Show More") { allFound = true }.buttonStyle(.link) }
                     }
                 }
                 ForEach(days.keys.sorted(by: >), id: \.self) { day in
-                    Section(day.formatted(date: .complete, time: .omitted)) {
+                    Section(dayTitle(day)) {
                         ForEach(days[day]!, id: \.url) { v in
                             HStack(spacing: 8) {
                                 Text(v.last.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
@@ -594,7 +586,7 @@ struct HistoryView: View {
                                 Spacer(minLength: 8)
                                 Text(v.url.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
-                            .tag(v.url)
+                            .tag(v.url).listRowSeparator(.hidden)
                         }
                     }
                 }
@@ -606,6 +598,7 @@ struct HistoryView: View {
                 urls.forEach { browser.add(Tab(url: $0), select: true) }
             }
         }
+        .onChange(of: query) { allFound = false }
     }
 }
 
@@ -634,15 +627,13 @@ struct BookmarksView: View {
         let q = query.lowercased()
         let marks = browser.bookmarks.filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.url.absoluteString.lowercased().contains(q) }
         let folders = Dictionary(grouping: marks, by: \.folder)
-        VStack(spacing: 0) {
-            HStack {
-                TextField("Search bookmarks", text: $query).textFieldStyle(.roundedBorder)
-                Button("Delete") { browser.deleteBookmarks(selection); selection = [] }.disabled(selection.isEmpty)
-            }
-            .padding(10)
+        ListPage(prompt: "Search bookmarks", query: $query, empty: !marks.isEmpty ? nil : query.isEmpty
+            ? EmptyNote(icon: "bookmark-simple", title: "No bookmarks yet", text: "\(Shortcuts.shared[.addBookmark]) keeps the page you're on.") : EmptyNote(icon: "magnifying-glass", title: "Nothing found")) {
+            if !selection.isEmpty { Button("Delete") { browser.deleteBookmarks(selection); selection = [] } }
+        } rows: {
             List(selection: $selection) {
                 ForEach(folders.keys.sorted(), id: \.self) { folder in
-                    Section("\(folder) · \(folders[folder]!.count)") {
+                    Section(folder.isEmpty ? L("Bookmarks") : folder) {
                         ForEach(folders[folder]!, id: \.url) { b in
                             HStack(spacing: 8) {
                                 Favicon(url: b.url)
@@ -650,12 +641,11 @@ struct BookmarksView: View {
                                 Spacer(minLength: 8)
                                 Text(b.url.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
-                            .tag(b.url)
+                            .tag(b.url).listRowSeparator(.hidden)
                         }
                     }
                 }
             }
-            .overlay { if browser.bookmarks.isEmpty { Text("No bookmarks yet. \(Shortcuts.shared[.addBookmark]) keeps the page you're on.").foregroundStyle(.secondary) } }
             .contextMenu(forSelectionType: URL.self) { urls in
                 Button("Open") { urls.forEach { browser.add(Tab(url: $0), select: true) } }
                 Button("Copy Link") {
