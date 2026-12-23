@@ -17,6 +17,9 @@ struct AgentStep: Identifiable {
     /// What went to the site because of it, as JSON.
     var sentText = ""
     var sent: [Sent] { sentText.isEmpty ? [] : (try? JSONDecoder().decode([Sent].self, from: Data(sentText.utf8))) ?? [] }
+    /// The calls it was, to be made again without the agent, as JSON.
+    var callsText = ""
+    var calls: [Call] { callsText.isEmpty ? [] : (try? JSONDecoder().decode([Call].self, from: Data(callsText.utf8))) ?? [] }
     /// When it was written down.
     var ended = Date.now
 
@@ -77,16 +80,17 @@ enum Journal {
 
     /// How it ended.
     static func end(_ step: AgentStep?, on tab: Tab?, _ receipt: Receipt? = nil, error: (any Error)? = nil) {
-        guard var s = step else { return }
+        guard var s = step else { return Repeat.write(with: nil) }
         if let tab, ["open", "navigate", "read"].contains(s.tool) { (s.url, s.title) = (Agent.shortAddress(tab), tab.displayTitle) } // where it led
         if let error { (s.result, s.detail) = ("failed", String("\(error)".prefix(300))) }
         if s.tool == "read" {
-            guard lastRead[s.session] != s.url else { return }
+            guard lastRead[s.session] != s.url else { return Repeat.write(with: nil) }
             lastRead[s.session] = s.url
         }
         (s.sentText, s.ended) = (receipt?.text ?? "", .now)
         s.id = add(s)
         receipt?.step = s
+        Repeat.write(with: s)
     }
 
     /// Something went out after its step was written.
@@ -106,7 +110,7 @@ enum Journal {
     }
 
     /// Who is at work now; nil for a conversation that began on a private page.
-    private static var blank: AgentStep? {
+    static var blank: AgentStep? {
         guard let browser = Agent.browser else { return nil }
         let chat = (browser.tasks + browser.store.windows.map(\.chat)).first { $0.id.uuidString == Agent.session }
         guard chat?.isPrivate != true else { return nil }
@@ -123,14 +127,14 @@ enum Journal {
 
     private static var tidied = Date.distantPast
 
-    /// Steps in a row of one conversation, newest first.
+    /// Steps in a row of one conversation, newest first. A program outside has the same one for good: a quarter of an hour of nothing ends a run.
     struct Run: Identifiable {
         var steps: [AgentStep]
         var id: Int64 { steps[0].id }
     }
     static func runs(_ steps: [AgentStep]) -> [Run] {
         steps.reduce(into: []) { out, s in
-            if let last = out.last?.steps.last, last.session == s.session, last.agent == s.agent { out[out.count - 1].steps.append(s) } else { out.append(Run(steps: [s])) }
+            if let last = out.last?.steps.last, last.session == s.session, last.agent == s.agent, last.date.timeIntervalSince(s.date) < 900 { out[out.count - 1].steps.append(s) } else { out.append(Run(steps: [s])) }
         }
     }
 }
@@ -166,6 +170,12 @@ struct JournalView: View {
                                 AgentMark().frame(width: 16)
                                 Text(run.steps[0].agent).fontWeight(.semibold)
                                 Text(run.steps[0].task).foregroundStyle(.secondary).lineLimit(1)
+                                Spacer(minLength: 8)
+                                switch Repeat.script(run.steps.reversed()) {
+                                case .steps(let calls): RepeatButton(calls: calls, name: run.steps[0].task).font(.caption)
+                                case .no(let why): Text(Repeat.words(why)).font(.caption).foregroundStyle(.tertiary).lineLimit(1).help(Repeat.words(why))
+                                case nil: EmptyView()
+                                }
                             }
                             .padding(.top, 6).listRowSeparator(.hidden)
                             ForEach(run.steps) { StepRow(step: $0).listRowSeparator(.hidden) }

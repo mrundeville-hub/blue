@@ -11,7 +11,7 @@ final class Tab: NSObject, Identifiable {
     let id = UUID()
     /// Short number agents use to address tabs; kept across restarts.
     let num: Int
-    private static var lastNum = 0
+    private(set) static var lastNum = 0
     /// Opened by an agent: listed under the sidebar's agent pill, not saved, until handed to the user.
     var agent = false
     /// Whose it is, the step under way, and when the last one was (AgentWork.swift).
@@ -25,6 +25,8 @@ final class Tab: NSObject, Identifiable {
     /// The last address taken clean of tracking marks here, and whether a script opened this tab (CleanLinks.swift).
     @ObservationIgnored var cleanedLast: (url: URL, at: Date)?
     @ObservationIgnored var scripted = false
+    /// The number of the tab whose page opened it.
+    @ObservationIgnored var openedBy: Int?
     @ObservationIgnored var asking = false
     @ObservationIgnored var leavings = 0
     /// The window whose Today it is in; nil = the main one.
@@ -455,6 +457,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         let tab = sibling(nil, configuration: configuration)
         (tab.clicked, clicked) = (clicked, nil)
         tab.scripted = action.navigationType != .linkActivated
+        tab.openedBy = num
         tab.agentName = agentName
         tab.agent = agent // what an agent's tab opens is the agent's, and doesn't take over the user's screen
         nest(tab)

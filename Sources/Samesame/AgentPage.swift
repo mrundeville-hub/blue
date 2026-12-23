@@ -265,10 +265,10 @@ extension Agent {
     };
     const ownName = el => clean(el.innerText || el.querySelector('img[alt]')?.alt || (['submit', 'button', 'reset'].includes(el.type) ? el.value : '') || el.name).slice(0, 80);
     const refOf = el => { let r = S.ids.get(el); if (!r) { r = S.tag + 'e' + (++S.n); S.ids.set(el, r); S.els.set(r, new WeakRef(el)); } return r; };
+    const roleOf = el => { const tag = el.tagName.toLowerCase(); return el.getAttribute('role') || { a: 'link', button: 'button', select: 'select', textarea: 'textbox', summary: 'button' }[tag]
+      || (tag === 'input' ? (['checkbox', 'radio', 'submit', 'button', 'file'].includes(el.type) ? el.type : 'textbox') : /^h\d$/.test(tag) ? 'heading' : el.isContentEditable ? 'textbox' : 'button'); };
     const line = el => {
-      const tag = el.tagName.toLowerCase(), name = nameOf(el);
-      const role = el.getAttribute('role') || { a: 'link', button: 'button', select: 'select', textarea: 'textbox', summary: 'button' }[tag]
-        || (tag === 'input' ? (['checkbox', 'radio', 'submit', 'button', 'file'].includes(el.type) ? el.type : 'textbox') : /^h\d$/.test(tag) ? 'heading' : el.isContentEditable ? 'textbox' : 'button');
+      const tag = el.tagName.toLowerCase(), name = nameOf(el), role = roleOf(el);
       if (role === 'heading' && /^h\d$/.test(tag)) return `${tag} "${name}"`;
       let s = `[${refOf(el)}] ${role} "${name}"`;
       if (['textbox', 'select', 'combobox', 'searchbox'].includes(role)) s += ` value="${isSecret(el) ? (el.value ? '••' : '') : String(el.value ?? el.innerText ?? '').slice(0, 60)}"`;
@@ -352,6 +352,9 @@ extension Agent {
       for (const fits of levels) { const hits = all.filter(([, n]) => fits(n)), right = hits.filter(([el]) => !isField(el)); if (hits.length) return found(!field && right.length ? right : hits, !field); }
       return { right: false, refs: [] };
     };
+    // A control by what it is called and what it is, for finding it again on another day (Repeat.swift). A field isn't called by what stands in it.
+    const known = el => isField(el) ? toldName(el) || clean(el.name) : nameOf(el);
+    const same = (name, role) => pressable().filter(el => shown(el) && known(el) === name && roleOf(el) === role);
     const up = e => e.parentNode || e.host; // out of a shadow root too
     const inside = (e, box) => { for (; e; e = up(e)) if (e === box) return true; return false; };
     const hitAt = (x, y) => { let e = document.elementFromPoint(x, y); for (let i; e?.shadowRoot && (i = e.shadowRoot.elementFromPoint(x, y)) && i !== e;) e = i; return e; };

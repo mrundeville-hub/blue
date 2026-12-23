@@ -16,7 +16,7 @@ final class HistoryStore {
             CREATE TABLE IF NOT EXISTS visits (url TEXT PRIMARY KEY, host TEXT, title TEXT, count INTEGER, last REAL, key TEXT);
             CREATE INDEX IF NOT EXISTS visits_last ON visits(last);
             CREATE TABLE IF NOT EXISTS steps (id INTEGER PRIMARY KEY, at REAL, session TEXT, agent TEXT, task TEXT, tool TEXT, what TEXT, url TEXT, title TEXT, result TEXT, detail TEXT, key TEXT);
-            CREATE TABLE IF NOT EXISTS steps_more (step INTEGER PRIMARY KEY, sent TEXT);
+            CREATE TABLE IF NOT EXISTS steps_more (step INTEGER PRIMARY KEY, sent TEXT, calls TEXT);
             CREATE TRIGGER IF NOT EXISTS steps_gone AFTER DELETE ON steps BEGIN DELETE FROM steps_more WHERE step = old.id; END;
             DELETE FROM visits WHERE url IN (SELECT url FROM visits ORDER BY last DESC LIMIT -1 OFFSET \(Self.keep));
             """)
@@ -183,18 +183,22 @@ final class HistoryStore {
 
     /// What it sent, in a table of its own: an earlier version goes on writing steps. Not for a step deleted meanwhile (its number may be another's now).
     func keep(_ sent: String, of id: Int64, _ at: Date) {
-        run("INSERT OR REPLACE INTO steps_more SELECT id, ?2 FROM steps WHERE id = ?1 AND at = ?3", [Int(id), sent, at.timeIntervalSince1970])
+        run("INSERT INTO steps_more (step, sent) SELECT id, ?2 FROM steps WHERE id = ?1 AND at = ?3 ON CONFLICT(step) DO UPDATE SET sent = ?2", [Int(id), sent, at.timeIntervalSince1970])
+    }
+    /// How to do it again (Repeat.swift).
+    func keep(calls: String, of id: Int64, _ at: Date) {
+        run("INSERT INTO steps_more (step, calls) SELECT id, ?2 FROM steps WHERE id = ?1 AND at = ?3 ON CONFLICT(step) DO UPDATE SET calls = ?2", [Int(id), calls, at.timeIntervalSince1970])
     }
 
     /// Newest first.
     func steps(matching q: String = "", limit: Int = 2000) -> [AgentStep] {
-        guard let s = prepare("SELECT id, at, session, agent, task, tool, what, url, title, result, detail, sent FROM steps LEFT JOIN steps_more ON step = id WHERE ?1 = '' OR instr(key, ?1) > 0 ORDER BY id DESC LIMIT ?2", [q.lowercased(), limit]) else { return [] }
+        guard let s = prepare("SELECT id, at, session, agent, task, tool, what, url, title, result, detail, sent, calls FROM steps LEFT JOIN steps_more ON step = id WHERE ?1 = '' OR instr(key, ?1) > 0 ORDER BY id DESC LIMIT ?2", [q.lowercased(), limit]) else { return [] }
         defer { sqlite3_finalize(s) }
         func text(_ i: Int32) -> String { sqlite3_column_text(s, i).map { String(cString: $0) } ?? "" }
         var out: [AgentStep] = []
         while sqlite3_step(s) == SQLITE_ROW {
             out.append(AgentStep(id: sqlite3_column_int64(s, 0), date: Date(timeIntervalSince1970: sqlite3_column_double(s, 1)), session: text(2), agent: text(3), task: text(4),
-                                 tool: text(5), what: text(6), url: text(7), title: text(8), result: text(9), detail: text(10), sentText: text(11)))
+                                 tool: text(5), what: text(6), url: text(7), title: text(8), result: text(9), detail: text(10), sentText: text(11), callsText: text(12)))
         }
         return out
     }

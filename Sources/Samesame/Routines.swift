@@ -18,10 +18,17 @@ struct Routine: Codable, Identifiable, Equatable {
     /// How it last ended, and the conversation to open.
     var result: String?
     var chat: UUID?
+    /// Steps Blue takes by itself, in place of a prompt (Repeat.swift), and what the user calls them. The prompt stays empty then:
+    /// an earlier version, which doesn't know of steps, has nothing to run and leaves the record be.
+    var name: String?
+    var steps: [Call]?
+
+    var title: String { name ?? prompt }
+    var isEmpty: Bool { prompt.isEmpty && steps == nil }
 
     /// Its latest time that has come. One missed while the Mac slept or Blue was closed is done once, however many there were.
     func isDue(now: Date = .now, _ calendar: Calendar = .current) -> Bool {
-        guard on, !prompt.isEmpty else { return false }
+        guard on, !isEmpty else { return false }
         if let every { return now.timeIntervalSince(last) >= Double(every) * 3600 - 30 && (days.isEmpty || days.contains(calendar.component(.weekday, from: now))) }
         var from = now.addingTimeInterval(1)
         for _ in 0..<7 { // back to a day it runs on
@@ -95,6 +102,7 @@ enum Routines {
             saves?()
             browser.callUser(L("Found: \(said)"))
         }
+        if let steps = r.steps { return chat.does(r.title) { try await Repeat.run(steps, in: $0) } }
         chat.send(r.prompt + (r.watch == true ? "\n\nYou are watching for this. If it hasn't happened, answer exactly “\(quiet)” and nothing else. If it has, say what and where in the first sentence." : ""), tab: nil)
     }
 
@@ -116,7 +124,7 @@ enum Routines {
     /// Above the field before typing: what routines brought in the last hours.
     static func news(_ browser: Browser, now: Date = .now) -> [Suggestion] {
         all.filter { $0.result != nil && $0.chat != nil && $0.watch != true && now.timeIntervalSince($0.last) < 8 * 3600 }.sorted { $0.last > $1.last }.prefix(3).map { r in
-            Suggestion(url: URL(string: "samesame://routine/\(r.id)")!, title: "\(r.prompt.prefix(40)): \(r.result!.prefix(80))", action: {
+            Suggestion(url: URL(string: "samesame://routine/\(r.id)")!, title: "\(r.title.prefix(40)): \(r.result!.prefix(80))", action: {
                 browser.commandBar = nil
                 if let live = browser.tasks.first(where: { $0.id == r.chat }) { browser.openTask(live) }
                 else if let saved = ChatHistory.all().first(where: { $0.id == r.chat }) { browser.openChat(saved); if !browser.chatShown { browser.toggleChat(floating: false) } }
@@ -159,6 +167,7 @@ enum Routines {
 struct RoutinesSettings: View {
     @Environment(Browser.self) private var browser
     @State private var routines = Routines.all
+    @AppStorage("routines") private var stored: Data?
     @State private var open: Routine.ID?
     @State private var hosts: [String] = []
 
@@ -167,11 +176,11 @@ struct RoutinesSettings: View {
             Section {
                 ForEach($routines) { $r in
                     HStack {
-                        Named(r.prompt.isEmpty ? L("New routine") : String(r.prompt.prefix(60)), (r.watch == true ? L("\(Self.when(r)), until it happens") : Self.when(r)) + (r.result.map { " · \(r.last.formatted(.relative(presentation: .named))): \($0.prefix(90))" } ?? ""))
+                        Named(r.title.isEmpty ? L("New routine") : String(r.title.prefix(60)), (r.steps != nil && !r.on ? L("Without the agent, when you run it") : r.steps != nil ? L("\(Self.when(r)), without the agent") : r.watch == true ? L("\(Self.when(r)), until it happens") : Self.when(r)) + (r.result.map { " · \(r.last.formatted(.relative(presentation: .named))): \($0.prefix(90))" } ?? ""))
                         Spacer()
                         if open == r.id { Button("Done") { open = nil } }
                         Menu {
-                            Button("Run Now") { Routines.run(r, browser); routines = Routines.all }.disabled(r.prompt.isEmpty || AI.level == .off)
+                            Button("Run Now") { Routines.run(r, browser); routines = Routines.all }.disabled(r.isEmpty || r.steps == nil && AI.level == .off)
                             Button("Edit") { open = r.id }
                             Button("Delete") { routines.removeAll { $0.id == r.id } }
                         } label: { Image(nsImage: Icon.sized("dots-three", 16)) }
@@ -179,13 +188,18 @@ struct RoutinesSettings: View {
                         Toggle("On", isOn: Binding(get: { r.on }, set: { r.on = $0; r.last = .now })).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                     }
                     if open == r.id {
-                        TextField("Task", text: $r.prompt, prompt: Text("Read my open news tabs and tell me what matters").foregroundStyle(.tertiary), axis: .vertical).lineLimit(2...8)
+                        if let steps = r.steps {
+                            TextField("Name", text: Binding(get: { r.name ?? "" }, set: { r.name = $0 }))
+                            StepList(calls: steps)
+                        } else {
+                            TextField("Task", text: $r.prompt, prompt: Text("Read my open news tabs and tell me what matters").foregroundStyle(.tertiary), axis: .vertical).lineLimit(2...8)
+                        }
                         Picker("Repeat", selection: Binding(get: { r.every ?? 0 }, set: { r.every = $0 == 0 ? nil : $0; r.last = .now })) {
                             Text("At a Time").tag(0)
                             Text("Every Hour").tag(1)
                             ForEach([2, 3, 4, 6, 12], id: \.self) { Text("Every \($0) Hours").tag($0) }
                         }
-                        Toggle(isOn: Binding(get: { r.watch == true }, set: { r.watch = $0 ? true : nil })) { Named(L("Watch for it"), L("“A reply from Ana”, “tickets are on sale”: silent until it happens, then tells you and stops.")) }
+                        if r.steps == nil { Toggle(isOn: Binding(get: { r.watch == true }, set: { r.watch = $0 ? true : nil })) { Named(L("Watch for it"), L("“A reply from Ana”, “tickets are on sale”: silent until it happens, then tells you and stops.")) } }
                         if r.every == nil { DatePicker("Time", selection: Binding(
                             get: { Calendar.current.date(bySettingHour: r.hour, minute: r.minute, second: 0, of: .now) ?? .now },
                             set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); (r.hour, r.minute, r.last) = (c.hour ?? 9, c.minute ?? 0, .now) }), displayedComponents: .hourAndMinute) }
@@ -213,7 +227,7 @@ struct RoutinesSettings: View {
                     open = r.id
                 }
             } header: { Text("For the Agent") } footer: {
-                Text("The agent does these at their time while Blue is open, on its own billing, and they appear in the sidebar's list of tasks. It asks you the same things as always; with nobody to answer, it's a no. One missed while Blue was closed is done once.")
+                Text("The agent does these at their time while Blue is open, on its own billing, and they appear in the sidebar's list of tasks. It asks you the same things as always; with nobody to answer, it's a no. One missed while Blue was closed is done once. What an agent did once can be saved here from its journal, to be repeated without it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             WatchedPages()
@@ -232,9 +246,10 @@ struct RoutinesSettings: View {
         }
         .formStyle(.grouped)
         .onAppear { hosts = browser.frequentHosts }
+        .onChange(of: stored) { routines += Routines.all.filter { r in !routines.contains { $0.id == r.id } } } // added elsewhere while this is open
         .onChange(of: routines) {
             let ran = Dictionary(uniqueKeysWithValues: Routines.all.map { ($0.id, $0) }) // the timer may have run one meanwhile
-            Routines.all = routines.filter { !$0.prompt.isEmpty }.map { mine in
+            Routines.all = routines.filter { !$0.isEmpty }.map { mine in
                 guard let r = ran[mine.id], r.last > mine.last || r.last == mine.last && r.result != mine.result else { return mine }
                 var x = mine
                 (x.last, x.result, x.chat) = (r.last, r.result, r.chat)
