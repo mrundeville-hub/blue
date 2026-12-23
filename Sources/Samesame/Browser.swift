@@ -854,7 +854,7 @@ final class Browser {
             return event
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            MainActor.assumeIsolated { self.map { TextCommands.press(e, $0.store.front) } == true } ? nil : e
+            MainActor.assumeIsolated { self.map { LinkPreviews.press(e, $0.store.front) || TextCommands.press(e, $0.store.front) } == true } ? nil : e
         }
         NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { [weak self] e in
             MainActor.assumeIsolated { e.buttonNumber == 2 && self?.middleClick(in: e.window) == true } ? nil : e

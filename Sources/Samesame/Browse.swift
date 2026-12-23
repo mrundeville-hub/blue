@@ -153,13 +153,15 @@ extension Browser {
 
 // MARK: What's behind a link
 
-/// ⇧ held over a link: the page's title and what it says, without opening it. Fetched without cookies, so the site sees a stranger.
+/// ⇧ held over a link: where it goes, and with Space the page's title and what it says, without opening it. Never asked for
+/// by itself: a link may work only once. Fetched without cookies, so the site sees a stranger.
 @Observable @MainActor
 final class LinkPreview {
     let url: URL
     var title = ""
     var text = ""
     var summary: String?
+    var asked = false
     var done = false
     @ObservationIgnored var work: Task<Void, Never>?
     init(url: URL) { self.url = url }
@@ -233,8 +235,19 @@ enum LinkPreviews {
 
     static func show(_ url: URL, _ browser: Browser) {
         guard browser.linkPreview?.url != url else { return }
-        let p = LinkPreview(url: url)
-        browser.linkPreview = p
+        browser.linkPreview = LinkPreview(url: url)
+    }
+
+    /// Space while the card is there; true when it was for the card.
+    static func press(_ e: NSEvent, _ browser: Browser) -> Bool {
+        guard let p = browser.linkPreview, e.keyCode == 49 else { return false }
+        if !p.asked { look(into: p) }
+        return true
+    }
+
+    private static func look(into p: LinkPreview) {
+        let url = p.url
+        p.asked = true
         p.work = Task {
             let page = await LinkPreview.load(url)
             guard !Task.isCancelled else { return }
@@ -256,15 +269,16 @@ struct LinkPreviewCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Favicon(url: preview.url.host().flatMap { URL(string: "https://\($0)/favicon.ico") })
+                if preview.asked { Favicon(url: preview.url.host().flatMap { URL(string: "https://\($0)/favicon.ico") }) }
                 Text(preview.title.isEmpty ? preview.url.host() ?? "" : preview.title).fontWeight(.semibold).lineLimit(2)
                 Spacer(minLength: 0)
             }
             if let s = preview.summary, !s.isEmpty { Text(s).fixedSize(horizontal: false, vertical: true) }
+            else if !preview.asked { Text(preview.url.absoluteString).foregroundStyle(.secondary).lineLimit(3).truncationMode(.middle) }
             else if !preview.text.isEmpty { Text(preview.text).foregroundStyle(.secondary).lineLimit(5) }
             HStack(spacing: 6) {
-                if !preview.done { AgentMark(working: true, size: 12) }
-                Text(preview.done && preview.title.isEmpty ? L("It doesn't say without opening") : preview.url.host() ?? "").font(.system(size: 11)).foregroundStyle(.tertiary)
+                if preview.asked, !preview.done { AgentMark(working: true, size: 12) }
+                Text(!preview.asked ? L("Space: look inside without opening") : preview.done && preview.title.isEmpty ? L("It doesn't say without opening") : preview.url.host() ?? "").font(.system(size: 11)).foregroundStyle(.tertiary)
             }
         }
         .font(.system(size: 13)).padding(14).frame(maxWidth: 420, alignment: .leading)
@@ -298,7 +312,7 @@ struct BrowseSettings: View {
             }
             Section("Links") {
                 Toggle(isOn: $instant) { Named(L("Instant links"), L("⇧↩ in the field opens the first page found, without the list of results.")) }
-                Toggle(isOn: $previews) { Named(L("Link previews"), L("Hold ⇧ over a link to see what's behind it.")) }
+                Toggle(isOn: $previews) { Named(L("Link previews"), L("Hold ⇧ over a link to see where it goes, then press Space to look inside.")) }
                 Toggle(isOn: $summaries) { Named(L("With a summary"), L("In a few sentences, instead of the site's own description.")) }.disabled(!previews || level == .off)
             }
             Section {} footer: {

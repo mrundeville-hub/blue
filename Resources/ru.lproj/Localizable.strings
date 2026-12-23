@@ -446,7 +446,8 @@
 "History" = "История";
 "History and bookmarks" = "История и закладки";
 "History cleared" = "История очищена";
-"Hold ⇧ over a link to see what's behind it." = "Удерживайте ⇧ над ссылкой, чтобы увидеть, что за ней.";
+"Hold ⇧ over a link to see where it goes, then press Space to look inside." = "Удерживайте ⇧ над ссылкой, чтобы увидеть, куда она ведёт; затем нажмите пробел, чтобы заглянуть внутрь.";
+"Space: look inside without opening" = "Пробел: заглянуть, не открывая";
 "I live in Almaty, answer in Russian, prices in tenge…" = "Живу в Алматы, отвечай по-русски, цены в тенге…";
 "Blue %@ is out" = "Вышел Blue %@";
 "Blue %@ is ready: it takes over when you quit" = "Blue %@ готов: встанет, когда вы закроете браузер";

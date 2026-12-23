@@ -170,7 +170,7 @@ extension AgentReachTests {
         let p = LinkPreview(url: URL(string: "https://news.example/water")!)
         p.title = "New water meters from January"
         p.text = "The city replaces the meters in every building, starting with the centre. The work is free for those who live there."
-        p.done = true
+        (p.asked, p.done) = (true, true)
         b.linkPreview = p
         try await snap("line-link", CGSize(width: 900, height: 420), dark: true, BrowserView())
     }
