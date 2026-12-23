@@ -38,9 +38,11 @@ extension Tab {
 
     /// WebKit silences the whole page (SPI, so checked first). A call's voices come from an AudioContext, with no
     /// video or audio to mute, and the user's own picture in it, muted by the site, has to stay so afterwards.
-    func applyMute() {
+    func applyMute() { if isLoaded { Self.setMuted(webView, muted) } }
+
+    static func setMuted(_ webView: WKWebView, _ muted: Bool) {
         let set = NSSelectorFromString("_setPageMuted:")
-        guard isLoaded, webView.responds(to: set), webView.responds(to: NSSelectorFromString("_mediaMutedState")) else { return }
+        guard webView.responds(to: set), webView.responds(to: NSSelectorFromString("_mediaMutedState")) else { return }
         let sound: UInt = 1 // _WKMediaAudioMuted; the other bits are the microphone, the camera and the screen
         let now = (webView.value(forKey: "mediaMutedState") as? UInt ?? 0) & ~sound
         typealias Setter = @convention(c) (NSObject, Selector, UInt) -> Void

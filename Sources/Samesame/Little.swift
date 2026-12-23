@@ -16,8 +16,8 @@ final class Little: NSObject, NSWindowDelegate {
         NSApp.activate()
     }
 
-    init(_ url: URL?, _ owner: Browser) {
-        tab = Tab(url: url)
+    init(_ url: URL?, _ owner: Browser, _ profile: Profile.ID? = nil) {
+        tab = Tab(url: url, profile: profile)
         tab.browser = owner
         _ = tab.webView
         browser = Browser(store: owner.store, id: UUID(), little: tab)
@@ -29,7 +29,7 @@ final class Little: NSObject, NSWindowDelegate {
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: LittleView(tab: tab) { [weak w] in w?.close() }.environment(browser).textContentType(.URL))
+        let host = NSHostingView(rootView: LittleView(tab: tab, move: { [weak self] in self?.move(to: $0) }) { [weak w] in w?.close() }.environment(browser).textContentType(.URL))
         host.sizingOptions = [] // keep our size; otherwise SwiftUI stretches the window to the web view's ideal height
         w.contentView = host
         w.setContentSize(NSSize(width: 760, height: 640))
@@ -39,6 +39,17 @@ final class Little: NSObject, NSWindowDelegate {
         w.delegate = self
         browser.window = w
         Self.all.append(self)
+    }
+
+    /// The same page in another profile: a window in the place of this one, since a page can't change its profile.
+    func move(to profile: Profile.ID?) {
+        tab.leave { [self] ok in
+            guard ok, let owner = tab.browser else { return }
+            let new = Little(tab.url, owner, profile)
+            new.window.setFrame(window.frame, display: true)
+            if window.isVisible { new.window.makeKeyAndOrderFront(nil) }
+            window.close()
+        }
     }
 
     /// ⌘W and the red button: a page with unsaved text asks first, as in a tab.
@@ -59,6 +70,7 @@ final class Little: NSObject, NSWindowDelegate {
 struct LittleView: View {
     @Environment(Browser.self) private var browser
     let tab: Tab
+    let move: (Profile.ID?) -> Void
     let close: () -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -73,6 +85,7 @@ struct LittleView: View {
                     .textFieldStyle(.plain)
                     .focused($focused)
                     .onSubmit { if !text.isEmpty { tab.load(Browser.url(from: text)); focused = false } }
+                LittleProfile(tab: tab, move: move)
                 Button {
                     browser.add(tab, select: true)
                     close()
@@ -102,7 +115,7 @@ struct LittleView: View {
     }
 }
 
-/// Links from other apps (once Blue is the default browser) open in a Little window.
+/// Links from other apps (once Blue is the default browser) open in a Little window, those with a rule in their profile (LinkRules.swift).
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         DiskWriter.shared.flushNow()
@@ -154,7 +167,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openLittle(_ url: URL) {
         MainActor.assumeIsolated {
             guard let browser = Agent.browser else { return }
-            if Prefs.linksInLittle {
+            if browser.openByRule(url) {
+                browser.store.front.raise()
+            } else if Prefs.linksInLittle {
                 Little.open(url, browser: browser)
             } else {
                 browser.add(Tab(url: url), select: true)

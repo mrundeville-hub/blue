@@ -181,6 +181,18 @@ struct SitePanel: View {
             SiteControls.toggle(.pipOff, tab.url)
             browser.siteVersion += 1
         }
+        if Watching.may(tab) {
+            let watch = Watching.on(tab, browser)
+            HStack(spacing: 0) {
+                PanelRow(icon: "eye", title: L("Watch for changes"), detail: watch.map { $0.trouble != nil || $0.news != nil ? Watching.status($0) : $0.on ? Watching.every($0.every) : L("Paused") } ?? L("Off"), on: watch?.on == true) {
+                    if let watch, watch.on { Watching.stop(watch.id, browser) } else { close { Watching.start(tab, browser, part: watch?.part) } }
+                }
+                dots {
+                    Button("Choose a Part of the Page…") { close { Watching.choosePart(tab, browser) } }
+                    if let watch { Divider(); WatchMenu(watch: watch, browser: browser) }
+                }
+            }
+        }
         if let host = tab.url?.host() {
             let closed = Agent.isClosed(host)
             PanelRow(icon: "prohibit", title: L("Closed to Agents"), detail: !closed ? L("Off") : Agent.isShut(host) ? L("On") : L("On, like every bank"), on: closed) {

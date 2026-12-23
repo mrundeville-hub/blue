@@ -16,10 +16,12 @@ final class Store {
     var tabs: [Tab] = []
     var folders: [Folder] = []
     var profiles: [Profile] = []
+    var linkRules: [LinkRule] = []
     var downloads: [DownloadItem] = []
     var boosts: [String: Boost] = [:]
     var archive: [Archived] = []
     var bookmarks: [Importer.Bookmark] = []
+    var watches: [Watch] = []
     var historyVersion = 0
     var feedTrouble: [Folder.ID: String] = [:]
     @ObservationIgnored var feedsRead: [Folder.ID: Date] = [:]
@@ -80,6 +82,8 @@ extension Browser {
     var agentApprovals: [ChatSession.Approval] { get { store.agentApprovals } set { store.agentApprovals = newValue } }
     /// Pages agents handed to the user (Handoff.swift).
     var handoffs: [Handoff] { get { store.handoffs } set { store.handoffs = newValue } }
+    /// Pages Blue looks at by itself (Watching.swift).
+    var watches: [Watch] { get { store.watches } set { store.watches = newValue; write(newValue, to: "watches.json") } }
     var persist: Bool { store.persist }
 
     var isMain: Bool { id == nil }

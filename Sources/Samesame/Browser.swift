@@ -117,6 +117,14 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var cutOff: WKContentRuleList?
     @ObservationIgnored var ended = false
     var offline: Bool { cutOff != nil }
+    /// What changed on the page since the last visit (PageChanges.swift), and what one that is gone said then (GonePage.swift).
+    var news: PageNews?
+    var copy: PageCopy?
+    @ObservationIgnored var copyFor: URL?
+    /// Pages that answered with an error, and which. By address: Back shows them again without asking.
+    @ObservationIgnored var refused: [String: Int] = [:]
+    /// The watched page this was opened for (Watching.swift).
+    @ObservationIgnored var awaited: PageNews?
     /// What the page waits for from the network, while an agent works on it (AgentPage.swift).
     @ObservationIgnored let loads = Loads()
     @ObservationIgnored private var _webView: WKWebView?
@@ -378,7 +386,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
               let url = clean?.url ?? action.request.url, let browser else { return go(clean) }
         // ⌘-click and the middle button; with ⇧ the new tab comes to the front.
         if action.modifierFlags.contains(.command) || action.buttonNumber == Self.middle {
-            let tab = sibling(url)
+            let tab = linked(url)
             nest(tab)
             browser.add(tab, select: action.modifierFlags.contains(.shift))
             return (.cancel, preferences)
@@ -386,13 +394,15 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         // Peek: shift-click (Settings → Tabs), or a favorite/pinned tab leaving its site.
         let leavesSite = kind != .today && Self.site(url) != Self.site(webView.url)
         if browser.peek !== self, Prefs.peeks(action.modifierFlags) || leavesSite {
-            browser.openPeek(sibling(url))
+            browser.openPeek(linked(url))
             return (.cancel, preferences)
         }
+        if followsRule(action, url) { return (.cancel, preferences) }
         return go(clean)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        if response.isForMainFrame, let place = Self.place(response.response.url), let status = (response.response as? HTTPURLResponse)?.statusCode { refused[place] = status >= 400 ? status : nil }
         // "attachment": the site means a file to keep, whatever could be shown of it.
         let said = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.trimmingCharacters(in: .whitespaces).lowercased()
         return response.canShowMIMEType && said?.hasPrefix("attachment") != true ? .allow : .download
@@ -401,12 +411,14 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         starts += 1
         loadError = nil
+        copy = nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         guard let e = LoadError(error, tried: url) else { return }
         loadError = e
         if let failed = e.url { url = failed } // the web view went back to the page before
+        if e.nowhere, let url, PageText.takes(self, url) { (copy, copyFor) = (browser?.historyStore.copy(of: url, in: profile), url) }
         browser?.watchNetwork()
     }
 
@@ -423,6 +435,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         reader = false
         translated = false
         translation = nil
+        news = nil
         forgetMedia()
         hasVideos = webView.url.map(Extensions.hasVideos) ?? false
         if !hasVideos { translatesVideos = false }
@@ -953,7 +966,7 @@ final class Browser {
                 self?.tidyTasks()
                 ChatHistory.tidy()
                 self?.refreshFeeds()
-                if let front = self?.store.front { Routines.runDue(front) }
+                if let front = self?.store.front { Routines.runDue(front); Watching.runDue(front) }
             }
         }
         // macOS is short on memory: put every background tab to sleep now instead of waiting for the timer.
@@ -1355,6 +1368,8 @@ final class Browser {
         profiles.removeAll { $0.id == id }
         forgetDrafts { $0.profile == id }
         write(profiles, to: "profiles.json")
+        forgetRules { $0.profile == id }
+        watches.removeAll { $0.profile == id }
         KeptSignIns.stale = true // without its own
         Task { await Web.removeProfileData(id) }
     }
@@ -1480,6 +1495,9 @@ final class Browser {
         }
     }
 
+    /// Room for everything someone had open in another browser (ImportArc.swift).
+    static let archiveLimit = 2000
+
     func archiveTabs(_ list: [Tab]) {
         guard !list.isEmpty else { return }
         list.forEach(unsplit)
@@ -1487,7 +1505,7 @@ final class Browser {
         let entries = list.filter { !$0.isPrivate }.compactMap { t in t.url.map { Archived(url: $0, title: t.displayTitle, date: .now, profile: t.profile) } }
         archive.removeAll { a in entries.contains { $0.id == a.id } }
         archive.insert(contentsOf: entries, at: 0)
-        archive = Array(archive.prefix(500))
+        archive = Array(archive.prefix(Self.archiveLimit))
         list.forEach(liftNested)
         tabs.removeAll { ids.contains($0.id) }
         write(archive, to: "archive.json")
@@ -1504,6 +1522,7 @@ final class Browser {
 
     func deleteHistory(_ urls: Set<URL>) {
         historyStore.delete(urls)
+        Watching.startOver(self) { urls.contains($0.url) }
         let pages = Set(urls.compactMap(Tab.place))
         forgetDrafts { pages.contains($0.page) }
         historyVersion += 1
@@ -1511,6 +1530,7 @@ final class Browser {
 
     func clearHistory(since: Date = .distantPast) {
         historyStore.clear(since: since)
+        Watching.startOver(self) { $0.last >= since }
         forgetDrafts { $0.date >= since }
         historyVersion += 1
         store.journalVersion += 1
@@ -1540,6 +1560,11 @@ final class Browser {
         guard !tab.isPrivate, let url = tab.url, ["http", "https"].contains(url.scheme) else { return }
         KeptSignIns.stale = true
         guard !tab.agent else { return } // what agents open is in their journal
+        if let news = tab.awaited { tab.awaited = nil; present(news, in: tab) }
+        if !missed(tab, url, title: title) { visited(tab, url, title: title) }
+    }
+
+    func visited(_ tab: Tab, _ url: URL, title: String?) {
         historyStore.record(url, title: title ?? tab.title)
         keepText(of: tab, at: url)
         offerDrafts(on: tab)
@@ -1549,7 +1574,7 @@ final class Browser {
 
     /// The title of the page last visited there came, or changed at once.
     func didTitle(_ tab: Tab, _ title: String) {
-        guard !tab.isPrivate, !tab.agent, let url = tab.url else { return }
+        guard !tab.isPrivate, !tab.agent, let url = tab.url, tab.refused[Tab.place(url) ?? ""] == nil else { return }
         historyStore.retitle(url, title)
         historyVersion += 1
     }
@@ -1579,7 +1604,7 @@ final class Browser {
         let open = Set(tabs.compactMap { $0.url?.host() })
         let often = !Prefs.on(Prefs.fieldFrequent) ? [] : historyStore.frequent().filter { !open.contains($0.url.host() ?? "") }.prefix(4)
             .map { Suggestion(url: $0.url, title: $0.title) }
-        return Routines.news(self) + recentTabs() + often
+        return Watching.news(self) + Routines.news(self) + recentTabs() + often
     }
 
     func recentTabs() -> [Suggestion] {
@@ -1646,6 +1671,8 @@ final class Browser {
         bookmarks = load("bookmarks.json")
         boosts = load("boosts.json")
         profiles = load("profiles.json")
+        linkRules = load("links.json")
+        store.watches = load("watches.json")
         restoreDownloads()
         Web.install(boosts: boosts)
         let session = lastSession()
