@@ -363,7 +363,6 @@ struct Pane: View {
     let tab: Tab
     let split: Bool
     @State private var revealBar = false
-    @Environment(\.colorScheme) private var scheme
     @AppStorage("pageCorners") private var corners = 10.0
     @AppStorage(Prefs.bookmarksBar) private var bookmarksBar = false
 
@@ -373,10 +372,6 @@ struct Pane: View {
         VStack(spacing: 0) {
             if !browser.focusMode { AddressBar(tab: tab, split: split).zIndex(1) } // its tooltips hang over the page
             if bookmarksBar, !browser.focusMode, !split { BookmarksBar(tab: tab) }
-            if !browser.focusMode, !tab.isInternal, tab.loadError == nil {
-                // Where the bar ends and a scrolled page begins.
-                Rectangle().fill((AddressBar.paint(tab, scheme).dark ? Color.white : .black).opacity(0.1)).frame(height: 0.5).padding(.bottom, -0.5).zIndex(1)
-            }
             if tab.isInternal {
                 Group {
                     if tab.url == Tab.historyURL { HistoryView() } else if tab.url == Tab.bookmarksURL { BookmarksView() } else if tab.url == Tab.journalURL { JournalView() } else { SettingsView() }

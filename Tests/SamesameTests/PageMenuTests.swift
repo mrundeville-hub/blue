@@ -4,7 +4,8 @@ import WebKit
 @testable import Samesame
 
 /// The page's own menu, with what Blue adds. Never shown: WebKit's proposal is caught on its way.
-@MainActor @Suite(.serialized) struct PageMenuTests {
+/// Inside the agents' tests, which run one at a time: they share `Agent.browser`.
+extension AgentReachTests { @MainActor @Suite(.serialized) struct PageMenuTests {
     final class Spy: NSObject, WKUIDelegate {
         let tab: Tab
         var menu: NSMenu?
@@ -68,4 +69,4 @@ import WebKit
         // Hide Elements…, which picks many, shares the script.
         #expect(try await v.evaluateJavaScript(ElementHider.js + "; window.__ssHide", in: nil, contentWorld: .defaultClient) as? Bool == true)
     }
-}
+} }

@@ -18,6 +18,7 @@ import WebKit
         Stage.hold(t)
         let before = Agent.mark(t)
         t.webView.loadHTMLString(html, baseURL: base.flatMap(URL.init))
+        #expect(try await until { t.commits > 0 && !t.webView.isLoading }) // a busy Mac starts late, and settling would be over by then
         await Agent.settle(t, since: before)
         return t
     }
