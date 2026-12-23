@@ -328,6 +328,7 @@ enum Agent {
             guard now?.what == q.what, now?.detail == q.detail, place(t) == q.host else { throw AgentError("The page changed while the user was asked. Look at it again.") }
             if !t.agent { lend(t, to: session) }
         }
+        if ["type", "press", "fill", "eval"].contains(tool), let tab { tab.draftsOff = tab.commits }
         do {
             let out = try await showing(step, on: tab) { try await run(tool, args) }
             // `open` made its tab just now; the others work on the one they name.

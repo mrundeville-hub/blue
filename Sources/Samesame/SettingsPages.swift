@@ -589,6 +589,7 @@ struct PrivacySettings: View {
     @AppStorage(CleanLinks.key) private var cleanLinks = true
     @AppStorage(PageText.key) private var pageText = true
     @AppStorage(PageChanges.key) private var pageChanges = true
+    @AppStorage(Drafts.key) private var drafts = true
     @State private var permissions = SitePermissions.all
     @State private var confirmClear = false
     @State private var certificates = Certificates.all.keys.sorted()
@@ -610,6 +611,8 @@ struct PrivacySettings: View {
                     .onChange(of: pageText) { if !pageText { browser.historyStore.forgetWords() } }
                 Toggle(isOn: $pageChanges) { Named(L("Offer what changed on a page"), L("When a page you saw before says something new, a button appears in its bar. Feeds, dates and counters don't count. Uses the kept text of pages.")) }
                     .disabled(!pageText)
+                Toggle(isOn: $drafts) { Named(L("Keep unfinished text"), L("If a page is lost with something you typed and didn't send, Blue offers it when you open the page again. It stays on this Mac for two weeks. Nothing is kept of private tabs, passwords, cards and codes, and on the sites above.")) }
+                    .onChange(of: drafts) { if !drafts { browser.forgetDrafts() } }
                 LabeledContent("Cache") {
                     Button("Clear") { Task { await browser.clearCache() } }
                 }

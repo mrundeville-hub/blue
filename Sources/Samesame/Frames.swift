@@ -23,6 +23,8 @@ extension Tab {
     func forgetMedia() {
         media = [:]
         typed = []
+        drafts = []
+        docs = []
         isPlaying = false
         hasMedia = false
         pausedByUs = false

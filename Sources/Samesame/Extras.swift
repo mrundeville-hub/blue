@@ -8,6 +8,9 @@ import WebKit
 enum Web {
     private static let controllers = NSHashTable<WKUserContentController>.weakObjects()
     private static var scripts: [WKUserScript] = [], rules: [WKContentRuleList] = []
+    /// For pages Blue leaves alone (Plain.swift), and the tabs that are on one.
+    private static var bare: [WKUserScript] = []
+    private static let alone = NSHashTable<WKUserContentController>.weakObjects()
 
     private static func controller() -> WKUserContentController {
         let c = WKUserContentController()
@@ -29,7 +32,22 @@ enum Web {
 
     static func use(_ new: [WKUserScript]) {
         scripts = new
-        for c in controllers.allObjects { c.removeAllUserScripts(); new.forEach(c.addUserScript) }
+        controllers.allObjects.forEach(fill)
+    }
+
+    private static func fill(_ c: WKUserContentController) {
+        c.removeAllUserScripts()
+        (alone.contains(c) ? bare : scripts).forEach(c.addUserScript)
+    }
+
+    /// Before each page. ponytail: a pop-up shares its opener's scripts, so what the opener loads into frames later goes by the pop-up's site.
+    static func leave(_ view: WKWebView, alone on: Bool) {
+        let c = view.configuration.userContentController, p = view.configuration.preferences
+        guard on != alone.contains(c) else { return }
+        if on { alone.add(c) } else { alone.remove(c) }
+        fill(c)
+        p.minimumFontSize = on ? 0 : Prefs.minimumFontSize
+        setFonts(p, own: !on)
     }
 
     static func use(_ new: [WKContentRuleList]) {
@@ -79,9 +97,10 @@ enum Web {
     }
 
     /// Fonts for pages that don't bring their own (SPI, so checked first); "" = WebKit's.
-    static func setFonts(_ p: WKPreferences) {
+    static func setFonts(_ p: WKPreferences) { setFonts(p, own: true) }
+    private static func setFonts(_ p: WKPreferences, own: Bool) {
         for (key, setter, usual) in [(Prefs.standardFont, "_setStandardFontFamily:", "Times"), (Prefs.fixedFont, "_setFixedPitchFontFamily:", "Courier")] {
-            let name = UserDefaults.standard.string(forKey: key) ?? "", set = NSSelectorFromString(setter)
+            let name = own ? UserDefaults.standard.string(forKey: key) ?? "" : "", set = NSSelectorFromString(setter)
             if p.responds(to: set) { p.perform(set, with: name.isEmpty ? usual : name) }
         }
     }
@@ -128,20 +147,20 @@ enum Web {
     /// Rebuilds user scripts: media watcher, JSON viewer, notifications, enabled Boosts.
     static func install(boosts: [String: Boost]) {
         self.boosts = boosts
-        var all: [WKUserScript] = []
-        if !Passkeys.allowed { all.append(Passkeys.hide) }
-        all += Notify.scripts
-        all.append(Passwords.script)
+        bare = Passkeys.allowed ? [] : [Passkeys.hide]
+        bare += Notify.scripts
+        bare.append(Passwords.script)
+        bare.append(WKUserScript(source: mediaJS, injectionTime: .atDocumentStart,
+                                              forMainFrameOnly: false, in: .defaultClient))
+        bare.append(TypedHandler.script)
+        bare.append(IconHandler.script)
+        var all = bare
         if Snippets.active { all.append(Snippets.script) }
         if Autofill.active { all.append(Autofill.script) }
         if YouTubeAds.active { all.append(YouTubeAds.script) }
         if let banners = CookieBanners.script { all.append(banners) }
         if let light = PageWeight.script { all.append(light) }
         all.append(WKUserScript(source: Track.hookJS, injectionTime: .atDocumentStart, forMainFrameOnly: false))
-        all.append(WKUserScript(source: mediaJS, injectionTime: .atDocumentStart,
-                                              forMainFrameOnly: false, in: .defaultClient))
-        all.append(TypedHandler.script)
-        all.append(IconHandler.script)
         if Prefs.showsJSONTree { all.append(JSONViewer.script) }
         for (host, boost) in boosts {
             // The site and its subdomains. No other page may learn that the user has a Boost there, let alone read it.

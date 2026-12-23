@@ -12,6 +12,8 @@ A light, native web browser for macOS: WebKit, vertical tabs, and a safe way in 
 - **Profiles**: separate sign-ins for work and home, and rules for which site opens in which.
 - **Pages remembered**: what changed on a page since your last visit, a word when a page you watch changes, and the last text of a page that is gone. Compared on your Mac, without AI.
 - **Agents**: Claude Code, Codex and others work in tabs of their own over MCP or the `blue` command. You decide who gets in and how far; banks and the like are closed to them from the start, and they can never pay.
+- **Unfinished text**: if a page is lost with something you typed, Blue offers it when you open the page again.
+- **When a site looks broken**: one click opens it without anything Blue changes, and one brings it all back.
 - English and Russian.
 
 ### One field for everything

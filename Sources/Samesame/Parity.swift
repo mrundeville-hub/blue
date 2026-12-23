@@ -58,6 +58,8 @@ extension Browser {
             let types = WKWebsiteDataStore.allWebsiteDataTypes()
             let records = await store.dataRecords(ofTypes: types).filter { $0.displayName == domain || $0.displayName.hasSuffix("." + domain) }
             await store.removeData(ofTypes: types, for: records)
+            forgetDrafts { $0.profile == tab.profile && URL(string: $0.page)?.host().map(registrable) == domain }
+            tab.draftsOff = tab.commits // the page has a last word
             tab.webView.reloadFromOrigin()
             show(L("Cleared \(domain)"))
         }
@@ -170,7 +172,7 @@ extension Browser {
 @MainActor
 enum SiteControls {
     /// Per-site switches: each is a list of hosts in UserDefaults (without "www.").
-    enum Switch: String { case adblockOff = "siteAdblockOff", pipOff = "sitePiPOff", developer = "siteDeveloperMode" }
+    enum Switch: String { case adblockOff = "siteAdblockOff", pipOff = "sitePiPOff", developer = "siteDeveloperMode", plain = "sitePlain" }
 
     static func hosts(_ s: Switch) -> [String] { UserDefaults.standard.stringArray(forKey: s.rawValue) ?? [] }
     static func has(_ s: Switch, _ url: URL?) -> Bool { Browser.boostHost(url).map { hosts(s).contains($0) } ?? false }

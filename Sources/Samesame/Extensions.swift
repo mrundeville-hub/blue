@@ -118,10 +118,17 @@ final class Extensions: NSObject {
 
     private func apply(_ e: Entry?, to ctx: WKWebExtensionContext) {
         ctx.hasAccessToPrivateData = e?.privateTabs ?? false
-        ctx.deniedPermissionMatchPatterns = (e?.offSites ?? []).reduce(into: [:]) { out, host in
-            if let p = try? WKWebExtension.MatchPattern(string: "*://*.\(host)/*") { out[p] = .distantFuture }
+        // ponytail: a private tab's choice goes for the site in every tab while that tab is open, and only for extensions that work in private tabs.
+        // Frames of other sites on the page keep theirs: WebKit asks by address, not by page.
+        let plain = SiteControls.hosts(.plain) + (e?.privateTabs == true ? (browser?.tabs ?? []).flatMap { $0.plainHere.filter(\.value).keys } : [])
+        let denied: [WKWebExtension.MatchPattern: Date] = ((e?.offSites ?? []).map { "*." + $0 } + plain.flatMap { [$0, "www." + $0] }).reduce(into: [:]) { out, host in
+            if let p = try? WKWebExtension.MatchPattern(string: "*://\(host)/*") { out[p] = .distantFuture }
         }
+        if ctx.deniedPermissionMatchPatterns != denied { ctx.deniedPermissionMatchPatterns = denied }
     }
+
+    /// "Open Without Blue's Changes" was switched for a site.
+    func sitesChanged() { for (path, ctx) in contexts { apply(entries.first { $0.path == path }, to: ctx) } }
 
     func remove(_ path: String) {
         unload(path)

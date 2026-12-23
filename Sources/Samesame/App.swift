@@ -101,6 +101,7 @@ struct SamesameApp: App {
                 Button("Translate Page") { if let page, let t = page.selected { Translate.toggle(t, page) } }.shortcut(.translate)
                 Button("Reload Without Cache") { page?.reloadWithoutCache() }.shortcut(.hardReload)
                 Button("Clear Cookies and Refresh") { page?.clearSiteDataAndReload() }.shortcut(.clearAndReload)
+                Button(browser.selected.map { $0.isPlain($0.url) } == true ? "Turn Blue's Changes Back On" : "Open Without Blue's Changes") { page?.selected?.togglePlain() }
                 Divider()
                 Button("Capture") { page?.startCapture() }.shortcut(.capture)
                 Button("Float Video") { page?.pictureInPicture() }.shortcut(.floatVideo)
@@ -301,10 +302,16 @@ struct BrowserView: View {
                     .padding(.horizontal, 12)
                     .padding(sidebarRight ? .trailing : .leading, docked ? sidebarWidth : 0) // over the page, not the sidebar
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let t = browser.selected, !t.drafts.isEmpty {
+                DraftCard(tab: t).id(t.id)
+                    .padding(.horizontal, 12)
+                    .padding(sidebarRight ? .trailing : .leading, docked ? sidebarWidth : 0)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.snappy, value: browser.agentApproval?.id)
         .animation(.snappy, value: browser.handoffs.map(\.id))
+        .animation(.snappy, value: browser.selected?.drafts.isEmpty)
         // A click into the inactive window acts right away (tab, folder, button), not just focuses it —
         // with windows side by side, most clicks into Blue come from another app.
         .allowsWindowActivationEvents()
@@ -704,6 +711,7 @@ struct CommandBar: View {
             ("Translate Page", { if let tab { Translate.toggle(tab, b) } }),
             ("Boost This Site", { b.editingBoost = true }),
             ("Watch This Page", { if let tab { Watching.start(tab, b) } }),
+            (tab.map { $0.isPlain($0.url) } == true ? "Turn Blue's Changes Back On" : "Open Without Blue's Changes", { tab?.togglePlain() }),
             ("Print", { b.printPage() }),
             ("Find in Page", { b.findOpen = true }),
             ("Focus Mode", { b.focusMode.toggle() }),
@@ -955,6 +963,9 @@ struct AddressBar: View {
         }
         if tab.reader {
             BarButton(icon: "book-open-text-fill", help: L("Close Reader"), fg: fg) { Reader.toggle(tab, browser) }
+        }
+        if tab.isPlain(tab.url) {
+            BarButton(icon: "eraser-fill", help: L("Turn Blue's Changes Back On"), fg: fg) { tab.togglePlain() }
         }
         if dev {
             BarButton(icon: "ruler", help: L("Measure"), fg: fg) { Capture.measure(tab) }

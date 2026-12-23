@@ -40,6 +40,8 @@ final class Store {
     var front: Browser { windows.first { $0.id == frontID } ?? windows[0] }
 
     @ObservationIgnored lazy var historyStore = HistoryStore(path: dir?.appending(path: "history.db").path ?? ":memory:")
+    /// A damaged file isn't put aside like the other lists: a copy would outlive the days and the clearing this one is under.
+    @ObservationIgnored lazy var drafts: [Draft] = dir.flatMap { try? Data(contentsOf: $0.appending(path: Drafts.file)) }.flatMap([Draft].read)?.0 ?? []
     @ObservationIgnored var agentsRest: Task<Void, Never>?
     @ObservationIgnored var unclaimed: [Tab.ID: Handoff] = [:]
     var agentAllowedHosts: Set<String> = [] { didSet { if persist { UserDefaults.standard.set(agentAllowedHosts.sorted(), forKey: "agentAlways") } } }

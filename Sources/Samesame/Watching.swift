@@ -86,9 +86,14 @@ final class QuietPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         let url = action.request.url, main = action.targetFrame?.isMainFrame != false
         guard AppLinks.link(url) == nil, !action.shouldPerformDownload, action.targetFrame != nil else { return (.cancel, preferences) }
-        Tab.guarded(preferences, main ? url : nil)
-        if main { preferences.allowsContentJavaScript = !SiteControls.javaScriptOff(url); PageWeight.apply(url, preferences) }
-        AdBlock.allow(!SiteControls.has(.adblockOff, main ? url : webView.url), preferences)
+        let site = main ? url : webView.url, plain = SiteControls.has(.plain, site)
+        Tab.guarded(preferences, main ? url : nil, plain: plain)
+        if main {
+            Web.leave(webView, alone: plain)
+            preferences.allowsContentJavaScript = plain || !SiteControls.javaScriptOff(url)
+            if !plain { PageWeight.apply(url, preferences) }
+        }
+        AdBlock.allow(!plain && !SiteControls.has(.adblockOff, site), preferences)
         return (.allow, preferences)
     }
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {

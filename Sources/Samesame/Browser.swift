@@ -59,11 +59,18 @@ final class Tab: NSObject, Identifiable {
     /// Frames someone typed in since the page came, and whether one is being asked about it (Unfinished.swift).
     @ObservationIgnored var typed: [WKFrameInfo] = []
     @ObservationIgnored var isAskedForText = false
+    /// Text lost with this page before, offered back; the documents here whose text is kept in case; and the page (by `commits`) from which
+    /// none is, because an agent wrote on it (Drafts.swift).
+    var drafts: [Draft] = []
+    @ObservationIgnored var docs: Set<String> = []
+    @ObservationIgnored var draftsOff = -1
     /// The user's last click that nothing came of yet, the site they last touched here, and what the page (and the one on its way) was opened with (SiteLimits.swift).
     @ObservationIgnored var clicked: Date?
     @ObservationIgnored var touched: String?
     @ObservationIgnored var preferences: WKWebpagePreferences?
     @ObservationIgnored var coming: WKWebpagePreferences?
+    /// Sites switched to "Without Blue's Changes" or back in this private tab (Plain.swift).
+    @ObservationIgnored var plainHere: [String: Bool] = [:]
     /// Typed into a sign-in form, until it is known whether it worked (Passwords.swift).
     @ObservationIgnored var signIn: Passwords.Attempt?
     @ObservationIgnored private var crashes: [Date] = []
@@ -221,7 +228,7 @@ final class Tab: NSObject, Identifiable {
     }
 
     func load(_ url: URL) {
-        let url = CleanLinks.opened(url)
+        let url = isPlain(url) ? url : CleanLinks.opened(url)
         self.url = url
         asleep = nil
         guard !isInternal else { return }
@@ -354,20 +361,24 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         }
         if let link = AppLinks.link(action.request.url) { leaveForApp(link, action); return (.cancel, preferences) }
         limit(preferences, action)
+        let site = action.targetFrame?.isMainFrame == false ? url : action.request.url, plain = isPlain(site)
         // Site Controls → JavaScript off for this site.
-        if action.targetFrame?.isMainFrame != false { preferences.allowsContentJavaScript = !SiteControls.javaScriptOff(action.request.url) }
-        if action.targetFrame?.isMainFrame != false { PageWeight.apply(action.request.url, preferences) }
+        if action.targetFrame?.isMainFrame != false { preferences.allowsContentJavaScript = plain || !SiteControls.javaScriptOff(action.request.url) }
+        if action.targetFrame?.isMainFrame != false, !plain { PageWeight.apply(action.request.url, preferences) }
         // …and ad blocking off for it, frames included.
-        AdBlock.allow(!SiteControls.has(.adblockOff, action.targetFrame?.isMainFrame == false ? url : action.request.url), preferences)
+        AdBlock.allow(!plain && !SiteControls.has(.adblockOff, site), preferences)
         if action.shouldPerformDownload { return (.download, preferences) }
         let clean = cleaned(action)
         func go(_ clean: URLRequest?) -> (WKNavigationActionPolicy, WKWebpagePreferences) {
-            guard let clean else { return (.allow, preferences) }
+            guard let clean else {
+                if action.targetFrame?.isMainFrame == true { Web.leave(webView, alone: plain) }
+                return (.allow, preferences)
+            }
             webView.load(clean)
             return (.cancel, preferences)
         }
         if action.targetFrame?.isMainFrame != false { hasVideos = false }
-        await Extensions.shared.video(action.request.url, in: self)
+        if !plain { await Extensions.shared.video(action.request.url, in: self) }
         guard action.navigationType == .linkActivated, action.targetFrame?.isMainFrame != false,
               let url = clean?.url ?? action.request.url, let browser else { return go(clean) }
         // ⌘-click and the middle button; with ⇧ the new tab comes to the front.
@@ -1171,6 +1182,7 @@ final class Browser {
             tabs.removeAll { $0.id == tab.id }
             // Last private tab gone: drop the in-memory store, so the next private tab starts clean.
             if tab.isPrivate, !tabs.contains(where: \.isPrivate) { Web.resetPrivate() }
+            if !tab.plainHere.isEmpty { Extensions.shared.sitesChanged() }
         } else {
             tab.unload()
         }
@@ -1349,6 +1361,7 @@ final class Browser {
             close(t)
         }
         profiles.removeAll { $0.id == id }
+        forgetDrafts { $0.profile == id }
         write(profiles, to: "profiles.json")
         forgetRules { $0.profile == id }
         watches.removeAll { $0.profile == id }
@@ -1505,12 +1518,15 @@ final class Browser {
     func deleteHistory(_ urls: Set<URL>) {
         historyStore.delete(urls)
         Watching.startOver(self) { urls.contains($0.url) }
+        let pages = Set(urls.compactMap(Tab.place))
+        forgetDrafts { pages.contains($0.page) }
         historyVersion += 1
     }
 
     func clearHistory(since: Date = .distantPast) {
         historyStore.clear(since: since)
         Watching.startOver(self) { $0.last >= since }
+        forgetDrafts { $0.date >= since }
         historyVersion += 1
         store.journalVersion += 1
         show(L("History cleared"))
@@ -1518,6 +1534,7 @@ final class Browser {
 
     func clearWebsiteData() async {
         KeptSignIns.forget()
+        forgetDrafts()
         await clear(WKWebsiteDataStore.allWebsiteDataTypes())
         show(L("Cookies and site data cleared"))
     }
@@ -1545,6 +1562,7 @@ final class Browser {
     func visited(_ tab: Tab, _ url: URL, title: String?) {
         historyStore.record(url, title: title ?? tab.title)
         keepText(of: tab, at: url)
+        offerDrafts(on: tab)
         historyVersion += 1
         save()
     }
@@ -1779,6 +1797,7 @@ final class DiskWriter: @unchecked Sendable {
         for (url, encode) in pending {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? encode()?.write(to: url, options: .atomic)
+            chmod(url.path, 0o600) // nobody else on this Mac
         }
         pending = [:]
         malloc_zone_pressure_relief(nil, 0) // hand the encoder's freed buffers back to macOS
