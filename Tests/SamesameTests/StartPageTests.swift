@@ -36,6 +36,18 @@ import Testing
         #expect(t.shownIcon == nil)
     }
 
+    /// Google Sheets works out the zoom from the window's width, and drew blurred tables when that was 0.
+    @Test func pagesKnowTheirWindow() async throws {
+        let t = Samesame.Tab(url: nil)
+        b.add(t, select: false)
+        t.webView.frame = NSRect(x: 0, y: 0, width: 1000, height: 700)
+        t.webView.loadHTMLString("<p>A", baseURL: nil)
+        #expect(try await until(10) { t.commits > 0 && !t.webView.isLoading })
+        #expect(try await t.webView.evaluateJavaScript("[outerWidth, outerHeight].join()") as? String == "1000,700")
+        t.webView.pageZoom = 1.25
+        #expect(try await until(5) { try await t.webView.evaluateJavaScript("outerWidth / innerWidth") as? Double == 1.25 })
+    }
+
     @Test func startPageOpensAndLeaves() {
         UserDefaults.standard.set(true, forKey: Prefs.startPage)
         defer { UserDefaults.standard.removeObject(forKey: Prefs.startPage) }

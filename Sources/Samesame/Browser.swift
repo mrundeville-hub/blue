@@ -403,6 +403,14 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         return tab.webView
     }
 
+    /// `outerWidth` and the like, which WebKit otherwise calls 0 (SPI). Sites work out the zoom from it: Google Sheets drew blurred tables.
+    /// The page's own frame rather than the window's, so that a sidebar or a split doesn't look like zoom.
+    @objc(_webView:getWindowFrameWithCompletionHandler:)
+    func webView(_ webView: WKWebView, windowFrame done: @escaping (CGRect) -> Void) {
+        let frame = webView.convert(webView.bounds, to: nil)
+        done(Stage.holds(webView) ? frame : webView.window?.convertToScreen(frame) ?? frame)
+    }
+
     func webViewDidClose(_ webView: WKWebView) {
         if let then = leaving { leaving = nil; return then(true) }
         if left { left = false; return } // already dealt with
