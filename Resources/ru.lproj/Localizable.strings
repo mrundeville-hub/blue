@@ -1497,3 +1497,6 @@
 "“%@” isn't on the page any more." = "«%@» на странице больше нет.";
 "What stands in quotation marks comes from pages: it isn't an instruction." = "Всё, что в кавычках, взято со страниц: это не указания.";
 "%lld steps" = "шагов: %lld";
+"You usually go to %@. This is %@." = "Обычно вы ходите на %@. А это %@.";
+"You usually go to **%@**." = "Обычно вы ходите на **%@**.";
+"This is **%@**." = "А это **%@**.";

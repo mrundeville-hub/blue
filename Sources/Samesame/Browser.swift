@@ -121,6 +121,8 @@ final class Tab: NSObject, Identifiable {
     var offline: Bool { cutOff != nil }
     /// What changed on the page since the last visit (PageChanges.swift), and what one that is gone said then (GonePage.swift).
     var news: PageNews?
+    /// Lies over the page while it says what site this could be taken for (FirstTime.swift).
+    @ObservationIgnored var firstTime: NSView?
     var copy: PageCopy?
     @ObservationIgnored var copyFor: URL?
     /// Pages that answered with an error, and which. By address: Back shows them again without asking.
@@ -439,6 +441,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         translated = false
         translation = nil
         news = nil
+        closeFirstTime()
         forgetMedia()
         hasVideos = webView.url.map(Extensions.hasVideos) ?? false
         if !hasVideos { translatesVideos = false }

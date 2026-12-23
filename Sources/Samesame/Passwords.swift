@@ -31,6 +31,9 @@ enum Passwords {
         }.sorted { ($0.host, $0.user) < ($1.host, $1.user) }
     }
 
+    /// Only the names of the sites; not the keychain in tests.
+    static var hosts: @MainActor () -> [String] = { Bundle.main.bundleIdentifier == "app.samesame.browser" ? all().map(\.host) : [] }
+
     private static func key(_ login: Login) -> [CFString: Any] {
         [kSecClass: kSecClassInternetPassword, kSecAttrDescription: mark, kSecAttrServer: login.host, kSecAttrAccount: login.user]
     }
@@ -159,7 +162,25 @@ enum Passwords {
         }, 500);
       };
       if (window !== top) addEventListener('pagehide', () => { if (waits) post({ type: 'gone' }); });
-      document.addEventListener('focusin', () => passwordIn(document), true);
+      // Going into a sign-in form: Blue may have something to say beside it (FirstTime.swift). It never hears of it here.
+      let told = false;
+      const place = pw => { const r = pw.getBoundingClientRect(); return window === top && visible(pw) ? [r.x, r.y, r.width, r.height] : []; };
+      const enters = async f => {
+        const pw = f instanceof HTMLInputElement && !told && passwordIn(f.form || document);
+        if (!pw || f !== pw && f !== userFor(pw)) return;
+        const shown = await post({ type: 'signin', at: place(pw) });
+        if (shown == null || told) return;
+        told = true;
+        if (!shown || window !== top) return;
+        // While it is shown it stays by the field, wherever the page moves that, and goes when the field does.
+        let due = 0, was = '';
+        const follow = async () => { due = 0; const at = place(pw); if (`${at}` !== was) { was = `${at}`; if (!await post({ type: 'moved', at })) over(); } };
+        const soon = () => { due ||= requestAnimationFrame(follow); }, clock = setInterval(follow, 500);
+        const over = () => { clearInterval(clock); removeEventListener('scroll', soon, true); };
+        addEventListener('scroll', soon, { capture: true, passive: true });
+      };
+      document.addEventListener('focusin', e => { passwordIn(document); enters(e.target); }, true);
+      enters(document.activeElement);
       document.addEventListener('input', e => { if (waits && e.target instanceof HTMLInputElement && secret(e.target)) { stop(); post({ type: 'wrong' }); } }, true);
       document.addEventListener('submit', e => hold(typed(e.target)), true);
       document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) hold(typed(e.target.form || document)); }, true);
@@ -264,8 +285,17 @@ extension Tab {
 final class PasswordHandler: NSObject, WKScriptMessageHandlerWithReply {
     @MainActor
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard let m = message.body as? [String: Any], let webView = message.webView, let tab = (webView as? FocusWebView)?.tab,
-              let host = message.frameInfo.securityOrigin.host.nilIfEmpty,
+        guard let m = message.body as? [String: Any], let webView = message.webView, let tab = (webView as? FocusWebView)?.tab else { return (nil, nil) }
+        let at = (m["at"] as? [Double]).flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+        switch m["type"] as? String {
+        case "signin": return Stage.holds(webView) ? (nil, nil) : (tab.atSignIn(at), nil)
+        case "moved":
+            if at == nil { tab.closeFirstTime() } else { tab.moveFirstTime(at) }
+            return (tab.firstTime != nil, nil)
+        case "gone": tab.closeFirstTime() // signed in
+        default: break
+        }
+        guard let host = message.frameInfo.securityOrigin.host.nilIfEmpty,
               message.frameInfo.securityOrigin.protocol == "https" || host == "localhost",
               webView.configuration.websiteDataStore.isPersistent, // private tabs: nothing saved
               !Stage.holds(webView) else { return (nil, nil) } // an agent's click in the background; `sign_in` is its way
