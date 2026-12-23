@@ -57,8 +57,8 @@ enum Exec {
                         guard !script.over else { return }
                         switch r {
                         case .success(let text):
-                            if ["click", "type", "fill", "press", "hover", "dialog"].contains(tool.name) {
-                                let on = args["ref"] as? String ?? args["key"] as? String ?? (try? Agent.fields(args))?.keys.sorted().joined(separator: ", ") ?? ""
+                            if ["click", "type", "fill", "press", "hover", "dialog", "upload", "download", "scroll", "drag"].contains(tool.name) {
+                                let on = args["ref"] as? String ?? args["key"] as? String ?? args["from"] as? String ?? args["to"] as? String ?? (try? Agent.fields(args))?.keys.sorted().joined(separator: ", ") ?? ""
                                 steps.append(("\(tool.name) \(on)", text))
                             }
                             resolve?.call(withArguments: [text])

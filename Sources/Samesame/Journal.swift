@@ -35,6 +35,10 @@ struct AgentStep: Identifiable {
         case "press": L("Pressed \(what)")
         case "fill": none ? L("Filled in a form") : L("Filled in: \(what)")
         case "sign_in": L("Signed in")
+        case "download": none ? L("Saved a file") : L("Saved a file: \(what)")
+        case "arrange": L("Rearranged your tabs")
+        case "drag": L("Dragged \(what)")
+        case "upload": L("Gave the page a file: \(what)")
         case "handoff": none ? L("Left the page to you") : L("Left the page to you: \(what)")
         case "dialog": none ? L("Answered the page") : L("Answered the page: “\(what)”")
         case "eval": L("Ran a script")
@@ -49,8 +53,8 @@ enum Journal {
     static let daysKey = "agentJournalDays"
     /// 0: nothing is kept.
     static var days: Int { UserDefaults.standard.object(forKey: daysKey) as? Int ?? 90 }
-    private static let reads: Set = ["snapshot", "text", "screenshot"]
-    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost"]
+    private static let reads: Set = ["snapshot", "text", "screenshot", "scroll"]
+    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download", "drag", "arrange"]
     /// The page a conversation read last: looking at it again isn't a new step.
     static var lastRead: [String: String] = [:]
 
@@ -60,17 +64,20 @@ enum Journal {
         s.tool = reads.contains(tool) ? "read" : tool
         if let tab { (s.url, s.title) = (Agent.shortAddress(tab), tab.displayTitle) }
         let ref = args["ref"] as? String ?? ""
+        func called(_ ref: String) async -> String {
+            guard ref.wholeMatch(of: /(f\d+)?e\d+/) != nil else { return ref } // a number from a snapshot says nothing to the user
+            guard let tab, let at = try? await Agent.locate(tab, ref) else { return "" }
+            return (try? await Agent.page(tab, "return about(find(ref)).name", ["ref": at.ref], in: at.frame)) as? String ?? ""
+        }
         switch tool {
         case "open", "navigate": s.what = String((args["url"] as? String ?? "").replacing(/^https?:\/\/(www\.)?/, with: "").prefix(120))
         case "click", "type", "press":
-            var name = ref
-            if ref.wholeMatch(of: /(f\d+)?e\d+/) != nil { // a number from a snapshot says nothing to the user
-                name = ""
-                if let tab, let at = try? await Agent.locate(tab, ref) { name = (try? await Agent.page(tab, "return about(find(ref)).name", ["ref": at.ref], in: at.frame)) as? String ?? "" }
-            }
+            let name = await called(ref)
             let key = args["key"] as? String ?? ""
             s.what = tool == "press" ? key + (name.isEmpty ? "" : " (\(name))") : name
         case "fill": s.what = ((try? Agent.fields(args)) ?? [:]).keys.filter { $0.wholeMatch(of: /(f\d+)?e\d+/) == nil }.sorted().joined(separator: ", ")
+        case "drag": s.what = await called(args["from"] as? String ?? "") + " → " + called(args["to"] as? String ?? "")
+        case "upload": s.what = (args["files"] as? [String] ?? Agent.list(args["files"])).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
         case "handoff": s.what = args["reason"] as? String ?? ""
         case "dialog": s.what = String((tab?.dialog?.message ?? "").prefix(120))
         default: break
@@ -79,8 +86,9 @@ enum Journal {
     }
 
     /// How it ended.
-    static func end(_ step: AgentStep?, on tab: Tab?, _ receipt: Receipt? = nil, error: (any Error)? = nil) {
+    static func end(_ step: AgentStep?, on tab: Tab?, _ receipt: Receipt? = nil, said: String = "", error: (any Error)? = nil) {
         guard var s = step else { return Repeat.write(with: nil) }
+        if s.tool == "download" { (s.what, s.detail, s.result) = (said.firstMatch(of: /^saved (.+?) \(/).map { String($0.1) } ?? "", said, said.hasPrefix("clicked") ? "failed" : "") }
         if let tab, ["open", "navigate", "read"].contains(s.tool) { (s.url, s.title) = (Agent.shortAddress(tab), tab.displayTitle) } // where it led
         if let error { (s.result, s.detail) = ("failed", String("\(error)".prefix(300))) }
         if s.tool == "read" {

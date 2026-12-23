@@ -183,7 +183,9 @@ enum Agent {
     /// send/delete-like actions and submits, asked every time; in the user's tabs reading is asked once
     /// per site and every change; scripts are always asked.
     static func approvalNeeded(_ tool: String, _ args: [String: Any]) async throws -> Question? {
-        guard acts.contains(tool) || moves.contains(tool) || reads.contains(tool) else { return nil }
+        guard acts.contains(tool) || moves.contains(tool) || reads.contains(tool), tool != "upload" else { return nil } // it asks by itself, every time
+        // What a download does to the page is a click, or only a look at what the tab shows; the file itself is asked about when it comes.
+        if tool == "download" { return try await approvalNeeded((args["ref"] as? String ?? "").isEmpty ? "text" : "click", args) }
         let t = try target(args), host = place(t)
         if reads.contains(tool) { return t.agent || t.lent[session] == host || mode == .rarely ? nil : Question(what: L("read your tab “\(String(t.displayTitle.prefix(60)))”"), host: host, always: true, detail: nil) }
         if moves.contains(tool) {
@@ -194,6 +196,7 @@ enum Agent {
             }
             return t.agent || mode == .rarely ? nil : Question(what: what, host: host, always: true, detail: nil)
         }
+        if tool == "drag" { return try await dragNeeds(t, args) }
         let ref = args["ref"] as? String ?? "", key = tool == "press" ? (args["key"] as? String ?? "").lowercased() : ""
         var controls: [(frame: Frame?, ref: String)] = []
         if tool == "press", ref.isEmpty { controls = try await focused(t) } else if tool != "dialog", !ref.isEmpty {
@@ -271,13 +274,22 @@ enum Agent {
         return raw.mapValues { ($0 as? String) ?? "\($0)" }
     }
 
+    /// Several names in one parameter: a list, the same as JSON text (from the command line), or just one.
+    static func list(_ v: Any?) -> [String] {
+        guard let s = v as? String, !s.isEmpty else { return [] }
+        return (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String] ?? [s]
+    }
+
     /// Every agent call goes through here: noted in the journal, whatever becomes of it.
     static func gated(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
         if tool != "open" { await wake(args) }
-        let tab = tool == "open" ? nil : try? target(args), step = await Journal.step(tool, args, on: tab), receipt = Receipt(tool, for: step)
+        let tab = ["open", "arrange"].contains(tool) ? nil : try? target(args), step = await Journal.step(tool, args, on: tab), receipt = Receipt(tool, for: step)
+        // In the user's own tab too a file that comes of this is asked about.
+        if let tab, !tab.agent, acts.contains(tool), tool != "download" { tab.saving = Saving(by: caller) }
+        defer { if let tab, !tab.agent, let s = tab.saving, s.download == nil { (s.end, tab.saving) = ("it gave no file", nil) } }
         do {
             let out = try await pass(tool, args, receipt)
-            Journal.end(step, on: tab ?? browser?.agentTabs.first { out.0.contains("tab \($0.num):") }, receipt)
+            Journal.end(step, on: tab ?? browser?.agentTabs.first { out.0.contains("tab \($0.num):") }, receipt, said: out.0)
             return out
         } catch {
             Journal.end(step, on: tab, receipt, error: error)
@@ -298,17 +310,20 @@ enum Agent {
     /// The approval rule, then the tool.
     private static func pass(_ tool: String, _ args: [String: Any], _ receipt: Receipt?) async throws -> (String, Data?) {
         var args = args
-        let step = doing(tool, args), tab = ["open", "run", "tabs", "session_list", "session_stop", "every", "memory", "remember"].contains(tool) ? nil : args["tab"] == nil ? browser?.selected : try? target(args)
+        let step = doing(tool, args), tab = ["open", "run", "tabs", "session_list", "session_stop", "every", "memory", "remember", "arrange"].contains(tool) ? nil : args["tab"] == nil ? browser?.selected : try? target(args)
         try checkLevel(tool, on: tab)
         if tool == "eval", !scripts { throw AgentError("The user has turned agents' scripts off. Use snapshot, text, click and type.") }
         // A control named by its text becomes a ref first, so what the user approves is what gets clicked.
-        if ["click", "type", "press", "hover"].contains(tool), let name = args["ref"] as? String, !name.isEmpty {
-            args["ref"] = try await locate(try target(args), name, field: tool == "type" || tool == "press").ref
+        if ["click", "type", "press", "hover", "upload", "download"].contains(tool), let name = args["ref"] as? String, !name.isEmpty {
+            args["ref"] = try await locate(try target(args), name, field: tool == "type" || tool == "press", anything: tool == "upload").ref
+        }
+        if tool == "drag" {
+            for end in ["from", "to"] { if let name = args[end] as? String, !name.isEmpty, offset(name) == nil { args[end] = try await locate(try target(args), name, anything: true).ref } }
         }
         guard !mute.contains(session) else { throw AgentError("no tools here: answer from the text you were given") }
         if tool == "every" { return (try await Routines.add(args["when"] as? String ?? "", args["task"] as? String ?? "", watch: args["watch"] as? Bool == true), nil) }
         if CLI.notes.contains(tool) { return (try await notes(tool, args), nil) }
-        if acts.contains(tool), let browser, (browser.tasks + browser.store.windows.map(\.chat)).contains(where: { $0.readOnly && $0.id.uuidString == session }) {
+        if acts.contains(tool) || tool == "arrange", let browser, (browser.tasks + browser.store.windows.map(\.chat)).contains(where: { $0.readOnly && $0.id.uuidString == session }) {
             throw AgentError("this task only reads: open pages by their address")
         }
         if let url = args["url"] as? String, let host = URL(string: url.contains("://") ? url : "https://" + url)?.host() { try refuseClosed(host) }
@@ -410,7 +425,8 @@ enum Agent {
         case "tabs":
             let open = browser.tabs.filter { !$0.isPrivate && !isClosed($0.url?.host() ?? "") }
             let lines = open.map { t in
-                "\(t.num)\(browser.isShown(t) ? "*" : "")\(t.agent ? " [agent]" : "") \(t.displayTitle) — \(shortAddress(t))"
+                let place = t.agent ? " [agent]" : t.kind == .favorite ? " [favorite]" : t.kind == .today ? "" : browser.folders.first { $0.id == t.folder }.map { " [in \(browser.path($0))]" } ?? " [pinned]"
+                return "\(t.num)\(browser.isShown(t) ? "*" : "")\(place) \(t.displayTitle) — \(shortAddress(t))"
             }
             // Titles name letters and papers: from here on it knows something of the user's.
             for t in open where !t.agent { if let h = t.url?.host() { carried[session, default: .init()].from.insert(registrable(h)) } }
@@ -451,8 +467,17 @@ enum Agent {
             await remember(t)
             try await point(t, tool == "click" ? .click : .move, at.frame, at.ref)
             return (await outcome(t, tool == "click" ? "clicked." : "hovering.", since: before, in: at.frame), nil)
+        case "scroll":
+            return (try await scroll(try tab(), to: (args["to"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "down", ref: args["ref"] as? String ?? ""), nil)
+        case "drag":
+            return (try await drag(try tab(), args), nil)
+        case "upload":
+            return (try await upload(try tab(), try string("ref"), args["files"] as? [String] ?? list(args["files"])), nil)
+        case "download":
+            return (try await download(try tab(), args["ref"] as? String ?? ""), nil)
         case "type":
             let t = try tab(), before = mark(t), submit = args["submit"] as? Bool ?? false, at = try await locate(t, try string("ref"))
+            try await refuseSliding(t, at)
             await remember(t)
             // Fields with suggestions get a moment for them to arrive.
             let after = try await page(t, "const el = find(ref); put(el, text); return { suggests: suggests(el), enter: submit && send(el) }",
@@ -463,6 +488,10 @@ enum Agent {
         case "press":
             let t = try tab(), before = mark(t), key = try string("key")
             _ = try Input.parse(key)
+            if !["tab", "escape"].contains(key.lowercased()) {
+                let ref = args["ref"] as? String ?? ""
+                for at in ref.isEmpty ? try await focused(t) : [try await locate(t, ref)] { try await refuseSliding(t, at) }
+            }
             var frame: Frame?
             await remember(t)
             if let ref = args["ref"] as? String, !ref.isEmpty {
@@ -485,6 +514,7 @@ enum Agent {
             var groups: [(frame: Frame?, fields: [String: String])] = []
             for (name, value) in try fields(args) {
                 let at = try await locate(t, name, field: true)
+                try await refuseSliding(t, at)
                 if let i = groups.firstIndex(where: { $0.frame?.tag == at.frame?.tag }) { groups[i].fields[at.ref] = value } else { groups.append((at.frame, [at.ref: value])) }
             }
             await remember(t)
@@ -519,7 +549,7 @@ enum Agent {
             return ("there. " + summary(t) + "\n\n" + ((try? await page(t, "return changes()")) as? String ?? ""), nil)
         case "text":
             let t = try tab()
-            return (try await text(t, args), nil)
+            return (args["console"] as? Bool == true ? try await PageConsole.read(t) : try await text(t, args), nil)
         case "eval":
             let t = try tab()
             let code = try string("code")
@@ -535,6 +565,8 @@ enum Agent {
             return (try await Exec.run(try string("code")), nil)
         case "task":
             return (try await task(try string("task"), session: args["session"] as? String) { _ in }, nil)
+        case "arrange":
+            return (try await arrange(args, in: browser), nil)
         case "session_list":
             let lines = browser.tasks.filter { $0.givenBy == session }.map { "\($0.key) \($0.running ? "running" : "done") — \($0.title.prefix(60))" }
             return (lines.isEmpty ? "no tasks yet" : lines.joined(separator: "\n"), nil)

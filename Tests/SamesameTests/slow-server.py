@@ -9,6 +9,7 @@ class H(http.server.BaseHTTPRequestHandler):
         r = self.headers.get("Range") if self.path == "/file" else None
         start = int(r.split("=")[1].split("-")[0]) if r else 0
         print(self.path, start, flush=True)
+        if self.path == "/gone": return self.send_error(404)
         self.send_response(206 if r else 200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Disposition", 'attachment; filename="big.bin"')

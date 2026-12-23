@@ -172,9 +172,9 @@ extension Agent {
         case "dialog":
             let t = try target(args)
             (to, payload, what) = (registrable(place(t)), args["text"] as? String ?? "", L("answer the page in tab \(t.num)"))
-        case "click", "press", "hover": // letter by letter, or a link for each: slow, but it adds up
+        case "click", "press", "hover", "download", "scroll", "drag": // letter by letter, or a link for each: slow, but it adds up
             let t = try target(args)
-            (to, payload, what) = (registrable(place(t)), args[tool == "press" ? "key" : "ref"] as? String ?? "", L("work on this page in tab \(t.num)"))
+            (to, payload, what) = (registrable(place(t)), tool == "scroll" ? "down" : args[tool == "press" ? "key" : tool == "drag" ? "from" : "ref"] as? String ?? "", L("work on this page in tab \(t.num)"))
         default: return nil
         }
         let opens = tool == "open" || tool == "navigate", types = tool == "type" || tool == "fill" || tool == "dialog"
@@ -212,7 +212,7 @@ struct AgentsSettings: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(modeText)
-                    Text("Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, signing in, and taking what it read on a site of yours to another site. Never shown to it: private tabs, passwords, one-time codes, card numbers and files on this Mac.")
+                    Text("Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, giving a site a file of yours, signing in, and taking what it read on a site of yours to another site. Never shown to it: private tabs, passwords, one-time codes and card numbers. Never given to a site: keys, hidden files and what is in Library.")
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -313,6 +313,8 @@ struct AgentsSettings: View {
         case "pay": L("paying")
         case "script": L("running scripts")
         case "download": L("saving files")
+        case "arrange": L("rearranging")
+        case "upload": L("giving it files from your Mac")
         case "paste": L("pasting your clipboard")
         case "carry": L("bringing things from other sites")
         case "sign in": L("signing in with your passwords")
