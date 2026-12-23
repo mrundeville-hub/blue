@@ -26,6 +26,12 @@ final class HistoryStore {
             CREATE TRIGGER IF NOT EXISTS visits_gone AFTER DELETE ON visits BEGIN DELETE FROM words WHERE rowid = old.rowid; END;
             DELETE FROM words WHERE rowid IN (SELECT id FROM words_docsize WHERE id NOT IN (SELECT rowid FROM visits ORDER BY last DESC LIMIT \(PageText.pages)));
             """)
+        // What pages said, line by line, for comparing and for when they are gone (PageLines.swift): packed, by visit and profile.
+        exec("""
+            CREATE TABLE IF NOT EXISTS pages (visit INTEGER, profile TEXT, at REAL, lines BLOB, restless TEXT, PRIMARY KEY (visit, profile)) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS pages_at ON pages(at);
+            CREATE TRIGGER IF NOT EXISTS visits_gone_pages AFTER DELETE ON visits BEGIN DELETE FROM pages WHERE visit = old.rowid; END;
+            """)
     }
 
     /// Lowercased "title url", made in Swift: SQLite's lower() only knows ASCII (Cyrillic titles).
@@ -76,6 +82,7 @@ final class HistoryStore {
     }
 
     func delete(_ urls: Set<URL>) {
+        before = [:]
         exec("BEGIN")
         for u in urls { for t in ["visits", "steps"] { run("DELETE FROM \(t) WHERE url = ?1", [u.absoluteString]) } }
         exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")
@@ -83,6 +90,7 @@ final class HistoryStore {
 
     /// Pages last seen since then, and what agents did there: the same addresses are in it.
     func clear(since: Date = .distantPast) {
+        before = [:]
         run("DELETE FROM visits WHERE last >= ?1", [since.timeIntervalSince1970])
         run("DELETE FROM steps WHERE at >= ?1", [since.timeIntervalSince1970])
         exec("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -108,7 +116,52 @@ final class HistoryStore {
         return out
     }
 
-    func forgetWords() { exec("DELETE FROM words; PRAGMA wal_checkpoint(TRUNCATE);") }
+    func forgetWords() {
+        before = [:]
+        exec("DELETE FROM words; DELETE FROM pages; PRAGMA wal_checkpoint(TRUNCATE);")
+    }
+
+    // MARK: What pages said
+
+    struct Said { var lines: String, at: Date, restless: [UInt32: Int] = [:] }
+    /// Pages kept line by line: 60,000 letters each at most, packed to a third or a quarter of that.
+    static let said = 1000
+
+    /// The visit before, of pages that changed since: loading one again is still the same visit. In memory only.
+    var before: [String: Said] = [:]
+    static func key(_ url: URL, _ profile: Profile.ID?) -> String { "\(profile?.uuidString ?? "") \(url.absoluteString)" }
+
+    /// `lines` nil takes away what was kept before.
+    func keep(_ page: Said?, of url: URL, in profile: Profile.ID?) {
+        guard let page, let packed = try? (Data(page.lines.utf8) as NSData).compressed(using: .zlib) as Data else {
+            return run("DELETE FROM pages WHERE visit = (SELECT rowid FROM visits WHERE url = ?1) AND profile = ?2", [url.absoluteString, profile?.uuidString ?? ""])
+        }
+        run("INSERT OR REPLACE INTO pages SELECT rowid, ?2, ?3, ?4, ?5 FROM visits WHERE url = ?1",
+            [url.absoluteString, profile?.uuidString ?? "", page.at.timeIntervalSince1970, packed, page.restless.map { "\($0.key):\($0.value)" }.joined(separator: ",")])
+        run("DELETE FROM pages WHERE at <= (SELECT at FROM pages ORDER BY at DESC LIMIT 1 OFFSET ?1)", [Self.said])
+    }
+
+    func said(_ url: URL, in profile: Profile.ID?) -> Said? {
+        guard let s = prepare("SELECT at, lines, restless FROM pages WHERE visit = (SELECT rowid FROM visits WHERE url = ?1) AND profile = ?2", [url.absoluteString, profile?.uuidString ?? ""]) else { return nil }
+        defer { sqlite3_finalize(s) }
+        guard sqlite3_step(s) == SQLITE_ROW, let bytes = sqlite3_column_blob(s, 1),
+              let lines = try? NSData(bytes: bytes, length: Int(sqlite3_column_bytes(s, 1))).decompressed(using: .zlib) as Data else { return nil }
+        let restless = (sqlite3_column_text(s, 2).map { String(cString: $0) } ?? "").split(separator: ",").compactMap { p -> (UInt32, Int)? in
+            let two = p.split(separator: ":")
+            return two.count == 2 ? UInt32(two[0]).flatMap { a in Int(two[1]).map { (a, $0) } } : nil
+        }
+        return Said(lines: String(decoding: lines, as: UTF8.self), at: Date(timeIntervalSince1970: sqlite3_column_double(s, 0)), restless: Dictionary(restless) { max($0, $1) })
+    }
+
+    /// The page as it was last seen, for when it is gone. Of pages seen before lines were kept there are only the words, in one piece.
+    func copy(of url: URL, in profile: Profile.ID?) -> PageCopy? {
+        guard let s = prepare("SELECT v.title, v.last, (SELECT text FROM words WHERE rowid = v.rowid) FROM visits v WHERE v.url = ?1", [url.absoluteString]) else { return nil }
+        defer { sqlite3_finalize(s) }
+        guard sqlite3_step(s) == SQLITE_ROW else { return nil }
+        let said = said(url, in: profile), words = sqlite3_column_text(s, 2).map { String(cString: $0) } ?? ""
+        let copy = PageCopy(url: url, title: sqlite3_column_text(s, 0).map { String(cString: $0) } ?? "", lines: said?.lines ?? words, at: said?.at ?? Date(timeIntervalSince1970: sqlite3_column_double(s, 1)))
+        return copy.lines.count < 200 ? nil : copy
+    }
 
     var count: Int {
         guard let s = prepare("SELECT count(*) FROM visits", []) else { return 0 }
@@ -153,6 +206,7 @@ final class HistoryStore {
             case let v as String: sqlite3_bind_text(s, n, v, -1, transient)
             case let v as Int: sqlite3_bind_int64(s, n, Int64(v))
             case let v as Double: sqlite3_bind_double(s, n, v)
+            case let v as Data: _ = v.withUnsafeBytes { sqlite3_bind_blob(s, n, $0.baseAddress, Int32(v.count), transient) }
             default: sqlite3_bind_null(s, n)
             }
         }

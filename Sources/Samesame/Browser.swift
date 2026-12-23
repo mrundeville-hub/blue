@@ -107,6 +107,12 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var cutOff: WKContentRuleList?
     @ObservationIgnored var ended = false
     var offline: Bool { cutOff != nil }
+    /// What changed on the page since the last visit (PageChanges.swift), and what one that is gone said then (GonePage.swift).
+    var news: PageNews?
+    var copy: PageCopy?
+    @ObservationIgnored var copyFor: URL?
+    /// Pages that answered with an error, and which. By address: Back shows them again without asking.
+    @ObservationIgnored var refused: [String: Int] = [:]
     /// What the page waits for from the network, while an agent works on it (AgentPage.swift).
     @ObservationIgnored let loads = Loads()
     @ObservationIgnored private var _webView: WKWebView?
@@ -208,7 +214,7 @@ final class Tab: NSObject, Identifiable {
     }
 
     /// "#notes" is a place on the page, "#inbox/42" a page of its own.
-    private static func place(_ url: URL?) -> String? {
+    static func place(_ url: URL?) -> String? {
         url?.fragment()?.contains("/") == true ? url?.absoluteString : url?.absoluteString.split(separator: "#", maxSplits: 1).first.map(String.init)
     }
 
@@ -379,6 +385,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        if response.isForMainFrame, let place = Self.place(response.response.url), let status = (response.response as? HTTPURLResponse)?.statusCode { refused[place] = status >= 400 ? status : nil }
         // "attachment": the site means a file to keep, whatever could be shown of it.
         let said = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.trimmingCharacters(in: .whitespaces).lowercased()
         return response.canShowMIMEType && said?.hasPrefix("attachment") != true ? .allow : .download
@@ -387,12 +394,14 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         starts += 1
         loadError = nil
+        copy = nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         guard let e = LoadError(error, tried: url) else { return }
         loadError = e
         if let failed = e.url { url = failed } // the web view went back to the page before
+        if e.nowhere, let url, PageText.takes(self, url) { (copy, copyFor) = (browser?.historyStore.copy(of: url, in: profile), url) }
         browser?.watchNetwork()
     }
 
@@ -409,6 +418,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         reader = false
         translated = false
         translation = nil
+        news = nil
         forgetMedia()
     }
 
@@ -1518,6 +1528,10 @@ final class Browser {
         guard !tab.isPrivate, let url = tab.url, ["http", "https"].contains(url.scheme) else { return }
         KeptSignIns.stale = true
         guard !tab.agent else { return } // what agents open is in their journal
+        if !missed(tab, url, title: title) { visited(tab, url, title: title) }
+    }
+
+    func visited(_ tab: Tab, _ url: URL, title: String?) {
         historyStore.record(url, title: title ?? tab.title)
         keepText(of: tab, at: url)
         historyVersion += 1
@@ -1526,7 +1540,7 @@ final class Browser {
 
     /// The title of the page last visited there came, or changed at once.
     func didTitle(_ tab: Tab, _ title: String) {
-        guard !tab.isPrivate, !tab.agent, let url = tab.url else { return }
+        guard !tab.isPrivate, !tab.agent, let url = tab.url, tab.refused[Tab.place(url) ?? ""] == nil else { return }
         historyStore.retitle(url, title)
         historyVersion += 1
     }
