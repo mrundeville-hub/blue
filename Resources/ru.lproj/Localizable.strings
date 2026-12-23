@@ -49,7 +49,7 @@
 "5 minutes" = "5 минут";
 "7 days" = "7 дней";
 "A backdrop in any color" = "Фон любого цвета";
-"A button on YouTube, Vimeo and others: voice-over and subtitles in your language. Pressing it sends the video's address to Yandex." = "Кнопка на YouTube, Vimeo и других сайтах: озвучка и субтитры на вашем языке. По нажатию адрес видео уходит Яндексу.";
+"A button in the address bar when a video plays on YouTube, Vimeo and others: voice-over and subtitles in your language. Pressing it sends the video's address to Yandex." = "Кнопка в строке адреса, когда играет видео на YouTube, Vimeo и других сайтах: озвучка и субтитры на вашем языке. По нажатию адрес видео уходит Яндексу.";
 "A click in a sign-in field lists what's saved for the site." = "По щелчку в поле входа появляется список сохранённого для сайта.";
 "A click into an empty field of a form lists what fits; the whole form is filled from the one you pick." = "По щелчку в пустое поле формы появляется список подходящего; выберите, и заполнится вся форма.";
 "A file saved with Export Snippets." = "Файл, сохранённый через Export Snippets.";
@@ -984,6 +984,12 @@
 "Translate" = "Перевести";
 "Translate Page" = "Перевести страницу";
 "Translate videos" = "Переводить видео";
+"Translate Video" = "Перевести видео";
+"Keep the translator ready" = "Держать переводчик наготове";
+"Keep the Translator Ready" = "Держать переводчик наготове";
+"Its own button stands on every video from the start. While a page of such a site is open, that takes one more process and tens of megabytes." = "Его собственная кнопка сразу есть на каждом видео. Пока открыта страница такого сайта, это ещё один процесс и десятки мегабайт.";
+"The button that translates this video is in the address bar" = "Кнопка перевода этого видео — в строке адреса";
+"There's no video here that Blue can translate" = "Здесь нет видео, которое Blue может перевести";
 "Tree" = "Дерево";
 "Try" = "Попробовать";
 "Try Again" = "Попробовать снова";

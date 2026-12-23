@@ -105,6 +105,7 @@ struct SamesameApp: App {
                 Divider()
                 Button("Capture") { page?.startCapture() }.shortcut(.capture)
                 Button("Float Video") { page?.pictureInPicture() }.shortcut(.floatVideo)
+                if Prefs.translatesVideos { Button("Translate Video") { if let t = page?.selected { Task { await Extensions.shared.translateVideo(in: t) } } } }
                 Button(browser.selected?.muted == true ? "Unmute Tab" : "Mute Tab") { page?.toggleMute() }.shortcut(.muteTab)
                 Button("Hide Elements…") { if let t = page?.selected { ElementHider.start(t) } }.shortcut(.hideElements)
                 Button("Site Controls") {
@@ -709,6 +710,7 @@ struct CommandBar: View {
             ("Reader", { if let tab { Reader.toggle(tab, b) } }),
             ("Read Aloud", { if let tab { ReadAloud.toggle(tab, b) } }),
             ("Translate Page", { if let tab { Translate.toggle(tab, b) } }),
+            ("Translate Video", { if let tab { Task { await Extensions.shared.translateVideo(in: tab) } } }),
             ("Boost This Site", { b.editingBoost = true }),
             ("Watch This Page", { if let tab { Watching.start(tab, b) } }),
             (tab.map { $0.isPlain($0.url) } == true ? "Turn Blue's Changes Back On" : "Open Without Blue's Changes", { tab?.togglePlain() }),
@@ -963,6 +965,15 @@ struct AddressBar: View {
         }
         if tab.reader {
             BarButton(icon: "book-open-text-fill", help: L("Close Reader"), fg: fg) { Reader.toggle(tab, browser) }
+        }
+        if tab.offersTranslation {
+            BarButton(icon: "translate", help: L("Translate Video"), fg: fg) { Task { await Extensions.shared.translateVideo(in: tab) } }
+                .contextMenu { Button("Keep the Translator Ready") { UserDefaults.standard.set(true, forKey: Prefs.videosAlways); Extensions.shared.translateVideos(true) } }
+                .onAppear { // it used to stand on the video
+                    guard !UserDefaults.standard.bool(forKey: Prefs.videoHint) else { return }
+                    UserDefaults.standard.set(true, forKey: Prefs.videoHint)
+                    browser.show(L("The button that translates this video is in the address bar"))
+                }
         }
         if tab.isPlain(tab.url) {
             BarButton(icon: "eraser-fill", help: L("Turn Blue's Changes Back On"), fg: fg) { tab.togglePlain() }

@@ -402,7 +402,44 @@ import WebKit
     #expect(!has("https://example.com/") && !has("https://notyoutube.com/") && !has("https://youtube.com.evil.example/") && !has("about:blank"))
 }
 
-/// VOT=<youtube address>: the built-in video translation end to end — button, real click, answer from the translator.
+@MainActor extension AgentReachTests {
+    /// The translator isn't there until it is asked for, or always when the user wants that; and goes when no page needs it.
+    @Test func theTranslatorWaitsToBeAsked() async throws {
+        let was = Extensions.vot, always = UserDefaults.standard.object(forKey: Prefs.videosAlways)
+        Extensions.vot = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/vot").standardizedFileURL.path
+        let vot = Extensions.vot!, all = Extensions.shared
+        UserDefaults.standard.set(false, forKey: Prefs.videosAlways)
+        Extensions.shared.start(b)
+        let t = Samesame.Tab(url: nil), site = URL(string: "https://vimeo.com/1")!
+        b.add(t, select: true)
+        defer {
+            b.close(t)
+            all.dropVideos()
+            Extensions.vot = was
+            UserDefaults.standard.set(always, forKey: Prefs.videosAlways)
+        }
+        func go(_ html: String, _ url: URL) async throws { let n = t.commits; t.webView.loadHTMLString(html, baseURL: url); #expect(try await until { t.commits > n && !t.isLoading }) }
+        try await go("<title>V</title>", site)
+        #expect(t.hasVideos && !t.offersTranslation && all.contexts[vot] == nil) // nothing plays yet
+        t.hasMedia = true
+        #expect(t.offersTranslation && all.contexts[vot] == nil)
+        let asked = Task { await all.translateVideo(in: t) }
+        #expect(try await until { all.contexts[vot] != nil })
+        #expect(t.translatesVideos && !t.offersTranslation)
+        all.dropVideos()
+        #expect(all.contexts[vot] != nil)
+        try await go("<title>O</title>", URL(string: "https://example.com/")!)
+        await asked.value
+        #expect(!t.hasVideos && !t.translatesVideos)
+        all.dropVideos()
+        #expect(all.contexts[vot] == nil)
+        UserDefaults.standard.set(true, forKey: Prefs.videosAlways)
+        await all.video(site, in: t)
+        #expect(all.contexts[vot] != nil && !t.offersTranslation)
+    }
+}
+
+/// VOT=<youtube address>: the built-in video translation end to end: the address bar's button and an answer from the translator.
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["VOT"] != nil)) func videoTranslation() async throws {
     Extensions.vot = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/vot").standardizedFileURL.path
     let b = Browser(persist: false)
@@ -417,12 +454,9 @@ import WebKit
             if (!r) return null; const b = r.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2, innerWidth, r.dataset.status || r.parentElement.dataset.status || '', r.textContent, document.querySelector('video').volume] })()
             """)
     }
-    var spot: [Any]?
-    for _ in 0..<20 where spot == nil { try await Task.sleep(for: .milliseconds(500)); spot = await look("translate-button") as? [Any] }
-    let s = try #require(spot)
-    Input.mouse(.move, t.webView, x: s[0] as! Double, y: s[1] as! Double, width: s[2] as! Double)
-    try await Task.sleep(for: .milliseconds(300))
-    Input.mouse(.click, t.webView, x: s[0] as! Double, y: s[1] as! Double, width: s[2] as! Double)
+    for _ in 0..<40 where !t.hasMedia { Stage.hold(t); try await Task.sleep(for: .milliseconds(500)) }
+    #expect(Extensions.shared.contexts.isEmpty)
+    await Extensions.shared.translateVideo(in: t)
     var status = "", last: [Any] = []
     for _ in 0..<30 where status != "success" && status != "error" {
         Stage.hold(t)
