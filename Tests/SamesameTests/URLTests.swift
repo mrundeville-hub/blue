@@ -326,8 +326,8 @@ import SwiftUI
 /// In the serialized suite: it sets the shared agent settings and `Agent.browser`.
 extension AgentReachTests {
     @Test func acpAgentPermissions() async throws {
-        // Under the one name Blue starts.
-        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), script = dir.appending(path: "commandcode").path
+        // Under the one name Blue starts, and in the home folder like the real one: its sandbox can't read shared temporary files.
+        let dir = URL.cachesDirectory.appending(path: "blue-test-\(UUID())"), script = dir.appending(path: "commandcode").path
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "fake-acp.py"), to: URL(filePath: script))
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)

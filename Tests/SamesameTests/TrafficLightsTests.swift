@@ -23,9 +23,12 @@ private struct Lights: View {
     /// Left edge, and from the top of the window to the middle.
     func places() -> [CGPoint] { buttons.map { b in let p = b.convert(NSPoint(x: 0, y: b.bounds.midY), to: nil); return CGPoint(x: p.x, y: w.frame.height - p.y) } }
     let right = [16, 39, 62].map { CGPoint(x: $0, y: TrafficLights.center) }
-    let start = ContinuousClock.now
-    while places() != right, ContinuousClock.now - start < .seconds(5) { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(places() == right)
+    /// Counted in turns, not in seconds: other tests can hold the main thread for longer than any time limit.
+    func settled(_ ok: () -> Bool) async throws -> Bool {
+        for _ in 0..<250 { w.layoutIfNeeded(); if ok() { return true }; try await Task.sleep(for: .milliseconds(20)) }
+        return false
+    }
+    #expect(try await settled { places() == right }, "\(places())")
     var moved = 0
     let changes: [(String, () -> Void)] = [
         ("bar", { bar.frame = NSRect(x: 0, y: w.frame.height - 32, width: w.frame.width, height: 32) }),
@@ -46,8 +49,10 @@ private struct Lights: View {
         change()
         w.contentView?.superview?.needsLayout = true
         w.layoutIfNeeded()
+        let kept = { places() == right && buttons.allSatisfy { $0.isHidden != panel.shown } }
+        #expect(try await settled(kept), "\(name): \(places())")
         try await Task.sleep(for: .milliseconds(60))
-        #expect(places() == right && buttons.allSatisfy { $0.isHidden != panel.shown }, "\(name): \(places())")
+        #expect(kept(), "\(name), a moment later: \(places())")
     }
     #expect(moved < 60, "\(moved)") // AppKit and Blue don't push it back and forth
 }
