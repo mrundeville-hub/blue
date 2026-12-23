@@ -115,6 +115,12 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var lent: [String: String] = [:]
     /// Media muted from View → Mute Tab.
     var muted = false
+    /// What the page records (Recording.swift).
+    var microphone = WKMediaCaptureState.none
+    var camera = WKMediaCaptureState.none
+    /// Whether it shares the screen or a window (Concealed.swift).
+    var sharesScreen = false { didSet { if sharesScreen != oldValue { browser?.store.lookWhoShares() } } }
+    @ObservationIgnored private var screenWatch: ScreenWatch?
     /// Cut off from the network since an agent's script ran on the page (AgentSafety.swift).
     @ObservationIgnored var cutOff: WKContentRuleList?
     @ObservationIgnored var ended = false
@@ -183,10 +189,11 @@ final class Tab: NSObject, Identifiable {
             wv.observe(\.canGoForward) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
             wv.observe(\.themeColor) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
             wv.observe(\.underPageBackgroundColor) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
-        ]
+        ] + watchRecording(wv)
+        screenWatch = ScreenWatch(wv) { [weak self] in self?.sharesScreen = $0 }
         _webView = wv
         isLoaded = true
-        if muted { applyMute() }
+        applyMute()
         return wv
     }
 
@@ -304,11 +311,13 @@ final class Tab: NSObject, Identifiable {
         if let _webView, !agent, homeURL == nil || homeURL == url { asleep = _webView.interactionState }
         _webView?.stopLoading()
         observers = []
+        screenWatch = nil
         _webView = nil
         icon = icon?.first
         cutOff = nil
         isLoaded = false
         isLoading = false
+        (microphone, camera, sharesScreen) = (.none, .none, false)
         canGoBack = false
         canGoForward = false
         forgetMedia()
@@ -432,6 +441,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         commits += 1
+        applyMute() // another site may be muted, or not
         preferences = coming
         loads.forget()
         webView.pageZoom = Zoom.level(for: webView.url)
@@ -839,7 +849,7 @@ final class Browser {
     /// The page a tab is being dragged over: letting go opens it beside.
     var dropBeside: Tab.ID?
     var toast: String?
-    var peek: Tab?
+    var peek: Tab? { didSet { store.lookWhoShares() } }
     /// Where the next command-bar tab goes: set when the bar opens (⌘T inherits the current tab's).
     @ObservationIgnored var newTabProfile: Profile.ID?
     var newTabPrivate = false
@@ -1070,7 +1080,7 @@ final class Browser {
     /// ⌘J: the line under the page first, if the user likes it so, then the chat.
     func askAgentKey() {
         guard AI.level != .off else { return show(AI.offText) }
-        if UserDefaults.standard.bool(forKey: AI.lineKey), !chatShown, !chat.running {
+        if UserDefaults.standard.bool(forKey: AI.lineKey), !hidesPrivate, !chatShown, !chat.running {
             if !chat.items.isEmpty { newChat() }
             askLine = true
         } else { toggleChat(floating: false) }
@@ -1133,6 +1143,7 @@ final class Browser {
         guard let tab = peek else { return }
         peek = nil
         add(tab, select: true)
+        store.lookWhoShares()
     }
 
     /// ⌘, opens the settings window; ⌘Y history opens as a sidebar tab (reused if already open).

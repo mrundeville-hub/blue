@@ -23,13 +23,15 @@ extension View {
     /// A tab for VoiceOver: its name, whether it is the one on screen, and as actions what its buttons do, most of which
     /// come only under the pointer.
     func spoken(_ tab: Tab, _ browser: Browser, inside: Int = 0) -> some View {
-        let notes = [tab.isPrivate ? L("Private") : nil, browser.rowPartner(tab) == nil ? browser.partner(of: tab).map { L("Split View with \($0.displayTitle)") } : nil]
+        let right = browser.rowPartner(tab)
+        let notes = [tab.isPrivate ? L("Private") : nil, tab.recordingNow, right?.recordingNow, tab.isSiteMuted ? L("Site muted") : tab.muted ? L("Muted") : nil, right == nil ? browser.partner(of: tab).map { L("Split View with \($0.displayTitle)") } : nil]
         return accessibilityElement(children: .ignore)
-            .accessibilityLabel([tab.displayTitle, browser.rowPartner(tab)?.displayTitle].compactMap(\.self).joined(separator: ", "))
+            .accessibilityLabel([tab.displayTitle, right?.displayTitle].compactMap(\.self).joined(separator: ", "))
             .accessibilityValue(notes.compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(browser.isActive(tab) ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { browser.click(tab, []) }
             .accessibilityActions {
+                ForEach([tab, right].compactMap(\.self).filter(\.isRecording)) { t in Button(t.recordingAction) { t.toggleRecording() } }
                 if tab.isPlaying || tab.pausedByUs { Button(tab.isPlaying ? "Pause" : "Resume") { tab.toggleMedia() } }
                 if inside > 0 { Button(tab.collapsed ? "Show nested tabs" : "Hide nested tabs") { tab.collapsed.toggle(); browser.save() } }
                 Button("Close tab") { browser.close(tab, remove: true) }
@@ -79,6 +81,7 @@ struct Sidebar: View {
             }
 
             NowPlaying()
+            HiddenSign()
             AgentPill()
             if Updates.replaces, let r = Updates.shared.new { UpdateBar(version: r.version, stage: Updates.shared.ready != nil ? .ready : Updates.shared.checking ? .coming : .failed) }
 
@@ -129,6 +132,7 @@ struct FavoritesGrid: View {
                 Favicon(tab: tab, size: 18).unread(tab)
                     .frame(maxWidth: .infinity).frame(height: 34)
                     .sidebarChip(active: browser.isActive(tab), idle: 0.35)
+                    .overlay(alignment: .topTrailing) { RecordingMark(tab: tab, size: 11).padding(3) }
                     .overlay(alignment: .bottomTrailing) {
                         if partner != nil {
                             Icon("square-split-horizontal", size: 10).foregroundStyle(.secondary).padding(4)
@@ -203,21 +207,23 @@ struct TabRow: View {
             Favicon(tab: tab)
                 .overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
             if tab.isPrivate { Icon("eye-slash", size: 13).foregroundStyle(.secondary).tip(L("Private")) }
-            Title(tab.displayTitle)
+            Title(tab.displayTitle).concealed(browser.hides(tab))
                 .foregroundStyle(.primary)
             if let right {
                 // Split View pair shown as one row: "A | B".
                 Rectangle().fill(.secondary.opacity(0.4)).frame(width: 1, height: 14)
                 Favicon(tab: right)
-                Title(right.displayTitle)
+                Title(right.displayTitle).concealed(browser.hides(right))
             }
             if right == nil, let partner {
                 // Split partner sits in another section (e.g. a favorite): mark the row instead.
                 Icon("square-split-horizontal", size: 13).foregroundStyle(.secondary)
-                    .tip(L("Split View with \(partner.displayTitle)"))
+                    .tip(browser.hides(partner) ? L("Split View") : L("Split View with \(partner.displayTitle)"))
             }
             Spacer(minLength: 0)
-            if tab.isPlaying || tab.pausedByUs {
+            RecordingMark(tab: tab)
+            if let right { RecordingMark(tab: right) }
+            if !tab.isRecording, tab.isPlaying || tab.pausedByUs {
                 Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 14) }
                     .tip(tab.isPlaying ? L("Pause") : L("Resume"))
             }
@@ -252,7 +258,7 @@ struct TabRow: View {
         .tabPreview(tab)
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
-        .draggable(tab.id.uuidString) { Text(tab.displayTitle).padding(6) }
+        .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
         .dropTabs { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
         .spoken(tab, browser, inside: inside)
     }
@@ -297,6 +303,11 @@ struct TabMenu: View {
             Button("Back to Pinned URL") { browser.resetToHome(tab) }
         }
         Divider()
+        if !tab.isInternal, tab.url?.host() != nil {
+            Button(tab.muted ? "Unmute Tab" : "Mute Tab") { browser.toggleMute(tab) }
+            Button(tab.isSiteMuted ? "Unmute Site" : "Mute Site") { browser.toggleSiteMute(tab) }
+            Divider()
+        }
         if tab.kind != .today, tab.isLoaded {
             Button("Unload") { browser.close(tab) } // keep it in the sidebar, free its memory
         }
@@ -426,7 +437,7 @@ struct FolderRow: View {
                         .onSubmit { commit() }
                         .onChange(of: focused) { if !focused { commit() } }
                 } else {
-                    Title(folder.name)
+                    Title(folder.name).concealed(browser.hidesPrivate)
                 }
                 Spacer(minLength: 0)
                 if let n = folder.items?.filter({ !$0.read }).count, n > 0 { Text("\(n)").font(.caption).monospacedDigit() }
@@ -529,6 +540,7 @@ struct DownloadsIcon: View {
 
 /// Hover card: rest the pointer on a tab and its title and site show beside it.
 struct TabPreview: ViewModifier {
+    @Environment(Browser.self) private var browser
     let tab: Tab
     var edge = Edge.trailing
     @State private var shown = false
@@ -539,7 +551,7 @@ struct TabPreview: ViewModifier {
     /// Opens after a rest on the tab; stays while the pointer travels into the card (its Play/Pause is clickable).
     private func update() {
         pending?.cancel()
-        let want = overTab || overCard
+        let want = (overTab || overCard) && !browser.hides(tab)
         guard want != shown else { return }
         pending = Task {
             try? await Task.sleep(for: .milliseconds(want ? 650 : 250))

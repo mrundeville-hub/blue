@@ -86,6 +86,7 @@ struct ChatView: View {
             } else { conversation(chat) }
             composer(chat)
         }
+        .overlay { if browser.hidesPrivate { EmptyNote(icon: "eye-slash", title: "The chat is hidden").frame(maxHeight: .infinity).background(.background, in: .rect(cornerRadius: Look().corners)) } } // over it: what is being typed stays
         .font(.system(size: 13.5))
         .environment(\.openURL, OpenURLAction { url in // links open here, not in the default browser
             guard url.scheme?.hasPrefix("http") == true else { return .discarded }

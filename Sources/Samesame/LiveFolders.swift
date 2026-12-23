@@ -175,13 +175,13 @@ struct FeedRow: View {
     var body: some View {
         HStack(spacing: 8) {
             AgentMark(size: 7).opacity(item.read ? 0 : 1).frame(width: 16)
-            Title(item.title).foregroundStyle(item.read ? .secondary : .primary)
+            Title(item.title).foregroundStyle(item.read ? .secondary : .primary).concealed(browser.hidesPrivate)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8).frame(height: 28)
         .contentShape(.rect)
         .onTapGesture { browser.open(item, in: folder) }
-        .help(item.title)
+        .help(browser.hidesPrivate ? "" : item.title)
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityAction { browser.open(item, in: folder) }
     }
 }

@@ -171,7 +171,7 @@ extension Browser {
             guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true else { return }
             let c = UNMutableNotificationContent()
             (c.title, c.body) = ("Blue", String(text.prefix(200)))
-            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "agent question", content: c, trigger: nil))
+            try? await UNUserNotificationCenter.current().add(Notify.request("agent question", c))
         }
     }
 
@@ -184,7 +184,7 @@ extension Browser {
             c.title = L("\(h.agent) needs you")
             c.body = "\(Agent.place(h.tab)): \(h.reason)"
             c.userInfo = ["handoff": h.id.uuidString]
-            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: h.id.uuidString, content: c, trigger: nil))
+            try? await UNUserNotificationCenter.current().add(Notify.request(h.id.uuidString, c))
         }
     }
 }

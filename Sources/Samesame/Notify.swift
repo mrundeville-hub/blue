@@ -108,7 +108,7 @@ enum Notify {
         content.sound = .default
         content.threadIdentifier = host
         content.userInfo = ["tab": tab.id.uuidString, "id": id]
-        deliver(UNNotificationRequest(identifier: name(id, tag, host), content: content, trigger: nil))
+        deliver(request(name(id, tag, host), content))
     }
 
     /// A tag replaces the site's earlier notification with the same tag, as on the web.

@@ -124,7 +124,7 @@ enum Web {
     /// The stores in use whose data outlives a quit.
     static var lasting: [(Profile.ID?, WKWebsiteDataStore)] { [(nil, .default())] + stores.map { ($0.key, $0.value) } }
 
-    static func resetPrivate() { privateStore = nil }
+    static func resetPrivate() { privateStore = nil; SiteControls.mutedInPrivate = [:] }
 
     /// Profiles deleted since the start.
     private(set) static var gone: Set<Profile.ID> = []
