@@ -1403,3 +1403,15 @@
 "Dragged %@" = "Перетащил %@";
 "drag “%@” onto “%@”" = "перетащить «%@» на «%@»";
 "drag “%@” by %@ pixels" = "перетащить «%@» на %@ пикс.";
+"your tabs" = "ваших вкладках";
+"rearranging" = "перестановка";
+"Rearranging your tabs" = "Раскладывает вкладки";
+"Rearranged your tabs" = "Разложил вкладки";
+"rearrange your tabs like this. Undo, above Today's tabs, takes it back" = "разложить ваши вкладки так. «Отменить» над вкладками «Сегодня» вернёт всё назад";
+"New folder “%@”:" = "Новая папка «%@»:";
+"To the folder “%@”:" = "В папку «%@»:";
+"The folder “%@” becomes “%@”" = "Папка «%@» станет «%@»";
+"Pin:" = "Закрепить:";
+"No longer pinned:" = "Открепить:";
+"Aside, into the archive:" = "Убрать в архив:";
+"In this order:" = "В таком порядке:";

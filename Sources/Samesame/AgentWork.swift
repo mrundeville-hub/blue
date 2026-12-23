@@ -48,6 +48,7 @@ extension Agent {
         case "scroll": L("Scrolling")
         case "download": L("Saving a file")
         case "upload": L("Giving the page a file")
+        case "arrange": L("Rearranging your tabs")
         case "tabs": L("Looking at the open tabs")
         case "show": L("Showing the tab")
         case "close": L("Closing the tab")

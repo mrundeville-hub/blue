@@ -28,6 +28,7 @@ struct AgentStep: Identifiable {
         case "fill": none ? L("Filled in a form") : L("Filled in: \(what)")
         case "sign_in": L("Signed in")
         case "download": none ? L("Saved a file") : L("Saved a file: \(what)")
+        case "arrange": L("Rearranged your tabs")
         case "drag": L("Dragged \(what)")
         case "upload": L("Gave the page a file: \(what)")
         case "handoff": none ? L("Left the page to you") : L("Left the page to you: \(what)")
@@ -45,7 +46,7 @@ enum Journal {
     /// 0: nothing is kept.
     static var days: Int { UserDefaults.standard.object(forKey: daysKey) as? Int ?? 90 }
     private static let reads: Set = ["snapshot", "text", "screenshot", "scroll"]
-    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download", "drag"]
+    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download", "drag", "arrange"]
     /// The page a conversation read last: looking at it again isn't a new step.
     static var lastRead: [String: String] = [:]
 

@@ -313,6 +313,7 @@ struct AgentsSettings: View {
         case "pay": L("paying")
         case "script": L("running scripts")
         case "download": L("saving files")
+        case "arrange": L("rearranging")
         case "upload": L("giving it files from your Mac")
         case "paste": L("pasting your clipboard")
         case "carry": L("bringing things from other sites")

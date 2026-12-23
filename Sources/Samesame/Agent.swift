@@ -283,7 +283,7 @@ enum Agent {
     /// Every agent call goes through here: noted in the journal, whatever becomes of it.
     static func gated(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
         if tool != "open" { await wake(args) }
-        let tab = tool == "open" ? nil : try? target(args), step = await Journal.step(tool, args, on: tab)
+        let tab = ["open", "arrange"].contains(tool) ? nil : try? target(args), step = await Journal.step(tool, args, on: tab)
         // In the user's own tab too a file that comes of this is asked about.
         if let tab, !tab.agent, acts.contains(tool), tool != "download" { tab.saving = Saving(by: caller) }
         defer { if let tab, !tab.agent, let s = tab.saving, s.download == nil { (s.end, tab.saving) = ("it gave no file", nil) } }
@@ -310,7 +310,7 @@ enum Agent {
     /// The approval rule, then the tool.
     private static func pass(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
         var args = args
-        let step = doing(tool, args), tab = ["open", "run", "tabs", "session_list", "session_stop", "every", "memory", "remember"].contains(tool) ? nil : args["tab"] == nil ? browser?.selected : try? target(args)
+        let step = doing(tool, args), tab = ["open", "run", "tabs", "session_list", "session_stop", "every", "memory", "remember", "arrange"].contains(tool) ? nil : args["tab"] == nil ? browser?.selected : try? target(args)
         try checkLevel(tool, on: tab)
         if tool == "eval", !scripts { throw AgentError("The user has turned agents' scripts off. Use snapshot, text, click and type.") }
         // A control named by its text becomes a ref first, so what the user approves is what gets clicked.
@@ -323,7 +323,7 @@ enum Agent {
         guard !mute.contains(session) else { throw AgentError("no tools here: answer from the text you were given") }
         if tool == "every" { return (try await Routines.add(args["when"] as? String ?? "", args["task"] as? String ?? "", watch: args["watch"] as? Bool == true), nil) }
         if CLI.notes.contains(tool) { return (try await notes(tool, args), nil) }
-        if acts.contains(tool), let browser, (browser.tasks + browser.store.windows.map(\.chat)).contains(where: { $0.readOnly && $0.id.uuidString == session }) {
+        if acts.contains(tool) || tool == "arrange", let browser, (browser.tasks + browser.store.windows.map(\.chat)).contains(where: { $0.readOnly && $0.id.uuidString == session }) {
             throw AgentError("this task only reads: open pages by their address")
         }
         if let url = args["url"] as? String, let host = URL(string: url.contains("://") ? url : "https://" + url)?.host() { try refuseClosed(host) }
@@ -421,7 +421,8 @@ enum Agent {
         case "tabs":
             let open = browser.tabs.filter { !$0.isPrivate && !isClosed($0.url?.host() ?? "") }
             let lines = open.map { t in
-                "\(t.num)\(browser.isShown(t) ? "*" : "")\(t.agent ? " [agent]" : "") \(t.displayTitle) — \(shortAddress(t))"
+                let place = t.agent ? " [agent]" : t.kind == .favorite ? " [favorite]" : t.kind == .today ? "" : browser.folders.first { $0.id == t.folder }.map { " [in \(browser.path($0))]" } ?? " [pinned]"
+                return "\(t.num)\(browser.isShown(t) ? "*" : "")\(place) \(t.displayTitle) — \(shortAddress(t))"
             }
             // Titles name letters and papers: from here on it knows something of the user's.
             for t in open where !t.agent { if let h = t.url?.host() { carried[session, default: .init()].from.insert(registrable(h)) } }
@@ -554,6 +555,8 @@ enum Agent {
             return (try await Exec.run(try string("code")), nil)
         case "task":
             return (try await task(try string("task"), session: args["session"] as? String) { _ in }, nil)
+        case "arrange":
+            return (try await arrange(args, in: browser), nil)
         case "session_list":
             let lines = browser.tasks.filter { $0.givenBy == session }.map { "\($0.key) \($0.running ? "running" : "done") — \($0.title.prefix(60))" }
             return (lines.isEmpty ? "no tasks yet" : lines.joined(separator: "\n"), nil)

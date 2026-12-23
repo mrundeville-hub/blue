@@ -7,8 +7,9 @@ enum CLI {
     }
 
     static let tools: [Tool] = [
-        Tool(name: "tabs", about: "List open tabs: number, * = on screen, [agent] = yours, title, URL. Work in the user's tabs only when they ask you to; reading one asks them first. Private tabs aren't listed.", params: [], required: []),
+        Tool(name: "tabs", about: "List open tabs: number, * = on screen, [agent] = yours, [pinned], [favorite] or [in a folder], title, URL. Work in the user's tabs only when they ask you to; reading one asks them first. Private tabs aren't listed.", params: [], required: []),
         Tool(name: "open", about: "Open a URL (or search text) in a new agent tab of yours, in the background. Answers with the page's buttons, fields and first links as soon as it is readable: no snapshot needed. To read it, add read=true (all its text) or query (the lines with those words) instead of calling text after. Clicks and typing in your own tabs need no approval, except sending, deleting and the like. Paying, ordering and subscribing are never possible: leave them to the user with handoff.", params: ["url", "read", "query", "background"], required: ["url"]),
+        Tool(name: "arrange", about: "Put the user's own tabs in order when they ask for it, all in one call: folders {name: [tab numbers]} (made if there is none; tabs in one are pinned), rename {folder: new name}, pin, unpin and archive (put aside, never deleted) with lists of tab numbers, order: these tabs one after another. The user sees the whole plan once and can undo it.", params: ["folders", "rename", "pin", "unpin", "archive", "order"], required: []),
         Tool(name: "navigate", about: "Load a URL (or search text) in a tab (default: active tab). Answers with the page's controls; read and query as in open.", params: ["url", "tab", "read", "query"], required: ["url"]),
         Tool(name: "back", about: "Go back in a tab's history.", params: ["tab"], required: []),
         Tool(name: "show", about: "Give a tab to the user and bring it to front (it stops being yours). Only when they asked to see it.", params: ["tab"], required: ["tab"]),
@@ -38,7 +39,7 @@ enum CLI {
         Tool(name: "eval", about: "Run JavaScript on the page's DOM and return the value (isolated: the page's own variables aren't visible). It can't use the network, and the page stays offline until you navigate again. The user reads and approves each one: to read a page use text or snapshot (it shows field values). Plain expressions work like the console; use `return` for multi-statement or `await` code.", params: ["code", "tab"], required: ["code"]),
     ]
 
-    static let types = ["tab": "integer", "background": "boolean", "read": "boolean", "submit": "boolean", "fields": "object", "files": "array", "seconds": "number", "from": "integer", "accept": "boolean", "watch": "boolean"]
+    static let types = ["tab": "integer", "background": "boolean", "read": "boolean", "submit": "boolean", "fields": "object", "files": "array", "folders": "object", "rename": "object", "pin": "array", "unpin": "array", "archive": "array", "order": "array", "seconds": "number", "from": "integer", "accept": "boolean", "watch": "boolean"]
 
     static func isCommand(_ s: String) -> Bool { ["mcp", "help", "exec", "session", "setup", "remove", "skills", "filters"].contains(s) || tools.contains { $0.name == s } }
 
@@ -238,7 +239,7 @@ enum CLI {
         exit(0)
     }
 
-    static func property(_ p: String) -> [String: Any] { types[p] == "array" ? ["type": "array", "items": ["type": "string"]] : ["type": types[p] ?? "string"] }
+    static func property(_ p: String) -> [String: Any] { types[p] == "array" ? ["type": "array", "items": ["type": p == "files" ? "string" : "integer"]] : ["type": types[p] ?? "string"] }
 
     private static func schema(_ t: Tool) -> [String: Any] {
         var props: [String: Any] = [:]
