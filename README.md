@@ -61,6 +61,21 @@ Blue looks for a new version once a week and replaces itself when you quit; at o
 
 `blue --help` lists the tools. What each program may do is in Settings → Agents.
 
+## Extensions
+
+Blue runs web extensions through WebKit, which lacks some of what extensions from the Chrome Web Store expect. Many of them don't work. These six were each run in Blue's code on a test page on macOS 27, on December 24, 2026:
+
+| Extension | Result |
+|---|---|
+| Dark Reader 4.9.138 | Works: the page turns dark and its popup opens. |
+| uBlock Origin Lite 2026.1223.54 | Works: three ad and tracking scripts were blocked, two ordinary ones loaded, and its popup opens. |
+| Vimium 2.4.2 | Doesn't work: its background part stops at a page event WebKit doesn't have, so its keys do nothing. |
+| LanguageTool 11.5.0 | Doesn't work: it stops at a kind of storage WebKit doesn't have and marks no mistakes. |
+| Bitwarden 2026.11.2 | Doesn't work: its background part stops at start and its popup stays empty. |
+| 1Password 8.12.50.20 | Doesn't work: it needs notifications WebKit doesn't give extensions, and its popup stays empty. |
+
+Not tried: the settings of the two that work, their use over days, updates, and any other extension.
+
 ## Build
 
 Needs Xcode 26.
