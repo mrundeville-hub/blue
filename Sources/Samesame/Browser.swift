@@ -871,6 +871,7 @@ final class Browser {
                 if KeptSignIns.stale { Task { await KeptSignIns.keep() } } // in case Blue never gets to quit properly
                 Extensions.shared.dropVideos()
                 Updates.shared.regularly()
+                AdBlock.regularly()
                 self?.tidyAgents()
                 self?.tidyTasks()
                 ChatHistory.tidy()

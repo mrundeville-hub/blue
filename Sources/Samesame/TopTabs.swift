@@ -103,7 +103,7 @@ private struct TopTab: View {
         .contextMenu { TabMenu(tab: tab) }
         .draggable(tab.id.uuidString) { Text(tab.displayTitle).padding(6) }
         .dropTabs(.before) { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
-        .accessibilityElement(children: .contain).accessibilityLabel(tab.displayTitle)
+        .spoken(tab, browser)
     }
 }
 

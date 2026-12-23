@@ -275,6 +275,16 @@ enum AdBlock {
         update()
     }
 
+    private static var next = Date.now + 6 * 3600
+    static func isDue(_ now: Date = .now) -> Bool { now > next && UserDefaults.standard.object(forKey: "adblock") as? Bool ?? true }
+
+    /// From the app's minute timer: Blue may stay open for weeks. Only lists that got old are fetched.
+    static func regularly() {
+        guard isDue() else { return }
+        next = .now + 6 * 3600
+        update()
+    }
+
     /// Fetches lists older than four days, and compiles if anything changed.
     @discardableResult static func update(force: Bool = false) -> Task<Void, Never> {
         let before = updating

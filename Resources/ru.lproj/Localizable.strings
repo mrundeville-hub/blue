@@ -1360,3 +1360,6 @@
 "Start page for new tabs" = "Стартовая страница для новых вкладок";
 "The field with your sites, tabs and tasks on a page of its own, not over the one you're on. Without open tabs it is there anyway." = "Строка поиска, ваши сайты, вкладки и задачи на отдельной странице, а не поверх текущей. Когда ни одна вкладка не открыта, она видна и так.";
 "Start Page" = "Стартовая страница";
+"Today" = "Сегодня";
+"Expanded" = "Развёрнута";
+"Collapsed" = "Свёрнута";

@@ -20,6 +20,22 @@ struct SidebarChip: ViewModifier {
 }
 
 extension View {
+    /// A tab for VoiceOver: its name, whether it is the one on screen, and as actions what its buttons do, most of which
+    /// come only under the pointer.
+    func spoken(_ tab: Tab, _ browser: Browser, inside: Int = 0) -> some View {
+        let notes = [tab.isPrivate ? L("Private") : nil, browser.rowPartner(tab) == nil ? browser.partner(of: tab).map { L("Split View with \($0.displayTitle)") } : nil]
+        return accessibilityElement(children: .ignore)
+            .accessibilityLabel([tab.displayTitle, browser.rowPartner(tab)?.displayTitle].compactMap(\.self).joined(separator: ", "))
+            .accessibilityValue(notes.compactMap(\.self).joined(separator: ", "))
+            .accessibilityAddTraits(browser.isActive(tab) ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { browser.click(tab, []) }
+            .accessibilityActions {
+                if tab.isPlaying || tab.pausedByUs { Button(tab.isPlaying ? "Pause" : "Resume") { tab.toggleMedia() } }
+                if inside > 0 { Button(tab.collapsed ? "Show nested tabs" : "Hide nested tabs") { tab.collapsed.toggle(); browser.save() } }
+                Button("Close tab") { browser.close(tab, remove: true) }
+            }
+    }
+
     func sidebarChip(active: Bool, idle: Double = 0) -> some View { modifier(SidebarChip(active: active, idle: idle)) }
 }
 
@@ -124,6 +140,7 @@ struct FavoritesGrid: View {
                     .contextMenu { TabMenu(tab: tab) }
                     .draggable(tab.id.uuidString)
                     .dropTabs(.before) { browser.move($0, before: tab.id, kind: .favorite) }
+                    .spoken(tab, browser)
             }
         }
         // Empty grid still accepts drops so the first favorite can be dragged in.
@@ -159,6 +176,14 @@ struct TodayDivider: View {
         .contentShape(.rect)
         .dropTabs { browser.move($0, before: nil, kind: .pinned) }
         .contextMenu { Button("New Folder") { browser.newFolder() } }
+        // Its buttons come only under the pointer.
+        .accessibilityElement(children: .ignore).accessibilityLabel("Today")
+        .accessibilityActions {
+            if let undo = browser.undoTidy { Button("Undo", action: undo) }
+            else if browser.today.count >= 4, Prefs.on(Browse.tabs), AI.level != .off { Button("Tidy") { Task { await browser.tidyTabs() } } }
+            if !browser.today.isEmpty { Button("Clear") { browser.clearToday() } }
+            Button("New Folder") { browser.newFolder() }
+        }
     }
 }
 
@@ -229,6 +254,7 @@ struct TabRow: View {
         .contextMenu { TabMenu(tab: tab) }
         .draggable(tab.id.uuidString) { Text(tab.displayTitle).padding(6) }
         .dropTabs { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
+        .spoken(tab, browser, inside: inside)
     }
 }
 
@@ -311,6 +337,7 @@ struct ArchiveList: View {
                         .padding(.horizontal, 8).frame(height: 32)
                         .hoverRow()
                         .onTapGesture { browser.unarchive(item) }
+                        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityAction { browser.unarchive(item) }
                     }
                 }
             }
@@ -420,6 +447,9 @@ struct FolderRow: View {
                 Button("Delete Folder") { browser.deleteFolder(folder.id) }
             }
             .dropTabs(.into) { browser.move($0, before: nil, kind: .pinned, folder: folder.id) }
+            .accessibilityElement(children: renaming ? .contain : .combine).accessibilityAddTraits(renaming ? [] : .isButton)
+            .accessibilityValue(renaming ? "" : folder.open ? L("Expanded") : L("Collapsed"))
+            .accessibilityAction { browser.updateFolder(folder.id) { $0.open.toggle() } }
             .popover(isPresented: $choosing, arrowEdge: .trailing) {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 4), count: 6), spacing: 4) {
                     ForEach(Icon.forFolders, id: \.self) { name in
