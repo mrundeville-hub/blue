@@ -45,15 +45,15 @@ extension Tab {
 
 extension Browser {
     /// Does `then` to the tabs with nothing unfinished on them: at once where nobody typed, else once the page has
-    /// answered and `still` holds. A page that hangs doesn't answer, and stays.
-    func unlessUnfinished(_ list: [Tab], still: @escaping @MainActor (Tab) -> Bool, _ then: @escaping @MainActor ([Tab]) -> Void) {
+    /// answered and `still` holds. A page that hangs doesn't answer, and stays. `stays`: said of one with text on it.
+    func unlessUnfinished(_ list: [Tab], still: @escaping @MainActor (Tab) -> Bool, stays: @escaping @MainActor () -> Void = {}, _ then: @escaping @MainActor ([Tab]) -> Void) {
         then(list.filter { $0.typed.isEmpty || $0.agent })
         for t in list where !t.typed.isEmpty && !t.agent && !t.isAskedForText {
             t.isAskedForText = true
             Task {
                 let unfinished = await t.hasUnfinishedText()
                 t.isAskedForText = false
-                if !unfinished, still(t) { then([t]) }
+                if unfinished { stays() } else if still(t) { then([t]) }
             }
         }
     }

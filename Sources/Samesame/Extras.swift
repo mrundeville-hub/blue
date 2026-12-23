@@ -107,9 +107,17 @@ enum Web {
 
     static func resetPrivate() { privateStore = nil }
 
+    /// Profiles deleted since the start.
+    private(set) static var gone: Set<Profile.ID> = []
+
     static func removeProfileData(_ id: Profile.ID) async {
+        gone.insert(id)
         stores[id] = nil
-        try? await WKWebsiteDataStore.remove(forIdentifier: id)
+        // WebKit refuses for some seconds after the last page closed. What is still there at quit goes at the next start.
+        for _ in 0..<15 {
+            if (try? await WKWebsiteDataStore.remove(forIdentifier: id)) != nil { return }
+            try? await Task.sleep(for: .seconds(1))
+        }
     }
 
     private static var boosts: [String: Boost] = [:]

@@ -38,6 +38,10 @@ final class HistoryStore {
             """, [url.absoluteString, url.host()?.lowercased() ?? "", title, now.timeIntervalSince1970, Self.key(url, title)])
     }
 
+    func retitle(_ url: URL, _ title: String) {
+        run("UPDATE visits SET title = ?2, key = ?3 WHERE url = ?1", [url.absoluteString, title, Self.key(url, title)])
+    }
+
     /// Imported visits: counts add up, the later time wins. Returns how many URLs were new.
     @discardableResult func merge(_ visits: [Visit]) -> Int {
         let before = count

@@ -67,11 +67,8 @@ struct Skill: Codable, Identifiable, Equatable {
 enum Routines {
     static let aboutKey = "aboutYou"
 
-    private static func read<T: Codable>(_ key: String) -> [T] { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([T].self, from: $0) } ?? [] }
-    private static func write<T: Codable>(_ v: [T], _ key: String) { UserDefaults.standard.set(v.isEmpty ? nil : try? JSONEncoder().encode(v), forKey: key) }
-
-    static var all: [Routine] { get { read("routines") } set { write(newValue, "routines") } }
-    static var skills: [Skill] { get { read("skills") } set { write(newValue, "skills") } }
+    static var all: [Routine] { get { Kept.value("routines") ?? [] } set { Kept.set(newValue.isEmpty ? nil : newValue, "routines") } }
+    static var skills: [Skill] { get { Kept.value("skills") ?? [] } set { Kept.set(newValue.isEmpty ? nil : newValue, "skills") } }
 
     /// From the minute timer. Each run is a task in the sidebar's list, under the same permissions as any other.
     static func runDue(_ browser: Browser, now: Date = .now) {

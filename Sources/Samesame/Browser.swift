@@ -155,7 +155,7 @@ final class Tab: NSObject, Identifiable {
         wv.navigationDelegate = self
         if agent { loads.watch(wv) }
         observers = [
-            wv.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
+            wv.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync(); self?.settle(.milliseconds(500), again: false) } },
             wv.observe(\.url) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
             wv.observe(\.isLoading) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
             wv.observe(\.estimatedProgress) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
@@ -174,13 +174,42 @@ final class Tab: NSObject, Identifiable {
         guard let wv = _webView else { return }
         if let t = wv.title, !t.isEmpty, t != title { title = t }
         let changed = wv.url != url || (wv.title.map { !$0.isEmpty && $0 != title } ?? false) || wv.isLoading != isLoading
-        if let u = wv.url, u != url, loadError == nil { url = u; lookAtTop(after: 0.5) }
+        if let u = wv.url, u != url, loadError == nil { url = u; lookAtTop(after: 0.5); settle(.seconds(2), again: true) }
         if wv.isLoading != isLoading { isLoading = wv.isLoading }
         if changed, browser?.extensionsOn == true { Extensions.shared.changed(self) }
         if wv.estimatedProgress != progress { progress = wv.estimatedProgress }
         if wv.canGoBack != canGoBack { canGoBack = wv.canGoBack }
         if wv.canGoForward != canGoForward { canGoForward = wv.canGoForward }
         pageColored(wv.themeColor ?? wv.underPageBackgroundColor)
+    }
+
+    /// The page history has last: its step in Back and Forward, its address, and when it got there.
+    @ObservationIgnored private var noted: (step: WKBackForwardListItem?, url: URL?, at: Date)?
+    @ObservationIgnored private var settling: Task<Void, Never>?
+
+    private func note(_ wv: WKWebView) {
+        noted = (wv.backForwardList.currentItem, wv.url, .now)
+        browser?.didVisit(self, title: wv.title ?? "") // `title` may still be the one of the page before
+    }
+
+    /// Sites that change their address without loading (their own script does, on Back too) are visits once the address has stood still
+    /// for a moment. Not when the step stays the same: maps and long pages rewrite it as you move. Titles come late, some after the page.
+    private func settle(_ wait: Duration, again: Bool) {
+        guard again || settling == nil else { return }
+        settling?.cancel()
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self else { return }
+            settling = nil
+            guard let wv = _webView, !wv.isLoading, let noted else { return } // still loading: `didFinish` notes it
+            if wv.backForwardList.currentItem !== noted.step, Self.place(wv.url) != Self.place(noted.url) { note(wv) }
+            else if wv.url == noted.url, noted.at.timeIntervalSinceNow > -10, let t = wv.title, !t.isEmpty { browser?.didTitle(self, t) }
+        }
+    }
+
+    /// "#notes" is a place on the page, "#inbox/42" a page of its own.
+    private static func place(_ url: URL?) -> String? {
+        url?.fragment()?.contains("/") == true ? url?.absoluteString : url?.absoluteString.split(separator: "#", maxSplits: 1).first.map(String.init)
     }
 
     func load(_ url: URL) {
@@ -384,11 +413,15 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        browser?.didVisit(self)
+        note(webView)
         if signIn != nil { Task { await signedIn() } }
         learnFavicon()
         lookAtTop(after: 0.2)
-        Task { try? await Task.sleep(for: .seconds(2)); lookAtTop(after: 0) } // apps draw themselves after loading
+        Task { // apps draw themselves after loading
+            try? await Task.sleep(for: .seconds(2))
+            lookAtTop(after: 0)
+            if let wv = _webView, !wv.isLoading, wv.title == "", loadError == nil { title = "" } // it has none: not the one of the page before
+        }
     }
 
     /// Sites whose icon isn't at /favicon.ico (or is added by script, or is tiny there): take it from the loaded page, a sharp one first.
@@ -542,9 +575,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             let answer = if let window { await panel.beginSheetModal(for: window) } else { panel.runModal() }
             guard answer == .OK, let url = panel.url else { return nil } // cancelled: no download
             UserDefaults.standard.set(url.deletingLastPathComponent().path(percentEncoded: false), forKey: Prefs.downloadsPath)
-            try? FileManager.default.removeItem(at: url) // the panel already confirmed replacing; WebKit won't overwrite
-            browser?.startDownload(download, file: url, from: self)
-            return url
+            return browser?.startDownload(download, file: url, from: self) ?? url
         }
         let name = (suggestedFilename as NSString).deletingPathExtension, ext = (suggestedFilename as NSString).pathExtension
         var dest = dir.appending(path: suggestedFilename)
@@ -676,10 +707,13 @@ struct Visit: Codable {
 }
 
 struct Archived: Codable, Identifiable {
-    var id: URL { url }
+    /// The same page in two profiles is two pages.
+    var id: String { "\(profile?.uuidString ?? "") \(url.absoluteString)" }
     var url: URL
     var title: String
     var date: Date
+    /// Optional, so archives saved before it still load.
+    var profile: Profile.ID?
 }
 
 struct Suggestion: Identifiable {
@@ -796,7 +830,7 @@ final class Browser {
     /// A just-created folder whose name field should open for editing.
     @ObservationIgnored var freshFolder: Folder.ID?
     private(set) var bookmarks: [Importer.Bookmark] { get { store.bookmarks } set { store.bookmarks = newValue } }
-    private var closed: [(url: URL, title: String)] { get { store.closed } set { store.closed = newValue } }
+    private var closed: [(url: URL, title: String, profile: Profile.ID?)] { get { store.closed } set { store.closed = newValue } }
 
     var selected: Tab? { little ?? tabs.first { $0.id == selectedID } }
     var favorites: [Tab] { tabs.filter { $0.kind == .favorite } }
@@ -863,13 +897,13 @@ final class Browser {
         adopt(chat)
     }
 
-    /// The main window, and with it the whole browser. `persist: false` (tests): no disk, no control socket.
-    init(persist: Bool = true) {
-        (store, id, little) = (Store(persist: persist), nil, nil)
+    /// The main window, and with it the whole browser. `persist: false` (tests): no disk, no control socket; with `dir`, its data is kept there.
+    init(persist: Bool = true, dir: URL? = nil) {
+        (store, id, little) = (Store(persist: persist, dir: dir), nil, nil)
         store.windows = [self]
-        guard persist else { return }
-        KeptSignIns.restore()
+        guard persist else { if dir != nil { restore() }; return }
         restore()
+        Task { await removeAbandoned(await WKWebsiteDataStore.allDataStoreIdentifiers) }
         adopt(chat)
         archiveStale()
         if tabs.isEmpty { commandBar = .newTab }
@@ -895,7 +929,7 @@ final class Browser {
                 self?.sleepIdleTabs()
                 self?.archiveStale()
                 TabCopies.keep(after: 4 * 3600)
-                if KeptSignIns.stale { Task { await KeptSignIns.keep() } } // in case Blue never gets to quit properly
+                if KeptSignIns.stale { Task { await KeptSignIns.keep { self?.isGone($0) == true } } } // in case Blue never gets to quit properly
                 Extensions.shared.dropVideos()
                 Updates.shared.regularly()
                 AdBlock.regularly()
@@ -1119,7 +1153,7 @@ final class Browser {
         unsplit(tab)
         if extensionsOn { Extensions.shared.closed(tab) }
         if tab.kind == .today || remove {
-            if let url = tab.url, !tab.isPrivate { closed.append((url, tab.title)) }
+            if let url = tab.url, !tab.isPrivate { closed.append((url, tab.title, tab.profile)) }
             liftNested(from: tab)
             tabs.removeAll { $0.id == tab.id }
             // Last private tab gone: drop the in-memory store, so the next private tab starts clean.
@@ -1133,7 +1167,7 @@ final class Browser {
 
     func reopenClosed() {
         guard let last = closed.popLast() else { return }
-        add(Tab(url: last.url, title: last.title), select: true)
+        add(Tab(url: last.url, title: last.title, profile: profile(last.profile)?.id), select: true) // a deleted profile's: the personal one
     }
 
     func cycle(_ step: Int) {
@@ -1303,7 +1337,20 @@ final class Browser {
         }
         profiles.removeAll { $0.id == id }
         write(profiles, to: "profiles.json")
+        KeptSignIns.stale = true // without its own
         Task { await Web.removeProfileData(id) }
+    }
+
+    /// No profile and no tab has it. Never said while a part of the list may be missing: one that couldn't be read now, or was put
+    /// aside before, had profiles whose sites must not be lost with it.
+    func isGone(_ id: Profile.ID) -> Bool {
+        guard let dir = store.dir, store.files["profiles.json"] == .whole, Kept.copies(of: dir.appending(path: "profiles.json")) == [] else { return false }
+        return profile(id) == nil && !tabs.contains { $0.profile == id }
+    }
+
+    /// Data of deleted profiles that WebKit still held on to when Blue quit.
+    func removeAbandoned(_ stores: [Profile.ID]) async {
+        for id in stores where isGone(id) { await Web.removeProfileData(id) }
     }
 
     // MARK: Boosts & downloads
@@ -1407,19 +1454,20 @@ final class Browser {
         unlessUnfinished(tabs.filter(stale), still: stale) { [self] in archiveTabs($0) }
     }
 
-    /// "Clear": archive every Today tab.
+    /// "Clear": archive every Today tab without unfinished text.
     func clearToday() {
-        let all = today
-        archiveTabs(all)
-        if all.contains(where: { $0.id == selectedID }) { selectedID = ordered.first { $0.isLoaded }?.id }
+        unlessUnfinished(today, still: { [self] t in today.contains { $0 === t } }, stays: { [self] in show(L("A tab with unfinished text stays")) }) { [self] list in
+            archiveTabs(list)
+            if list.contains(where: { $0.id == selectedID }) { selectedID = ordered.first { $0.isLoaded }?.id }
+        }
     }
 
     func archiveTabs(_ list: [Tab]) {
         guard !list.isEmpty else { return }
         list.forEach(unsplit)
         let ids = Set(list.map(\.id))
-        let entries = list.filter { !$0.isPrivate }.compactMap { t in t.url.map { Archived(url: $0, title: t.displayTitle, date: .now) } }
-        archive.removeAll { a in entries.contains { $0.url == a.url } }
+        let entries = list.filter { !$0.isPrivate }.compactMap { t in t.url.map { Archived(url: $0, title: t.displayTitle, date: .now, profile: t.profile) } }
+        archive.removeAll { a in entries.contains { $0.id == a.id } }
         archive.insert(contentsOf: entries, at: 0)
         archive = Array(archive.prefix(500))
         list.forEach(liftNested)
@@ -1429,9 +1477,9 @@ final class Browser {
     }
 
     func unarchive(_ item: Archived) {
-        archive.removeAll { $0.url == item.url }
+        archive.removeAll { $0.id == item.id }
         write(archive, to: "archive.json")
-        add(Tab(url: item.url, title: item.title), select: true)
+        add(Tab(url: item.url, title: item.title, profile: profile(item.profile)?.id), select: true)
     }
 
     // MARK: History & suggestions
@@ -1450,19 +1498,37 @@ final class Browser {
 
     func clearWebsiteData() async {
         KeptSignIns.forget()
-        for id in [nil] + profiles.map({ Optional($0.id) }) {
-            await Web.store(profile: id, isPrivate: false).removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-        }
+        await clear(WKWebsiteDataStore.allWebsiteDataTypes())
         show(L("Cookies and site data cleared"))
     }
 
-    func didVisit(_ tab: Tab) {
+    func clearCache() async {
+        await clear([WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache])
+        show(L("Cache cleared"))
+    }
+
+    /// In every profile.
+    private func clear(_ types: Set<String>) async {
+        for id in [nil] + profiles.map({ Optional($0.id) }) {
+            await Web.store(profile: id, isPrivate: false).removeData(ofTypes: types, modifiedSince: .distantPast)
+        }
+    }
+
+    func didVisit(_ tab: Tab, title: String? = nil) {
         guard !tab.isPrivate, let url = tab.url, ["http", "https"].contains(url.scheme) else { return }
-        historyStore.record(url, title: tab.title)
+        KeptSignIns.stale = true
+        guard !tab.agent else { return } // what agents open is in their journal
+        historyStore.record(url, title: title ?? tab.title)
         keepText(of: tab, at: url)
         historyVersion += 1
-        KeptSignIns.stale = true
         save()
+    }
+
+    /// The title of the page last visited there came, or changed at once.
+    func didTitle(_ tab: Tab, _ title: String) {
+        guard !tab.isPrivate, !tab.agent, let url = tab.url else { return }
+        historyStore.retitle(url, title)
+        historyVersion += 1
     }
 
     func suggestions(for query: String) -> [Suggestion] {
@@ -1518,7 +1584,12 @@ final class Browser {
     }
     struct SavedWindow: Codable { var id: UUID; var selected: Int?; var frame: String? }
     /// `selected` is the main window's; the others are in `windows`.
-    struct Session: Codable { var tabs: [SavedTab]; var selected: Int?; var folders: [Folder]?; var windows: [SavedWindow]? }
+    struct Session: Codable {
+        var tabs: [SavedTab]; var selected: Int?; var folders: [Folder]?; var windows: [SavedWindow]?
+        /// Every record was read (TabCopies.swift).
+        var whole = true
+        private enum CodingKeys: CodingKey { case tabs, selected, folders, windows }
+    }
 
     /// Tabs, history, bookmarks. Named for the app's first name on purpose, like the bundle id, the Keychain items and
     /// the "samesame://" pages: renaming any of them would leave the user's data behind.
@@ -1543,17 +1614,23 @@ final class Browser {
 
     private func restore() {
         // One-time move of the old history.json into history.db.
-        if let old = Self.read([Visit].self, from: "history.json") {
+        let old: [Visit] = load("history.json")
+        if !old.isEmpty, let dir = store.dir, store.files["history.json"] != .locked {
             historyStore.merge(old)
-            try? FileManager.default.removeItem(at: Self.dir.appending(path: "history.json"))
+            try? FileManager.default.removeItem(at: dir.appending(path: "history.json"))
         }
-        archive = Self.read([Archived].self, from: "archive.json") ?? []
-        bookmarks = Self.read([Importer.Bookmark].self, from: "bookmarks.json") ?? []
-        boosts = Self.read([String: Boost].self, from: "boosts.json") ?? [:]
-        profiles = Self.read([Profile].self, from: "profiles.json") ?? []
+        archive = load("archive.json")
+        bookmarks = load("bookmarks.json")
+        boosts = load("boosts.json")
+        profiles = load("profiles.json")
         restoreDownloads()
         Web.install(boosts: boosts)
-        guard let session = lastSession() else { return }
+        let session = lastSession()
+        if store.files.values.contains(where: { $0 == .damaged || $0 == .locked }) {
+            Task { try? await Task.sleep(for: .seconds(2)); if toast == nil { show(L("Some saved data was damaged. The file is kept in Blue's folder")) } }
+        }
+        if persist { KeptSignIns.restore { id in self.isGone(id) && session?.tabs.contains { $0.profile == id } != true } }
+        guard let session else { return }
         for saved in session.tabs {
             let tab = Tab(url: saved.url, title: saved.title, lazy: true, profile: saved.profile, num: saved.num)
             tab.kind = saved.kind ?? .today
@@ -1589,12 +1666,15 @@ final class Browser {
     }
 
     func write<T: Encodable & Sendable>(_ value: T, to file: String) {
-        guard persist else { return }
-        DiskWriter.shared.write(value, to: Self.dir.appending(path: file))
+        guard let dir = store.dir, store.files[file] != .locked else { return }
+        DiskWriter.shared.write(value, to: dir.appending(path: file))
     }
 
-    nonisolated static func read<T: Decodable>(_ type: T.Type, from file: String) -> T? {
-        (try? Data(contentsOf: dir.appending(path: file))).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    func load<T: Records>(_ file: String) -> T {
+        guard let dir = store.dir else { return T() }
+        let (records, state): (T, Kept.State) = Kept.open(dir.appending(path: file))
+        store.files[file] = state
+        return records
     }
 
     /// Is it a site, or something with a dot in it to look up ("node.js", "README.md", "3.14")? A site's name ends in an ending

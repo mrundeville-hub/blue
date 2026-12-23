@@ -125,3 +125,33 @@ extension AgentReachTests {
         #expect(try await until { t.url?.path == "/three" && !t.isLoading && !t.canGoBack })
     }
 }
+
+/// ⇧⌘T and the archive open a page signed in as it was.
+@MainActor @Test func closedTabsKeepTheirProfile() throws {
+    let b = Browser(persist: false)
+    b.addProfile()
+    let work = b.profiles[0].id, url = URL(string: "https://mail.example/")!
+    func open(_ profile: Profile.ID?) -> Samesame.Tab { let t = Samesame.Tab(url: url, lazy: true, profile: profile); b.add(t, select: false); return t }
+    b.shut(open(work))
+    b.reopenClosed()
+    #expect(b.tabs.map(\.profile) == [work])
+    b.archiveTabs(b.tabs + [open(nil)])
+    #expect(b.archive.count == 2) // the same page in two profiles
+    b.archiveTabs([open(work)])
+    #expect(b.archive.count == 2)
+    b.unarchive(try #require(b.archive.first { $0.profile == work }))
+    #expect(b.tabs.map(\.profile) == [work] && b.archive.map(\.profile) == [nil])
+    b.archiveTabs(b.tabs)
+    b.newWindow()
+    let w = b.store.windows[1], t = Samesame.Tab(url: url, lazy: true, profile: work)
+    w.add(t, select: false)
+    w.windowClosed()
+    #expect(b.store.closed.last?.profile == work)
+    b.deleteProfile(work) // gone: the personal one
+    b.unarchive(try #require(b.archive.first { $0.profile == work }))
+    b.reopenClosed()
+    #expect(b.tabs.map(\.profile) == [nil, nil])
+    // Saved before there was a profile in it.
+    let old = [Archived].read(Data(#"[{"url":"https://a.example/","title":"A","date":0}]"#.utf8))
+    #expect(old?.whole == true && old?.0.first?.title == "A" && old?.0.first?.profile == nil)
+}

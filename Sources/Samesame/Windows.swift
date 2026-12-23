@@ -9,6 +9,10 @@ import Network
 @Observable @MainActor
 final class Store {
     let persist: Bool
+    /// Where its data is; nil = nowhere.
+    let dir: URL?
+    /// How the files in it were read.
+    @ObservationIgnored var files: [String: Kept.State] = [:]
     var tabs: [Tab] = []
     var folders: [Folder] = []
     var profiles: [Profile] = []
@@ -33,19 +37,20 @@ final class Store {
     var frontID: UUID?
     var front: Browser { windows.first { $0.id == frontID } ?? windows[0] }
 
-    @ObservationIgnored lazy var historyStore = HistoryStore(path: persist ? Browser.dir.appending(path: "history.db").path : ":memory:")
+    @ObservationIgnored lazy var historyStore = HistoryStore(path: dir?.appending(path: "history.db").path ?? ":memory:")
     @ObservationIgnored var agentsRest: Task<Void, Never>?
     @ObservationIgnored var unclaimed: [Tab.ID: Handoff] = [:]
     var agentAllowedHosts: Set<String> = [] { didSet { if persist { UserDefaults.standard.set(agentAllowedHosts.sorted(), forKey: "agentAlways") } } }
     var agentNever: Set<String> = [] { didSet { if persist { UserDefaults.standard.set(agentNever.sorted(), forKey: "agentNever") } } }
-    @ObservationIgnored var closed: [(url: URL, title: String)] = []
+    @ObservationIgnored var closed: [(url: URL, title: String, profile: Profile.ID?)] = []
     @ObservationIgnored var network: NWPathMonitor?
     /// SwiftUI's way to open a window, handed over by the first one on screen; nil = the main window.
     @ObservationIgnored var openWindow: ((UUID?) -> Void)?
     @ObservationIgnored var quitting = false
 
-    init(persist: Bool) {
+    init(persist: Bool, dir: URL? = nil) {
         self.persist = persist
+        self.dir = dir ?? (persist ? Browser.dir : nil)
         guard persist else { return }
         agentAllowedHosts = Set(UserDefaults.standard.stringArray(forKey: "agentAlways") ?? [])
         agentNever = Set(UserDefaults.standard.stringArray(forKey: "agentNever") ?? [])
@@ -181,7 +186,7 @@ extension Browser {
         if extensionsOn { Extensions.shared.browser = self }
     }
 
-    /// The main window only hides. Another one goes for good: its tabs to the archive and to ⇧⌘T.
+    /// The main window only hides. Another one goes for good: its tabs to the archive and to ⇧⌘T, those with unfinished text to the main window.
     func windowClosed() {
         guard !store.quitting else { return }
         if store.front === self, let other = store.windows.last(where: { $0 !== self && $0.isOpen }) ?? store.windows.first(where: { $0 !== self }) { other.becameFront() }
@@ -191,9 +196,12 @@ extension Browser {
         selectedID = nil
         store.windows.removeAll { $0 === self }
         let own = tabs.filter { $0.windowID == id && $0.kind == .today && !$0.agent }
-        store.closed += own.reversed().compactMap { t in t.isPrivate ? nil : t.url.map { ($0, t.title) } }
-        archiveTabs(own)
-        if own.contains(where: \.isPrivate), !tabs.contains(where: \.isPrivate) { Web.resetPrivate() }
+        let main = store.windows[0]
+        main.unlessUnfinished(own, still: { t in !main.isShown(t) && main.today.contains { $0 === t } }, stays: { main.show(L("A page with unfinished text moved to this window")) }) { list in
+            main.store.closed += list.reversed().compactMap { t in t.isPrivate ? nil : t.url.map { ($0, t.title, t.profile) } }
+            main.archiveTabs(list)
+            if list.contains(where: \.isPrivate), !main.tabs.contains(where: \.isPrivate) { Web.resetPrivate() }
+        }
         for t in tabs where t.windowID == id { t.windowID = nil }
         for t in tabs where t.browser === self { t.browser = store.windows[0] }
         if chat.running { addTask(chat) } else if !tasks.contains(where: { $0 === chat }) { chat.rest() }

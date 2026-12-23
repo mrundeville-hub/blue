@@ -120,7 +120,7 @@ extension Browser {
                 made.append(f.id)
                 for n in g.tabs { if let t = tabs.first(where: { $0.num == n && $0.kind == .today }) { move(t.id, before: nil, kind: .pinned, folder: f.id) } }
             }
-            archiveTabs(extra)
+            unlessUnfinished(extra, still: { [self] t in !isShown(t) && today.contains { $0 === t } }) { [self] in archiveTabs($0) }
         }
         undoTidy = { [weak self] in
             guard let self else { return }

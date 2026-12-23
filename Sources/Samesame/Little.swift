@@ -124,7 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 b.save()
                 // Never longer than a moment: a quit must quit.
                 let late = Task { try? await Task.sleep(for: .seconds(3)); if !Task.isCancelled { sender.reply(toApplicationShouldTerminate: true) } }
-                await KeptSignIns.keep()
+                await KeptSignIns.keep { b.isGone($0) }
                 await b.pauseDownloads()
                 late.cancel()
                 sender.reply(toApplicationShouldTerminate: true)

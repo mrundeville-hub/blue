@@ -1373,3 +1373,7 @@
 "Open %@" = "Открыть «%@»";
 "Always open “%@” links of this site" = "Всегда открывать ссылки «%@» с этого сайта";
 "“%@” links" = "Ссылки «%@»";
+"Some saved data was damaged. The file is kept in Blue's folder" = "Часть сохранённых данных повреждена. Файл остался в папке Blue";
+"Blue couldn't read them from the Keychain, so changes here aren't kept. Quit Blue and open it again." = "Blue не смог прочитать их из Связки ключей, поэтому изменения здесь не сохраняются. Закройте Blue и откройте снова.";
+"A tab with unfinished text stays" = "Вкладка с недописанным текстом осталась";
+"A page with unfinished text moved to this window" = "Страница с недописанным текстом перешла в это окно";

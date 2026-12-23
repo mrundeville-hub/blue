@@ -195,21 +195,23 @@ enum KeptSignIns {
     /// Pages were opened since the last time.
     static var stale = false
 
-    /// Before the first page loads.
-    static func restore() {
+    /// Before the first page loads. `gone`: profiles that are no more; opening their stores would keep those from being removed.
+    static func restore(_ gone: (Profile.ID) -> Bool = { _ in false }) {
         guard Prefs.on(key), let kept = read() else { return }
-        for (profile, cookies) in kept {
+        for (profile, cookies) in kept where UUID(uuidString: profile).map(gone) != true {
             Web.store(profile: UUID(uuidString: profile), isPrivate: false).httpCookieStore.setCookies(cookies.compactMap(unpack)) {} // WebKit crashes without a handler
         }
     }
 
-    static func keep() async {
+    static func keep(_ gone: (Profile.ID) -> Bool = { _ in false }) async {
         stale = false
         guard Prefs.on(key) else { return forget() }
+        if FileManager.default.fileExists(atPath: file.path), (try? Data(contentsOf: file)) == nil { return } // not written over unread
         var kept = read() ?? [:] // a profile nobody opened this time keeps what it had
         for (profile, store) in Web.lasting {
             kept[profile?.uuidString ?? ""] = await store.httpCookieStore.allCookies().filter(\.isSessionOnly).compactMap(pack)
         }
+        kept = kept.filter { k in UUID(uuidString: k.key).map { gone($0) || Web.gone.contains($0) } != true }
         guard let data = try? PropertyListSerialization.data(fromPropertyList: kept, format: .binary, options: 0) else { return }
         try? data.write(to: file, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
@@ -218,7 +220,8 @@ enum KeptSignIns {
     static func forget() { try? FileManager.default.removeItem(at: file) }
 
     private static func read() -> [String: [[String: Any]]]? {
-        (try? Data(contentsOf: file)).flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [String: [[String: Any]]]
+        ((try? Data(contentsOf: file)).flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [String: Any])?
+            .compactMapValues { ($0 as? [Any])?.compactMap { $0 as? [String: Any] } }
     }
 
     static func pack(_ cookie: HTTPCookie) -> [String: Any]? {

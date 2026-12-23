@@ -30,7 +30,7 @@ final class Extensions: NSObject {
     private override init() {
         super.init()
         controller.delegate = self
-        entries = (UserDefaults.standard.data(forKey: "extensions")).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
+        entries = Kept.value("extensions") ?? []
     }
 
     func start(_ browser: Browser) {
@@ -161,7 +161,7 @@ final class Extensions: NSObject {
     }
 
     private func persist() {
-        UserDefaults.standard.set(try? JSONEncoder().encode(entries), forKey: "extensions")
+        Kept.set(entries, "extensions")
     }
 
     /// An app ("1Password for Safari.app") → the Safari web extension inside it.

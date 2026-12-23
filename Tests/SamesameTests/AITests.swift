@@ -114,13 +114,16 @@ extension AgentReachTests {
     @Test func notesNeedAYes() async throws {
         Agent.browser = b
         let subject = "Test \(UUID())"
-        defer { try? FileManager.default.removeItem(at: Memory.dir.appending(path: subject + ".md")) }
+        let dir = FileManager.default.temporaryDirectory.appending(path: "memory-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await Memory.$dir.withValue(dir) { () async throws in
         let no = await answer(.deny) { try await Agent.gated("remember", ["subject": subject, "fact": "likes blue"]).0 }
         #expect(no.0?.detail == "likes blue" && no.0?.canAlways == false && no.1.contains("doesn't want") && !Memory.all().contains { $0.subject == subject })
         #expect(await answer(.once) { try await Agent.gated("remember", ["subject": subject, "fact": "likes blue"]).0 }.1 == "noted")
         #expect(try await Agent.gated("memory", ["subject": subject]).0.contains("- likes blue"))
         #expect(Agent.carried[""]?.deep == ["your notes"])
         await #expect(throws: AgentError.self) { try await Agent.$session.withValue("outside X") { try await Agent.gated("memory", [:]) } }
+        }
         #expect(CLI.innerTools.contains { $0.name == "remember" } && !CLI.outerTools.contains { $0.name == "memory" })
     }
 

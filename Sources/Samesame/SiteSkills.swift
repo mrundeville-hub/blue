@@ -21,8 +21,8 @@ enum SiteSkills {
 
     /// The user's, over the ones that come with Blue.
     static var own: [SiteSkill] {
-        get { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([SiteSkill].self, from: $0) } ?? [] }
-        set { UserDefaults.standard.set(newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue), forKey: key) }
+        get { Kept.value(key) ?? [] }
+        set { Kept.set(newValue.isEmpty ? nil : newValue, key) }
     }
     static var off: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: offKey) ?? []) }

@@ -50,8 +50,8 @@ extension Agent {
     static let programsKey = "agentPrograms"
     /// Kept answers, by `Peer.key`.
     static var programs: [String: Grant] {
-        get { UserDefaults.standard.data(forKey: programsKey).flatMap { try? JSONDecoder().decode([String: Grant].self, from: $0) } ?? [:] }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: programsKey) }
+        get { Kept.value(programsKey) ?? [:] }
+        set { Kept.set(newValue, programsKey) }
     }
     /// Answers for this run of Blue, and questions still open.
     private(set) static var visitors: [String: Grant] = [:]

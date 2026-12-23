@@ -98,7 +98,8 @@ enum Autofill {
     static var wallet: Wallet = load() {
         didSet {
             guard wallet != oldValue, Bundle.main.bundleIdentifier == "app.samesame.browser" else { return } // not from tests
-            let data = [kSecValueData: (try? JSONEncoder().encode(wallet)) ?? Data()] as [CFString: Any]
+            guard !locked, let new = try? JSONEncoder().encode(wallet) else { wallet = oldValue; return }
+            let data = [kSecValueData: new] as [CFString: Any]
             if SecItemUpdate(item as CFDictionary, data as CFDictionary) == errSecItemNotFound { SecItemAdd(item.merging(data) { $1 } as CFDictionary, nil) }
             Web.reinstall()
         }
@@ -107,9 +108,30 @@ enum Autofill {
     private static func load() -> Wallet {
         guard Bundle.main.bundleIdentifier == "app.samesame.browser" else { return Wallet() }
         var out: CFTypeRef?
-        guard SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return Wallet() }
-        return (try? JSONDecoder().decode(Wallet.self, from: data)) ?? Wallet()
+        let status = SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &out)
+        let (wallet, locked) = open(status, out as? Data) { data in
+            // Beside it, under the data's own mark, so the same isn't put aside twice.
+            let mark = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+            let made = SecItemAdd(item.merging([kSecAttrAccount: "wallet.damaged." + mark, kSecValueData: data]) { $1 } as CFDictionary, nil)
+            return made == errSecSuccess || made == errSecDuplicateItem
+        }
+        self.locked = locked
+        return wallet
     }
+
+    /// The Keychain has a wallet that couldn't be read, or put aside where it is damaged: nothing is written over it until the next start.
+    private(set) static var locked = false
+
+    static func open(_ status: OSStatus, _ data: Data?, setAside: (Data) -> Bool) -> (Wallet, locked: Bool) {
+        struct Loose: Decodable { let people: [Maybe<Person>]?, cards: [Maybe<Card>]?, codes: [Maybe<CodeSource>]? }
+        guard status == errSecSuccess, let data else { return (Wallet(), status != errSecItemNotFound) }
+        guard let l = try? JSONDecoder().decode(Loose.self, from: data) else { return (Wallet(), !setAside(data)) }
+        let w = Wallet(people: l.people?.compactMap(\.value) ?? [], cards: l.cards?.compactMap(\.value) ?? [], codes: l.codes?.compactMap(\.value) ?? [])
+        let whole = w.people.count == l.people?.count ?? 0 && w.cards.count == l.cards?.count ?? 0 && w.codes.count == l.codes?.count ?? 0
+        return (w, !whole && !setAside(data))
+    }
+
+    static let lockedText = L("Blue couldn't read them from the Keychain, so changes here aren't kept. Quit Blue and open it again.")
 
     static var active: Bool { Prefs.on(on) && wallet != Wallet() }
 
@@ -244,6 +266,7 @@ struct AutofillSettings: View {
             } footer: {
                 Text("Kept in this Mac's Keychain. Cards ask for Touch ID, and their security code is never kept. Agents see none of it.").font(.caption).foregroundStyle(.secondary)
             }
+            if Autofill.locked { Text(Autofill.lockedText).foregroundStyle(.orange) }
             Section("You and Your Addresses") {
                 ForEach($wallet.people) { $p in
                     Removable(remove: { wallet.people.removeAll { $0.id == p.id } }) {
@@ -334,6 +357,7 @@ struct CodesSection: View {
                 TextField("Key", text: $secret, prompt: Text("Setup key, or an otpauth:// link").foregroundStyle(.tertiary)).labelsHidden().onSubmit(add)
                 Button("Add", action: add).disabled(site.isEmpty || secret.isEmpty)
             }
+            if Autofill.locked { Text(Autofill.lockedText).font(.callout).foregroundStyle(.orange) }
             if problem { Text("That isn't a setup key. Sites show it beside the QR code, as “enter this key by hand”.").font(.callout).foregroundStyle(.orange) }
         } header: { Text("One-Time Codes") } footer: {
             Text("The six digits sites ask for after the password. Blue puts them in when you click the field.").font(.caption).foregroundStyle(.secondary)
