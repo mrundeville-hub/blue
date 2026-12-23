@@ -66,7 +66,30 @@ swift test
 
 ## Privacy
 
-Blue has no accounts, no servers and no analytics. Your data stays in `~/Library/Application Support/Samesame`, WebKit's own storage and the Keychain. Video translation, when you turn it on for a video, uses Yandex's servers; an agent sends what it reads to the AI you chose.
+Blue has no accounts, no servers and no analytics. Your data stays in `~/Library/Application Support/Samesame`, WebKit's own storage and the Keychain.
+Besides the pages you open, Blue itself fetches these. It adds nothing about you to the requests:
+
+| What | From | When | Off |
+|---|---|---|---|
+| New versions | GitHub | once a week | Settings → About |
+| Ad blocking lists | EasyList, AdGuard, uBlock, Peter Lowe, and lists you add | every four days | Settings → Ad Blocker |
+| Site icons | the site itself, over https | when a tab, bookmark or history row shows one that isn't kept yet; small ones again after a month | Settings → Appearance, letters instead: then only open pages' own |
+| Fraudulent sites | WebKit's own check, as in Safari | when a page opens | Settings → Privacy |
+
+And these only when you use them:
+
+- **Search suggestions**: what you type goes to your search engine. Off until you turn them on.
+- **Live folders**: the feed or the GitHub list you added, every half hour.
+- **Link previews**: ⇧ over a link shows its address; only Space then fetches the page, without cookies.
+- **Password checkup**: the first five characters of each password's SHA-1 go to Have I Been Pwned, never the password or the site.
+- **Exchange rates** for a price you selected: open.er-api.com, once a day at most. The amount isn't sent.
+- **Extensions**: from the Chrome Web Store when you add one.
+- **Video translation**, when you turn it on for a video: Yandex's servers and the translator's own.
+- **Agents**: what an agent reads goes to the AI you chose. So do the titles, names and summaries in Settings → While You Browse, each with its own switch. With AI off nothing is sent.
+
+## Security
+
+Found a hole? Please don't open a public issue: use [Report a vulnerability](https://github.com/mrundeville-hub/blue/security/advisories/new) under the repository's Security tab. Only the maintainer sees it.
 
 ## License
 
