@@ -42,7 +42,7 @@ final class Store {
     @ObservationIgnored var unclaimed: [Tab.ID: Handoff] = [:]
     var agentAllowedHosts: Set<String> = [] { didSet { if persist { UserDefaults.standard.set(agentAllowedHosts.sorted(), forKey: "agentAlways") } } }
     var agentNever: Set<String> = [] { didSet { if persist { UserDefaults.standard.set(agentNever.sorted(), forKey: "agentNever") } } }
-    @ObservationIgnored var closed: [(url: URL, title: String)] = []
+    @ObservationIgnored var closed: [(url: URL, title: String, profile: Profile.ID?)] = []
     @ObservationIgnored var network: NWPathMonitor?
     /// SwiftUI's way to open a window, handed over by the first one on screen; nil = the main window.
     @ObservationIgnored var openWindow: ((UUID?) -> Void)?
@@ -177,7 +177,7 @@ extension Browser {
         selectedID = nil
         store.windows.removeAll { $0 === self }
         let own = tabs.filter { $0.windowID == id && $0.kind == .today && !$0.agent }
-        store.closed += own.reversed().compactMap { t in t.isPrivate ? nil : t.url.map { ($0, t.title) } }
+        store.closed += own.reversed().compactMap { t in t.isPrivate ? nil : t.url.map { ($0, t.title, t.profile) } }
         archiveTabs(own)
         if own.contains(where: \.isPrivate), !tabs.contains(where: \.isPrivate) { Web.resetPrivate() }
         for t in tabs where t.windowID == id { t.windowID = nil }

@@ -652,10 +652,13 @@ struct Visit: Codable {
 }
 
 struct Archived: Codable, Identifiable {
-    var id: URL { url }
+    /// The same page in two profiles is two pages.
+    var id: String { "\(profile?.uuidString ?? "") \(url.absoluteString)" }
     var url: URL
     var title: String
     var date: Date
+    /// Optional, so archives saved before it still load.
+    var profile: Profile.ID?
 }
 
 struct Suggestion: Identifiable {
@@ -770,7 +773,7 @@ final class Browser {
     /// A just-created folder whose name field should open for editing.
     @ObservationIgnored var freshFolder: Folder.ID?
     private(set) var bookmarks: [Importer.Bookmark] { get { store.bookmarks } set { store.bookmarks = newValue } }
-    private var closed: [(url: URL, title: String)] { get { store.closed } set { store.closed = newValue } }
+    private var closed: [(url: URL, title: String, profile: Profile.ID?)] { get { store.closed } set { store.closed = newValue } }
 
     var selected: Tab? { tabs.first { $0.id == selectedID } }
     var favorites: [Tab] { tabs.filter { $0.kind == .favorite } }
@@ -1087,7 +1090,7 @@ final class Browser {
         unsplit(tab)
         if extensionsOn { Extensions.shared.closed(tab) }
         if tab.kind == .today || remove {
-            if let url = tab.url, !tab.isPrivate { closed.append((url, tab.title)) }
+            if let url = tab.url, !tab.isPrivate { closed.append((url, tab.title, tab.profile)) }
             liftNested(from: tab)
             tabs.removeAll { $0.id == tab.id }
             // Last private tab gone: drop the in-memory store, so the next private tab starts clean.
@@ -1101,7 +1104,7 @@ final class Browser {
 
     func reopenClosed() {
         guard let last = closed.popLast() else { return }
-        add(Tab(url: last.url, title: last.title), select: true)
+        add(Tab(url: last.url, title: last.title, profile: profile(last.profile)?.id), select: true) // a deleted profile's: the personal one
     }
 
     func cycle(_ step: Int) {
@@ -1399,8 +1402,8 @@ final class Browser {
         guard !list.isEmpty else { return }
         list.forEach(unsplit)
         let ids = Set(list.map(\.id))
-        let entries = list.filter { !$0.isPrivate }.compactMap { t in t.url.map { Archived(url: $0, title: t.displayTitle, date: .now) } }
-        archive.removeAll { a in entries.contains { $0.url == a.url } }
+        let entries = list.filter { !$0.isPrivate }.compactMap { t in t.url.map { Archived(url: $0, title: t.displayTitle, date: .now, profile: t.profile) } }
+        archive.removeAll { a in entries.contains { $0.id == a.id } }
         archive.insert(contentsOf: entries, at: 0)
         archive = Array(archive.prefix(500))
         list.forEach(liftNested)
@@ -1410,9 +1413,9 @@ final class Browser {
     }
 
     func unarchive(_ item: Archived) {
-        archive.removeAll { $0.url == item.url }
+        archive.removeAll { $0.id == item.id }
         write(archive, to: "archive.json")
-        add(Tab(url: item.url, title: item.title), select: true)
+        add(Tab(url: item.url, title: item.title, profile: profile(item.profile)?.id), select: true)
     }
 
     // MARK: History & suggestions
