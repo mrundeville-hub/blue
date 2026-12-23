@@ -420,7 +420,9 @@ final class Favicons {
         if let icon = icons[host] { return icon }
         if requested.insert(host).inserted {
             Task.detached(priority: .utility) {
-                guard let data = await Self.fetch(host, ephemeral: ephemeral) else { return }
+                let kept = Self.kept(host)
+                if let kept { await self.keep(kept.data, host) }
+                guard kept?.enough != true, let data = await Self.fetch(host, ephemeral: ephemeral) else { return }
                 await self.keep(data, host)
             }
         }
@@ -476,7 +478,6 @@ final class Favicons {
 
     /// /favicon.ico; when that is missing, empty or tiny, the sharpest of the icons the site's home page declares.
     nonisolated private static func fetch(_ host: String, ephemeral: Bool) async -> Data? {
-        if let data = try? Data(contentsOf: dir.appending(path: host)), look(at: data) != nil { return data }
         guard let root = URL(string: "https://\(host)/") else { return nil }
         var data = await download(root.appending(path: "favicon.ico"), ephemeral: ephemeral)
         var best = data.flatMap { look(at: $0)?.1 } ?? 0
@@ -490,6 +491,17 @@ final class Favicons {
         if let data, !ephemeral { store(data, host) }
         return data
     }
+
+    /// The icon on disk, and whether to leave it at that: a small one is asked for again once a month, the site may have a sharp one by now.
+    nonisolated private static func kept(_ host: String) -> (data: Data, enough: Bool)? {
+        let file = dir.appending(path: host)
+        guard let data = try? Data(contentsOf: file), let (_, pixels) = look(at: data) else { return nil }
+        let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        return (data, pixels >= sharp || date > max(lookedOnlyInOnePlace, .now - 30 * 86400))
+    }
+
+    /// Icons kept before 0.2.36 came from /favicon.ico alone.
+    nonisolated private static let lookedOnlyInOnePlace = Date(timeIntervalSince1970: 1_798_030_800)
 
     nonisolated private static func session(_ ephemeral: Bool) -> URLSession { ephemeral ? URLSession(configuration: .ephemeral) : .shared }
 

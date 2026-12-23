@@ -175,7 +175,7 @@ struct FeedRow: View {
     var body: some View {
         HStack(spacing: 8) {
             AgentMark(size: 7).opacity(item.read ? 0 : 1).frame(width: 16)
-            Text(item.title).lineLimit(1).foregroundStyle(item.read ? .secondary : .primary)
+            Title(item.title).foregroundStyle(item.read ? .secondary : .primary)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8).frame(height: 28)

@@ -36,7 +36,7 @@ struct Sidebar: View {
             Label { Text("New tab") } icon: { Icon("plus", size: 15) }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8).frame(height: look.rowHeight)
-                .hoverChip()
+                .hoverChip(active: browser.commandBar == .newTab)
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
     }
@@ -178,13 +178,13 @@ struct TabRow: View {
             Favicon(url: tab.faviconURL, ephemeral: tab.isPrivate)
                 .overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
             if tab.isPrivate { Icon("eye-slash", size: 13).foregroundStyle(.secondary).tip(L("Private")) }
-            Text(tab.displayTitle).lineLimit(1)
+            Title(tab.displayTitle)
                 .foregroundStyle(.primary)
             if let right {
                 // Split View pair shown as one row: "A | B".
                 Rectangle().fill(.secondary.opacity(0.4)).frame(width: 1, height: 14)
                 Favicon(url: right.faviconURL)
-                Text(right.displayTitle).lineLimit(1)
+                Title(right.displayTitle)
             }
             if right == nil, let partner {
                 // Split partner sits in another section (e.g. a favorite): mark the row instead.
@@ -396,7 +396,7 @@ struct FolderRow: View {
                         .onSubmit { commit() }
                         .onChange(of: focused) { if !focused { commit() } }
                 } else {
-                    Text(folder.name).lineLimit(1)
+                    Title(folder.name)
                 }
                 Spacer(minLength: 0)
                 if let n = folder.items?.filter({ !$0.read }).count, n > 0 { Text("\(n)").font(.caption).monospacedDigit() }

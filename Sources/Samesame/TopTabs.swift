@@ -83,7 +83,7 @@ private struct TopTab: View {
             if let partner { Favicon(url: partner.faviconURL, ephemeral: partner.isPrivate) }
             if width != nil {
                 if tab.isPrivate { Icon("eye-slash", size: 12).foregroundStyle(.secondary) }
-                Text(tab.displayTitle).lineLimit(1)
+                Title(tab.displayTitle)
                 Spacer(minLength: 0)
                 if tab.isPlaying || tab.pausedByUs {
                     Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 13) }

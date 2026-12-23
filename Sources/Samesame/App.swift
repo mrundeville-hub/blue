@@ -368,6 +368,7 @@ struct Pane: View {
     let tab: Tab
     let split: Bool
     @State private var revealBar = false
+    @Environment(\.colorScheme) private var scheme
     @AppStorage("pageCorners") private var corners = 10.0
     @AppStorage(Prefs.bookmarksBar) private var bookmarksBar = false
 
@@ -377,6 +378,10 @@ struct Pane: View {
         VStack(spacing: 0) {
             if !browser.focusMode { AddressBar(tab: tab, split: split).zIndex(1) } // its tooltips hang over the page
             if bookmarksBar, !browser.focusMode, !split { BookmarksBar(tab: tab) }
+            if !browser.focusMode, !tab.isInternal, tab.loadError == nil {
+                // Where the bar ends and a scrolled page begins.
+                Rectangle().fill((AddressBar.paint(tab, scheme).dark ? Color.white : .black).opacity(0.1)).frame(height: 0.5).padding(.bottom, -0.5).zIndex(1)
+            }
             if tab.isInternal {
                 Group {
                     if tab.url == Tab.historyURL { HistoryView() } else if tab.url == Tab.bookmarksURL { BookmarksView() } else if tab.url == Tab.journalURL { JournalView() } else { SettingsView() }
@@ -569,6 +574,7 @@ struct CommandBar: View {
                         let typed = text.trimmingCharacters(in: .whitespaces).lowercased()
                         highlighted = !typed.isEmpty && first?.hasPrefix(typed) == true || !Self.answers(browser, text).isEmpty ? 1 : 0
                         if splitting { highlighted = text.isEmpty ? 1 : 0 } // no commands here, only pages
+                        else if text.isEmpty { highlighted = atRest }
                     }
                     .padding(.trailing, commands ? 110 : 0)
                     .overlay(alignment: .trailing) {
@@ -623,7 +629,7 @@ struct CommandBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
         .onChange(of: browser.commandBar, initial: true) {
             text = browser.commandBar == .edit ? browser.selected?.url?.absoluteString ?? "" : ""
-            highlighted = browser.commandBar == .split ? 1 : 0
+            highlighted = browser.commandBar == .split ? 1 : atRest
             focused = true
             // On the bar's first frame the field may not be in the window yet and the request is lost
             // (the page keeps the keyboard): ask again on the next pass.
@@ -631,8 +637,11 @@ struct CommandBar: View {
         }
     }
 
+    /// Before anything is typed: the tab you were in last, one ↩ away.
+    private var atRest: Int { browser.commandBar == .newTab && browser.startSuggestions().first?.tab != nil ? 1 : 0 }
+
     private func act(_ on: Bool) {
-        (acting, text, searches, highlighted) = (on, "", [], on ? 1 : 0)
+        (acting, text, searches, highlighted) = (on, "", [], on ? 1 : atRest)
         focused = true
     }
 
@@ -991,7 +1000,6 @@ struct BookmarksBar: View {
         .buttonStyle(.plain).font(.system(size: 12))
         .frame(height: 28)
         .background(color)
-        .overlay(alignment: .bottom) { Rectangle().fill(.primary.opacity(0.08)).frame(height: 0.5) }
         .environment(\.colorScheme, dark ? .dark : .light) // the bar goes with the page, not the window
     }
 

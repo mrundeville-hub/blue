@@ -25,10 +25,27 @@ struct Lit: ButtonStyle {
     }
 }
 
+/// A tab's name: one too long for its row fades out at the end, so more of it is seen than with "…".
+struct Title: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(text).lineLimit(1)
+            Text(text).lineLimit(1).hidden().frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) { Text(text).lineLimit(1).fixedSize() }
+                .mask { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 24) } }
+        }
+        .layoutPriority(1) // before the empty space beside it
+    }
+}
+
 /// A sidebar row that isn't a tab lights up like one.
 private struct HoverChip: ViewModifier {
+    let active: Bool
     @State private var hover = false
-    func body(content: Self.Content) -> some View { content.sidebarChip(active: false, idle: hover ? 0.35 : 0).contentShape(.rect).onHover { hover = $0 } }
+    func body(content: Self.Content) -> some View { content.sidebarChip(active: active, idle: hover ? 0.35 : 0).contentShape(.rect).onHover { hover = $0 } }
 }
 
 /// A row in a list on a plain background.
@@ -49,7 +66,7 @@ private struct Panel<S: Shape>: ViewModifier {
 
 extension View {
     func panel(_ shape: some Shape, shadow: CGFloat = 10) -> some View { modifier(Panel(shape: shape, shadow: shadow)) }
-    func hoverChip() -> some View { modifier(HoverChip()) }
+    func hoverChip(active: Bool = false) -> some View { modifier(HoverChip(active: active)) }
     func hoverRow() -> some View { modifier(HoverRow()) }
 }
 
