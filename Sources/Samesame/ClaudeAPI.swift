@@ -25,6 +25,8 @@ enum ClaudeAPI {
             "tools": tools,
             "messages": messages,
             "output_config": ["effort": choice.effort.isEmpty ? "medium" : choice.effort],
+            // A long conversation is summed up by the API itself. Cutting old turns here would spoil the signed thoughts after them.
+            "context_management": ["edits": [["type": "compact_20260112"]]],
             // Caches the conversation prefix, so each agent step only pays full price for what's new.
             "cache_control": ["type": "ephemeral"],
         ]
@@ -36,7 +38,7 @@ enum ClaudeAPI {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue(key, forHTTPHeaderField: "x-api-key")
         request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
-        request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
+        request.setValue("server-side-fallback-2026-07-01,compact-2026-01-12", forHTTPHeaderField: "anthropic-beta")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -78,6 +80,7 @@ enum ClaudeAPI {
                 case "text_delta": add("text"); return d["text"] as? String
                 case "thinking_delta": add("thinking")
                 case "signature_delta": add("signature")
+                case "compaction_delta": blocks[blocks.count - 1].merge(d.filter { $0.key != "type" }) { $1 }
                 case "input_json_delta": input += d["partial_json"] as? String ?? ""
                 default: break
                 }
@@ -99,6 +102,16 @@ enum ClaudeAPI {
             let last = blocks.lastIndex { $0["type"] as? String == "fallback" } ?? 0
             return blocks.enumerated().filter { i, b in i >= last || !["thinking", "redacted_thinking", "tool_use"].contains(b["type"] as? String) }.map(\.element)
         }
+    }
+
+    /// The answer joins the conversation. What came before a summary in it is no longer sent: the API wouldn't read it.
+    static func add(_ content: [[String: Any]], to messages: inout [[String: Any]]) {
+        var content = content
+        if let i = content.lastIndex(where: { $0["type"] as? String == "compaction" && $0["content"] is String }) {
+            content.removeFirst(i)
+            messages = []
+        }
+        messages.append(["role": "assistant", "content": content])
     }
 
     /// The browser tools (same as the CLI / MCP server) as API tool definitions.

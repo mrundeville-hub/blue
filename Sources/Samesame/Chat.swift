@@ -49,7 +49,7 @@ final class ChatSession {
     }
     enum Answer { case once, always, look, deny, never }
 
-    @ObservationIgnored private var messages: [[String: Any]] = [] // API conversation, append-only
+    @ObservationIgnored private var messages: [[String: Any]] = [] // API conversation, append-only (ClaudeAPI.add)
     @ObservationIgnored private var apiTask: Task<Void, Never>?
     @ObservationIgnored private var acp: ACPAgent?
     static let backendKey = "agentBackend", acpCommandKey = "acpCommand"
@@ -193,7 +193,7 @@ final class ChatSession {
                     items.removeAll { $0.role == .assistant && $0.text.isEmpty }
                     try Task.checkCancellation()
                     let content = reply["content"] as? [[String: Any]] ?? []
-                    messages.append(["role": "assistant", "content": content])
+                    ClaudeAPI.add(content, to: &messages)
                     switch reply["stop_reason"] as? String {
                     case "tool_use":
                         var results: [[String: Any]] = []

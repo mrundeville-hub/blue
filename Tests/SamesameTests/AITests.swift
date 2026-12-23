@@ -180,6 +180,29 @@ extension AgentReachTests {
     }
 }
 
+/// A summary the API made takes the place of everything before it; the tool call after it keeps its thoughts and its result.
+@MainActor @Test func longChatsAreSummedUp() throws {
+    var r = ClaudeAPI.Reply()
+    for l in [#"{"type":"content_block_start","index":0,"content_block":{"type":"compaction","content":null}}"#,
+              #"{"type":"content_block_delta","index":0,"delta":{"type":"compaction_delta","content":"So far: a table"}}"#, #"{"type":"content_block_stop","index":0}"#,
+              #"{"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":"","signature":"sig"}}"#, #"{"type":"content_block_stop","index":1}"#,
+              #"{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"t9","name":"tabs","input":{}}}"#, #"{"type":"content_block_stop","index":2}"#] {
+        #expect(try r.take(JSONSerialization.jsonObject(with: Data(l.utf8)) as! [String: Any]) == nil)
+    }
+    let old: [[String: Any]] = [["role": "user", "content": "long"], ["role": "assistant", "content": "ago"], ["role": "user", "content": "now"]]
+    var messages = old
+    ClaudeAPI.add(r.content, to: &messages)
+    let kept = try #require(messages.first?["content"] as? [[String: Any]])
+    #expect(messages.count == 1 && messages[0]["role"] as? String == "assistant")
+    #expect(kept.map { $0["type"] as? String } == ["compaction", "thinking", "tool_use"] && kept[0]["content"] as? String == "So far: a table")
+    // No summary came of it, or none was needed: nothing is left out.
+    for content in [[["type": "compaction", "content": NSNull()], ["type": "text", "text": "Hi"]], [["type": "text", "text": "Hi"]]] as [[[String: Any]]] {
+        messages = old
+        ClaudeAPI.add(content, to: &messages)
+        #expect(messages.count == 4)
+    }
+}
+
 /// A streamed answer comes together as if it had come whole.
 @MainActor @Test func apiStream() throws {
     var r = ClaudeAPI.Reply(), text: [String] = []
