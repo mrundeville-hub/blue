@@ -85,6 +85,7 @@ enum Sock {
             }
             writeLine(client, box.value)
         }
+        close(client)
     }
 }
 
@@ -103,7 +104,7 @@ enum Agent {
             guard let req = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                   let tool = req["tool"] as? String else { throw AgentError("bad request") }
             let args = req["args"] as? [String: Any] ?? [:]
-            guard UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true else {
+            guard peer.own || UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true else { // the switch is for other programs
                 throw AgentError("Agents are turned off in Blue → Settings → Agents.")
             }
             guard AI.level != .off else { throw AgentError(AI.offText) }
@@ -394,8 +395,8 @@ enum Agent {
 
     static func run(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
         guard let browser else { throw AgentError("browser not ready") }
-        func string(_ key: String) throws -> String {
         try Task.checkCancellation()
+        func string(_ key: String) throws -> String {
             guard let v = args[key] as? String, !v.isEmpty else { throw AgentError("missing '\(key)'") }
             return v
         }
@@ -597,8 +598,8 @@ enum Agent {
     /// A page can leave a promise pending forever (e.g. media in a hidden tab); don't hang the agent.
     /// Or freeze in a confirm(): then the call ends at once and the dialog is reported instead.
     private static func timed(_ seconds: Double = 30, in t: Tab, _ op: @escaping @MainActor () async throws -> String) async throws -> String {
-        let id = UUID()
         try Task.checkCancellation() // everything done in a page comes through here, or through `Input`
+        let id = UUID()
         return try await withCheckedThrowingContinuation { cont in
             let call = Call(cont) { t.onDialog[id] = nil }
             t.onDialog[id] = { call.finish(.failure(AgentError("the page opened a dialog"))) }

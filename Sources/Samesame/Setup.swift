@@ -56,12 +56,16 @@ enum Setup {
 
     private static func codex() {
         let path = home + "/.codex/config.toml"
-        var config = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-        config = stripCodexBlock(config) + codexBlock
+        guard let config = codexConfig(path) else { return print("codex: couldn't read ~/.codex/config.toml, so nothing was changed. Is it yours, and is it UTF-8 text?") }
         write(config, to: path)
         forgetCodexSkill()
         write(skill, to: home + "/.agents/skills/blue/SKILL.md")
         print("codex: [mcp_servers.blue] in ~/.codex/config.toml + skill ~/.agents/skills/blue")
+    }
+
+    /// The settings with our server in them; nil when there are some that can't be read: they stay as they are.
+    static func codexConfig(_ path: String) -> String? {
+        do { return stripCodexBlock(try String(contentsOfFile: path, encoding: .utf8)) + codexBlock } catch CocoaError.fileReadNoSuchFile { return codexBlock } catch { return nil }
     }
 
     private static func removeCodex() {

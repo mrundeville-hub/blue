@@ -149,7 +149,14 @@ extension AgentReachTests {
         }
         #expect(try inside("echo works") == "works")
         for dir in ["$HOME", "$HOME/Library/Application Support/Samesame", "$HOME/.ssh"] { #expect(try inside("ls \"\(dir)\"") == "", "\(dir)") }
-        #expect(try inside("cat \(#filePath)").isEmpty)
+        // A file of the user's, wherever this repository lies.
+        let own = URL(filePath: home).appending(path: "Library/Caches/blue-probe-\(UUID())"), shared = URL(filePath: NSTemporaryDirectory()).appending(path: "blue-probe-\(UUID())")
+        defer { for f in [own, shared] { try? FileManager.default.removeItem(at: f) } }
+        for f in [own, shared] {
+            try Data("mine".utf8).write(to: f)
+            #expect(try inside("cat \(f.path)").isEmpty, "\(f.path)")
+        }
+        #expect(try inside("cat /private/tmp/blue-probe-*; echo x > $TMPDIR/probe && cat $TMPDIR/probe && rm $TMPDIR/probe") == "x") // a temporary folder of its own
         #expect(try inside("touch \"$HOME/.blue-probe\"; echo x > \"$HOME/.commandcode/settings.json.blue\"; ls -d \"$HOME/.blue-probe\"").isEmpty)
         #expect(!FileManager.default.fileExists(atPath: home + "/.blue-probe"))
         #expect(try inside("echo $MY_SECRET_TOKEN$DATABASE_URL").isEmpty)

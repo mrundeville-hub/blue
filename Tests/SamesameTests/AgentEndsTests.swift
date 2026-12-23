@@ -81,4 +81,23 @@ extension AgentReachTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(try await count() == 0)
     }
+
+    @Test func theSwitchIsForOtherPrograms() async throws {
+        Agent.browser = b
+        UserDefaults.standard.set(false, forKey: Agent.enabledKey)
+        defer { UserDefaults.standard.removeObject(forKey: Agent.enabledKey) }
+        let call = #"{"tool":"tabs","args":{}}"#
+        #expect(await Agent.handle(call, from: Peer(own: true)).contains(#""ok":true"#))
+        #expect(await Agent.handle(call, from: Peer(name: "Other", short: "Other", path: "/x")).contains("turned off"))
+    }
+}
+
+@Test func codexSettingsThatCantBeRead() throws {
+    let path = NSTemporaryDirectory() + "codex-\(UUID()).toml"
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    #expect(Setup.codexConfig(path)?.contains("[mcp_servers.blue]") == true) // none yet
+    try "model = \"x\"\n".write(toFile: path, atomically: true, encoding: .utf8)
+    #expect(Setup.codexConfig(path)?.hasPrefix("model = \"x\"\n") == true)
+    try Data([0x6D, 0xFF, 0xFE]).write(to: URL(filePath: path))
+    #expect(Setup.codexConfig(path) == nil)
 }

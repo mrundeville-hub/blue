@@ -154,10 +154,13 @@ enum Sandbox {
         command.matches(of: /'([^']*)'|"([^"]*)"|(\S+)/).map { String($0.1 ?? $0.2 ?? $0.3 ?? "") }
     }
 
+    /// The agent's own temporary folder; macOS empties it like the rest.
+    static let temp = "/private" + NSTemporaryDirectory().replacing(/^\/private/, with: "") + "blue-agent" // as the sandbox sees it, links followed
+
     static func profile(_ command: String, home: String = NSHomeDirectory(), app: String = Bundle.main.bundlePath, socket: String = Sock.path) -> String {
         func q(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
         func real(_ s: String) -> String { URL(filePath: s).resolvingSymlinksInPath().path }
-        let own = names(command).flatMap { n in [".\(n)", ".config/\(n)", ".cache/\(n)", ".local/share/\(n)", ".local/state/\(n)", "Library/Application Support/\(n)", "Library/Caches/\(n)"] }
+        let own = [temp] + names(command).flatMap { n in [".\(n)", ".config/\(n)", ".cache/\(n)", ".local/share/\(n)", ".local/state/\(n)", "Library/Application Support/\(n)", "Library/Caches/\(n)"] }
             .map { home + "/" + $0 } + [ChatSession.workDir.path]
         // Where programs live, and a script the command names.
         let programs = [".local/bin", ".local/lib", ".nvm", ".bun", ".npm", ".npm-global", ".volta", ".deno", ".cargo/bin"].map { home + "/" + $0 }
@@ -167,7 +170,8 @@ enum Sandbox {
         return """
         (version 1)
         (allow default)
-        (deny file-read-data (subpath "/Users") (subpath "/Volumes"))
+        ; the shared temporary folders hold other apps' files: the agent has one of its own (`temp`)
+        (deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders"))
         (allow file-read-data \(paths(own + programs)))
         (deny file-write*)
         (allow file-write* \(paths(own)) (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/dev"))
@@ -187,8 +191,9 @@ enum Sandbox {
         let own = names(command).map { $0.uppercased().replacingOccurrences(of: "-", with: "_").filter { $0.isLetter || $0.isNumber || $0 == "_" } + "*" }
         let keep = (["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_*", "TMPDIR", "TERM", "TZ", "PWD", "SHLVL", "_", "__CF*", "XDG_*", "NODE_EXTRA_CA_CERTS",
                      "SSL_CERT_*", "NVM_DIR", "NVM_BIN", "BUN_INSTALL", "VOLTA_HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"] + own).joined(separator: "|")
-        return ["-lc", "for v in ${(k)parameters[(R)*export*]}; do case $v in (\(keep)) ;; (*) unset \"$v\" 2>/dev/null ;; esac; done; exec /usr/bin/sandbox-exec -p \"$1\" " + command,
-                "blue", profile(command)]
+        try? FileManager.default.createDirectory(atPath: temp, withIntermediateDirectories: true)
+        return ["-lc", "for v in ${(k)parameters[(R)*export*]}; do case $v in (\(keep)) ;; (*) unset \"$v\" 2>/dev/null ;; esac; done; export TMPDIR=\"$2\"; exec /usr/bin/sandbox-exec -p \"$1\" " + command,
+                "blue", profile(command), temp]
     }
 }
 
