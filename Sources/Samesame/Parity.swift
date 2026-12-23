@@ -84,7 +84,7 @@ extension Browser {
         guard let tab = tab ?? selected else { return }
         tab.muted.toggle()
         tab.applyMute()
-        show(tab.muted ? L("Tab muted") : L("Tab unmuted"))
+        show(tab.muted ? L("Tab muted") : tab.isSiteMuted ? L("\(Self.boostHost(tab.url) ?? "") is muted") : L("Tab unmuted"))
     }
 
     // MARK: Developer
@@ -172,7 +172,8 @@ extension Browser {
 @MainActor
 enum SiteControls {
     /// Per-site switches: each is a list of hosts in UserDefaults (without "www.").
-    enum Switch: String { case adblockOff = "siteAdblockOff", pipOff = "sitePiPOff", developer = "siteDeveloperMode", plain = "sitePlain" }
+    enum Switch: String { case adblockOff = "siteAdblockOff", pipOff = "sitePiPOff", developer = "siteDeveloperMode", plain = "sitePlain", muted = "siteMuted" }
+    static var mutedInPrivate: [String: Bool] = [:]
 
     static func hosts(_ s: Switch) -> [String] { UserDefaults.standard.stringArray(forKey: s.rawValue) ?? [] }
     static func has(_ s: Switch, _ url: URL?) -> Bool { Browser.boostHost(url).map { hosts(s).contains($0) } ?? false }

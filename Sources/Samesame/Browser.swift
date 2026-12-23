@@ -113,6 +113,9 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var lent: [String: String] = [:]
     /// Media muted from View → Mute Tab.
     var muted = false
+    /// What the page records (Recording.swift).
+    var microphone = WKMediaCaptureState.none
+    var camera = WKMediaCaptureState.none
     /// Cut off from the network since an agent's script ran on the page (AgentSafety.swift).
     @ObservationIgnored var cutOff: WKContentRuleList?
     @ObservationIgnored var ended = false
@@ -181,10 +184,10 @@ final class Tab: NSObject, Identifiable {
             wv.observe(\.canGoForward) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
             wv.observe(\.themeColor) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
             wv.observe(\.underPageBackgroundColor) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
-        ]
+        ] + watchRecording(wv)
         _webView = wv
         isLoaded = true
-        if muted { applyMute() }
+        applyMute()
         return wv
     }
 
@@ -307,6 +310,7 @@ final class Tab: NSObject, Identifiable {
         cutOff = nil
         isLoaded = false
         isLoading = false
+        (microphone, camera) = (.none, .none)
         canGoBack = false
         canGoForward = false
         forgetMedia()
@@ -429,6 +433,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         commits += 1
+        applyMute() // another site may be muted, or not
         preferences = coming
         loads.forget()
         webView.pageZoom = Zoom.level(for: webView.url)

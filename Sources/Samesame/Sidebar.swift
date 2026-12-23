@@ -23,13 +23,15 @@ extension View {
     /// A tab for VoiceOver: its name, whether it is the one on screen, and as actions what its buttons do, most of which
     /// come only under the pointer.
     func spoken(_ tab: Tab, _ browser: Browser, inside: Int = 0) -> some View {
-        let notes = [tab.isPrivate ? L("Private") : nil, browser.rowPartner(tab) == nil ? browser.partner(of: tab).map { L("Split View with \($0.displayTitle)") } : nil]
+        let right = browser.rowPartner(tab)
+        let notes = [tab.isPrivate ? L("Private") : nil, tab.recordingNow, right?.recordingNow, tab.isSiteMuted ? L("Site muted") : tab.muted ? L("Muted") : nil, right == nil ? browser.partner(of: tab).map { L("Split View with \($0.displayTitle)") } : nil]
         return accessibilityElement(children: .ignore)
-            .accessibilityLabel([tab.displayTitle, browser.rowPartner(tab)?.displayTitle].compactMap(\.self).joined(separator: ", "))
+            .accessibilityLabel([tab.displayTitle, right?.displayTitle].compactMap(\.self).joined(separator: ", "))
             .accessibilityValue(notes.compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(browser.isActive(tab) ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { browser.click(tab, []) }
             .accessibilityActions {
+                ForEach([tab, right].compactMap(\.self).filter(\.isRecording)) { t in Button(t.recordingAction) { t.toggleRecording() } }
                 if tab.isPlaying || tab.pausedByUs { Button(tab.isPlaying ? "Pause" : "Resume") { tab.toggleMedia() } }
                 if inside > 0 { Button(tab.collapsed ? "Show nested tabs" : "Hide nested tabs") { tab.collapsed.toggle(); browser.save() } }
                 Button("Close tab") { browser.close(tab, remove: true) }
@@ -129,6 +131,7 @@ struct FavoritesGrid: View {
                 Favicon(tab: tab, size: 18).unread(tab)
                     .frame(maxWidth: .infinity).frame(height: 34)
                     .sidebarChip(active: browser.isActive(tab), idle: 0.35)
+                    .overlay(alignment: .topTrailing) { RecordingMark(tab: tab, size: 11).padding(3) }
                     .overlay(alignment: .bottomTrailing) {
                         if partner != nil {
                             Icon("square-split-horizontal", size: 10).foregroundStyle(.secondary).padding(4)
@@ -217,7 +220,9 @@ struct TabRow: View {
                     .tip(L("Split View with \(partner.displayTitle)"))
             }
             Spacer(minLength: 0)
-            if tab.isPlaying || tab.pausedByUs {
+            RecordingMark(tab: tab)
+            if let right { RecordingMark(tab: right) }
+            if !tab.isRecording, tab.isPlaying || tab.pausedByUs {
                 Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 14) }
                     .tip(tab.isPlaying ? L("Pause") : L("Resume"))
             }
@@ -297,6 +302,11 @@ struct TabMenu: View {
             Button("Back to Pinned URL") { browser.resetToHome(tab) }
         }
         Divider()
+        if !tab.isInternal, tab.url?.host() != nil {
+            Button(tab.muted ? "Unmute Tab" : "Mute Tab") { browser.toggleMute(tab) }
+            Button(tab.isSiteMuted ? "Unmute Site" : "Mute Site") { browser.toggleSiteMute(tab) }
+            Divider()
+        }
         if tab.kind != .today, tab.isLoaded {
             Button("Unload") { browser.close(tab) } // keep it in the sidebar, free its memory
         }

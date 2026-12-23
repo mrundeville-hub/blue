@@ -1442,3 +1442,17 @@
 "Its field isn't here now, or has text in it" = "Поля сейчас нет, или в нём уже есть текст";
 "Discard" = "Удалить";
 "Put Back" = "Вернуть";
+"Microphone on" = "Микрофон включён";
+"Microphone off" = "Микрофон выключен";
+"Camera on" = "Камера включена";
+"Camera off" = "Камера выключена";
+"Turn Off Microphone" = "Выключить микрофон";
+"Turn On Microphone" = "Включить микрофон";
+"Turn Off Camera" = "Выключить камеру";
+"Turn On Camera" = "Включить камеру";
+"Mute Site" = "Выключить звук сайта";
+"Unmute Site" = "Включить звук сайта";
+"Site muted" = "Звук сайта выключен";
+"Muted" = "Звук выключен";
+"%@ is muted" = "Звук %@ выключен";
+"%@ is no longer muted" = "Звук %@ снова включён";
