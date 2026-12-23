@@ -839,8 +839,8 @@ final class Browser {
         (store, id) = (Store(persist: persist, dir: dir), nil)
         store.windows = [self]
         guard persist else { if dir != nil { restore() }; return }
-        KeptSignIns.restore()
         restore()
+        Task { await removeAbandoned(await WKWebsiteDataStore.allDataStoreIdentifiers) }
         adopt(chat)
         archiveStale()
         if tabs.isEmpty { commandBar = .newTab }
@@ -866,7 +866,7 @@ final class Browser {
                 self?.sleepIdleTabs()
                 self?.archiveStale()
                 TabCopies.keep(after: 4 * 3600)
-                if KeptSignIns.stale { Task { await KeptSignIns.keep() } } // in case Blue never gets to quit properly
+                if KeptSignIns.stale { Task { await KeptSignIns.keep { self?.isGone($0) == true } } } // in case Blue never gets to quit properly
                 Extensions.shared.dropVideos()
                 Updates.shared.regularly()
                 self?.tidyAgents()
@@ -1271,7 +1271,20 @@ final class Browser {
         }
         profiles.removeAll { $0.id == id }
         write(profiles, to: "profiles.json")
+        KeptSignIns.stale = true // without its own
         Task { await Web.removeProfileData(id) }
+    }
+
+    /// No profile and no tab has it. Never said while a part of the list may be missing: one that couldn't be read now, or was put
+    /// aside before, had profiles whose sites must not be lost with it.
+    func isGone(_ id: Profile.ID) -> Bool {
+        guard let dir = store.dir, store.files["profiles.json"] == .whole, Kept.copies(of: dir.appending(path: "profiles.json")) == [] else { return false }
+        return profile(id) == nil && !tabs.contains { $0.profile == id }
+    }
+
+    /// Data of deleted profiles that WebKit still held on to when Blue quit.
+    func removeAbandoned(_ stores: [Profile.ID]) async {
+        for id in stores where isGone(id) { await Web.removeProfileData(id) }
     }
 
     // MARK: Boosts & downloads
@@ -1531,6 +1544,7 @@ final class Browser {
         if store.files.values.contains(where: { $0 == .damaged || $0 == .locked }) {
             Task { try? await Task.sleep(for: .seconds(2)); if toast == nil { show(L("Some saved data was damaged. The file is kept in Blue's folder")) } }
         }
+        if persist { KeptSignIns.restore { id in self.isGone(id) && session?.tabs.contains { $0.profile == id } != true } }
         guard let session else { return }
         for saved in session.tabs {
             let tab = Tab(url: saved.url, title: saved.title, lazy: true, profile: saved.profile, num: saved.num)

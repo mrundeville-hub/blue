@@ -96,6 +96,70 @@ private func edit(_ file: URL, _ change: (inout [[String: Any]]) -> Void) throws
     }
 }
 
+@MainActor extension AgentReachTests {
+    @Test func deletedProfilesGo() async throws {
+        let dir = try folder(), mine = KeptSignIns.file, file = dir.appending(path: "profiles.json")
+        KeptSignIns.file = dir.appending(path: "sign-ins.plist")
+        defer { KeptSignIns.file = mine; try? FileManager.default.removeItem(at: dir); Web.install(boosts: [:]) }
+        func onDisk(_ id: UUID) async -> Bool { await WKWebsiteDataStore.allDataStoreIdentifiers.contains(id) }
+        func use(_ id: UUID) async { await Web.store(profile: id, isPrivate: false).httpCookieStore.setCookie(HTTPCookie(properties: [.domain: "a.example", .path: "/", .name: "n", .value: "v"])!) }
+        let a = Browser(persist: false, dir: dir)
+        a.addProfile()
+        a.addProfile()
+        let (stays, goes, old) = (a.profiles[0].id, a.profiles[1].id, UUID()) // `old`: left behind by an earlier version
+        do { // held by nobody but the browser
+            let t = Samesame.Tab(url: nil, lazy: true, profile: goes)
+            a.add(t, select: false)
+            t.webView.loadHTMLString("<title>In</title>", baseURL: URL(string: "https://a.example/"))
+            #expect(try await until { t.title == "In" })
+        }
+        for id in [stays, goes] { await use(id) }
+        #expect(await onDisk(goes))
+        #expect(!a.isGone(old)) // there was no list at the start: nobody can say
+        await KeptSignIns.keep()
+        func kept() throws -> Set<String> { Set(try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: KeptSignIns.file), format: nil) as? [String: Any]).keys) }
+        #expect(try kept().isSuperset(of: [stays.uuidString, goes.uuidString]))
+        // Deleted: WebKit lets go of it only some seconds later.
+        a.deleteProfile(goes)
+        await KeptSignIns.keep()
+        #expect(try !kept().contains(goes.uuidString) && kept().contains(stays.uuidString))
+        #expect(try await until(12) { await !onDisk(goes) })
+        DiskWriter.shared.flushNow()
+
+        // At the next start: what nobody has goes, and only that.
+        do { _ = await WKWebsiteDataStore(forIdentifier: old).httpCookieStore.allCookies() }
+        #expect(await onDisk(old))
+        let b = Browser(persist: false, dir: dir)
+        let lost = Samesame.Tab(url: URL(string: "https://a.example/"), lazy: true, profile: old)
+        b.add(lost, select: false)
+        #expect(!b.isGone(old)) // a tab still lives there
+        b.shut(lost)
+        #expect(b.isGone(old) && !b.isGone(stays))
+        await b.removeAbandoned([stays, old])
+        #expect(await !onDisk(old))
+        #expect(await onDisk(stays))
+
+        // A list read in part: nothing goes, nor later, when the file is whole again but one profile short.
+        let list = try Data(contentsOf: file)
+        try edit(file) { $0.append(["id": old.uuidString]) }
+        let c = Browser(persist: false, dir: dir)
+        #expect(c.profiles.map(\.id) == [stays] && !c.isGone(old))
+        c.renameProfile(stays, to: "Work")
+        DiskWriter.shared.flushNow()
+        let d = Browser(persist: false, dir: dir)
+        #expect(d.store.files["profiles.json"] == .whole && !d.isGone(old))
+        // Not read at all, or not there.
+        for f in try #require(Kept.copies(of: file)) { try FileManager.default.removeItem(at: f) }
+        try list.write(to: file)
+        #expect(Browser(persist: false, dir: dir).isGone(old))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        #expect(!Browser(persist: false, dir: dir).isGone(old))
+        try FileManager.default.removeItem(at: file)
+        #expect(!Browser(persist: false, dir: dir).isGone(old))
+        await Web.removeProfileData(stays)
+    }
+}
+
 /// The lists kept in the settings.
 @MainActor @Test func settingsKeepWhatTheyCantRead() throws {
     let key = "test-\(UUID())", d = UserDefaults.standard
