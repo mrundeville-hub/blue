@@ -121,7 +121,7 @@ enum Web {
         self.boosts = boosts
         var all: [WKUserScript] = []
         if !Passkeys.allowed { all.append(Passkeys.hide) }
-        all.append(Notify.script)
+        all += Notify.scripts
         all.append(Passwords.script)
         if Snippets.active { all.append(Snippets.script) }
         if Autofill.active { all.append(Autofill.script) }
@@ -135,9 +135,8 @@ enum Web {
         all.append(IconHandler.script)
         if Prefs.showsJSONTree { all.append(JSONViewer.script) }
         for (host, boost) in boosts {
-            for (source, time) in Boost.scripts(host: host, boost) {
-                all.append(WKUserScript(source: source, injectionTime: time, forMainFrameOnly: true))
-            }
+            // The site and its subdomains. No other page may learn that the user has a Boost there, let alone read it.
+            all += Boost.scripts(host: host, boost).compactMap { WKUserScript.only($0.0, at: $0.1, mainFrame: true, on: [host, "*." + host]) }
         }
         use(all)
     }
@@ -157,6 +156,19 @@ enum Web {
       for (const t of ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied']) document.addEventListener(t, report, true);
     })();
     """
+}
+
+extension WKUserScript {
+    /// A script of the page's world for some hosts only, or for all but some. WebKit itself leaves it out elsewhere, so other pages have nothing
+    /// to find in their frames and popups, as they would with a check inside the script. SPI, so checked first; nil without it.
+    static func only(_ source: String, at time: WKUserScriptInjectionTime, mainFrame: Bool = false, on hosts: [String] = [], except others: [String] = []) -> WKUserScript? {
+        let make = NSSelectorFromString("_initWithSource:injectionTime:forMainFrameOnly:includeMatchPatternStrings:excludeMatchPatternStrings:associatedURL:contentWorld:")
+        guard instancesRespond(to: make), let f = class_getMethodImplementation(WKUserScript.self, make), let raw = class_createInstance(WKUserScript.self, 0) else { return nil }
+        typealias Make = @convention(c) (Unmanaged<AnyObject>, Selector, NSString, Int, Bool, NSArray, NSArray, NSURL?, WKContentWorld) -> Unmanaged<AnyObject>
+        let pattern = { (host: String) in "*://\(host)/*" }
+        return unsafeBitCast(f, to: Make.self)(.passRetained(raw as AnyObject), make, source as NSString, time.rawValue, mainFrame, hosts.map(pattern) as NSArray, others.map(pattern) as NSArray,
+                                               NSURL(string: "about:blank"), .page).takeRetainedValue() as? WKUserScript
+    }
 }
 
 final class MediaHandler: NSObject, WKScriptMessageHandler {
