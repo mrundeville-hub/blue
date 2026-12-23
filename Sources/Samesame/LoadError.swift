@@ -7,6 +7,8 @@ struct LoadError: Equatable {
     let url: URL?
     /// No connection: worth trying again when it's back.
     let offline: Bool
+    /// There is no such address, or not any more.
+    var nowhere = false
     /// Fingerprint of the certificate that isn't trusted, when that is all that's wrong: the user may trust it.
     var certificate: String?
 
@@ -33,6 +35,7 @@ struct LoadError: Equatable {
         if [NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid].contains(code),
            let trust = e.userInfo[NSURLErrorFailingURLPeerTrustErrorKey] { certificate = Certificates.fingerprint(trust as! SecTrust) }
         offline = [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff].contains(code)
+        nowhere = [NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed].contains(code)
         (title, detail) = switch code {
         case _ where e.domain == "WebKitErrorDomain" && e.code == 104: (L("Blue didn't open \(host)"), L("It's on a list of scams, malware or ads. If you trust it, turn off “Block ads and trackers” for this site in Site Controls."))
         case _ where offline: (L("No internet connection"), L("This page opens by itself when you're back online."))
@@ -53,6 +56,9 @@ struct LoadErrorView: View {
     let error: LoadError
     let retry: () -> Void
     var trust: () -> Void = {}
+    /// The day of Blue's copy, when it has one (GonePage.swift).
+    var copy: String?
+    var showCopy: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 10) {
@@ -61,6 +67,7 @@ struct LoadErrorView: View {
             Text(error.detail).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("Try Again", action: retry).controlSize(.large).padding(.top, 10)
             if error.certificate != nil { Button("Open anyway…", action: trust).buttonStyle(.plain).foregroundStyle(.secondary) }
+            if let copy { Button("See what it said on \(copy)", action: showCopy).buttonStyle(.link).padding(.top, 4) }
         }
         .frame(maxWidth: 420).padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

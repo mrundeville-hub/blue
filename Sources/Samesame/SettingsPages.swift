@@ -588,6 +588,7 @@ struct PrivacySettings: View {
     @AppStorage(Prefs.fraudWarning) private var fraud = true
     @AppStorage(CleanLinks.key) private var cleanLinks = true
     @AppStorage(PageText.key) private var pageText = true
+    @AppStorage(PageChanges.key) private var pageChanges = true
     @State private var permissions = SitePermissions.all
     @State private var confirmClear = false
     @State private var certificates = Certificates.all.keys.sorted()
@@ -607,6 +608,8 @@ struct PrivacySettings: View {
                 }
                 Toggle(isOn: $pageText) { Named(L("Search the text of pages"), L("Finds a page you opened by words from it, in History and in the field. The text stays on this Mac and goes with the history. Nothing is kept of private tabs, banks, government and medical sites, and pages that ask for a password.")) }
                     .onChange(of: pageText) { if !pageText { browser.historyStore.forgetWords() } }
+                Toggle(isOn: $pageChanges) { Named(L("Offer what changed on a page"), L("When a page you saw before says something new, a button appears in its bar. Feeds, dates and counters don't count. Uses the kept text of pages.")) }
+                    .disabled(!pageText)
                 LabeledContent("Cache") {
                     Button("Clear") { Task { await browser.clearCache() } }
                 }

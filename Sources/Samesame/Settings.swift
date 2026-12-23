@@ -331,7 +331,7 @@ struct SettingsView: View {
             case .shortcuts: "keyboard keys hotkey"
             case .ai: "ai off on chat line ask artificial intelligence"
             case .models: "models claude api key command code codex mcp effort provider subscription"
-            case .routines: "schedule daily every day automatic tasks agent"
+            case .routines: "schedule daily every day automatic tasks agent watch page changes monitor notify"
             case .browse: "tidy tabs titles folders names downloads rename instant links preview summary hover shift"
             case .agents: "permissions approve allow ask auto actions programs mcp sound notifications sites never"
             case .memory: "about you remember notes facts forget"

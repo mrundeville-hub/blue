@@ -386,9 +386,10 @@ struct Pane: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(.background)
             } else {
                 WebViewHost(webView: tab.webView).id(tab.id)
-                    .overlay { if let e = tab.loadError { LoadErrorView(error: e) { tab.reload() } trust: {
+                    .overlay { if let e = tab.loadError { LoadErrorView(error: e, retry: { tab.reload() }, trust: {
                         Task { if await Certificates.ask(e, isPrivate: tab.isPrivate, in: tab.webView.window) { tab.reload() } }
-                    } } }
+                    }, copy: tab.copyHere?.day) { tab.copy?.shown = true } } }
+                    .overlay { if let c = tab.copyHere, c.shown { CopyView(copy: c) { tab.copy?.shown = false } } }
             }
         }
             .overlay(alignment: .top) {
@@ -403,6 +404,7 @@ struct Pane: View {
             }
             .overlay { if let c = browser.capture, c.tab === tab { CaptureOverlay(capture: c).padding(.top, barSpace) } }
             .overlay(alignment: .topTrailing) { if active, browser.findOpen, !tab.isInternal { FindBar(tab: tab).padding(.top, barSpace) } }
+            .overlay(alignment: .topTrailing) { if let n = tab.newsHere, n.at != nil { NewsBar(tab: tab, news: n).padding(.top, barSpace + (active && browser.findOpen ? 48 : 0)) } }
             // Focus mode: the address bar slides in over the page when the pointer reaches the top edge.
             .overlay(alignment: .top) {
                 if browser.focusMode {
@@ -701,6 +703,7 @@ struct CommandBar: View {
             ("Read Aloud", { if let tab { ReadAloud.toggle(tab, b) } }),
             ("Translate Page", { if let tab { Translate.toggle(tab, b) } }),
             ("Boost This Site", { b.editingBoost = true }),
+            ("Watch This Page", { if let tab { Watching.start(tab, b) } }),
             ("Print", { b.printPage() }),
             ("Find in Page", { b.findOpen = true }),
             ("Focus Mode", { b.focusMode.toggle() }),
@@ -940,6 +943,15 @@ struct AddressBar: View {
         if let id = Extensions.storeID(tab.url) {
             Button("Add to Blue") { Task { await Extensions.shared.installFromStore(id) } }
                 .buttonStyle(.borderedProminent).controlSize(.small)
+        }
+        if let c = tab.copyHere, tab.loadError == nil, !c.shown { // the page is gone
+            Button("What It Said") { tab.copy?.shown = true }.controlSize(.small).fixedSize().help("This page is gone. Blue has its text from \(c.day).")
+        }
+        if let n = tab.newsHere {
+            BarButton(icon: "clock-counter-clockwise", help: L("Changed since \(n.day)"), fg: fg, active: n.at != nil) {
+                if n.at == nil { Task { await browser.showNews(tab) } } else { browser.closeNews(tab) }
+            }
+            .overlay(alignment: .topTrailing) { if n.at == nil { Circle().fill(Color.accentColor).frame(width: 6, height: 6).padding(5).allowsHitTesting(false) } }
         }
         if tab.reader {
             BarButton(icon: "book-open-text-fill", help: L("Close Reader"), fg: fg) { Reader.toggle(tab, browser) }
