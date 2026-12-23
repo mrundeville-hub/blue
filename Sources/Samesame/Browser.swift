@@ -146,7 +146,7 @@ final class Tab: NSObject, Identifiable {
         wv.navigationDelegate = self
         if agent { loads.watch(wv) }
         observers = [
-            wv.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
+            wv.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync(); self?.settle(.milliseconds(500), again: false) } },
             wv.observe(\.url) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
             wv.observe(\.isLoading) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
             wv.observe(\.estimatedProgress) { [weak self] _, _ in MainActor.assumeIsolated { self?.sync() } },
@@ -165,13 +165,42 @@ final class Tab: NSObject, Identifiable {
         guard let wv = _webView else { return }
         if let t = wv.title, !t.isEmpty, t != title { title = t }
         let changed = wv.url != url || (wv.title.map { !$0.isEmpty && $0 != title } ?? false) || wv.isLoading != isLoading
-        if let u = wv.url, u != url, loadError == nil { url = u; lookAtTop(after: 0.5) }
+        if let u = wv.url, u != url, loadError == nil { url = u; lookAtTop(after: 0.5); settle(.seconds(2), again: true) }
         if wv.isLoading != isLoading { isLoading = wv.isLoading }
         if changed, browser?.extensionsOn == true { Extensions.shared.changed(self) }
         if wv.estimatedProgress != progress { progress = wv.estimatedProgress }
         if wv.canGoBack != canGoBack { canGoBack = wv.canGoBack }
         if wv.canGoForward != canGoForward { canGoForward = wv.canGoForward }
         pageColored(wv.themeColor ?? wv.underPageBackgroundColor)
+    }
+
+    /// The page history has last: its step in Back and Forward, its address, and when it got there.
+    @ObservationIgnored private var noted: (step: WKBackForwardListItem?, url: URL?, at: Date)?
+    @ObservationIgnored private var settling: Task<Void, Never>?
+
+    private func note(_ wv: WKWebView) {
+        noted = (wv.backForwardList.currentItem, wv.url, .now)
+        browser?.didVisit(self, title: wv.title ?? "") // `title` may still be the one of the page before
+    }
+
+    /// Sites that change their address without loading (their own script does, on Back too) are visits once the address has stood still
+    /// for a moment. Not when the step stays the same: maps and long pages rewrite it as you move. Titles come late, some after the page.
+    private func settle(_ wait: Duration, again: Bool) {
+        guard again || settling == nil else { return }
+        settling?.cancel()
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self else { return }
+            settling = nil
+            guard let wv = _webView, !wv.isLoading, let noted else { return } // still loading: `didFinish` notes it
+            if wv.backForwardList.currentItem !== noted.step, Self.place(wv.url) != Self.place(noted.url) { note(wv) }
+            else if wv.url == noted.url, noted.at.timeIntervalSinceNow > -10, let t = wv.title, !t.isEmpty { browser?.didTitle(self, t) }
+        }
+    }
+
+    /// "#notes" is a place on the page, "#inbox/42" a page of its own.
+    private static func place(_ url: URL?) -> String? {
+        url?.fragment()?.contains("/") == true ? url?.absoluteString : url?.absoluteString.split(separator: "#", maxSplits: 1).first.map(String.init)
     }
 
     func load(_ url: URL) {
@@ -371,10 +400,14 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        browser?.didVisit(self)
+        note(webView)
         learnFavicon()
         lookAtTop(after: 0.2)
-        Task { try? await Task.sleep(for: .seconds(2)); lookAtTop(after: 0) } // apps draw themselves after loading
+        Task { // apps draw themselves after loading
+            try? await Task.sleep(for: .seconds(2))
+            lookAtTop(after: 0)
+            if let wv = _webView, !wv.isLoading, wv.title == "", loadError == nil { title = "" } // it has none: not the one of the page before
+        }
     }
 
     /// Sites whose icon isn't at /favicon.ico (or is added by script, or is tiny there): take it from the loaded page, a sharp one first.
@@ -1441,13 +1474,21 @@ final class Browser {
         show(L("Cookies and site data cleared"))
     }
 
-    func didVisit(_ tab: Tab) {
+    func didVisit(_ tab: Tab, title: String? = nil) {
         guard !tab.isPrivate, let url = tab.url, ["http", "https"].contains(url.scheme) else { return }
-        historyStore.record(url, title: tab.title)
+        KeptSignIns.stale = true
+        guard !tab.agent else { return } // what agents open is in their journal
+        historyStore.record(url, title: title ?? tab.title)
         keepText(of: tab, at: url)
         historyVersion += 1
-        KeptSignIns.stale = true
         save()
+    }
+
+    /// The title of the page last visited there came, or changed at once.
+    func didTitle(_ tab: Tab, _ title: String) {
+        guard !tab.isPrivate, !tab.agent, let url = tab.url else { return }
+        historyStore.retitle(url, title)
+        historyVersion += 1
     }
 
     func suggestions(for query: String) -> [Suggestion] {
