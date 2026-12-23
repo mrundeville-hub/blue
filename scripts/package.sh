@@ -22,7 +22,8 @@ scripts/bundle.sh release "$APP" "$VERSION" "$BUILD"
 if [ -n "$SIGN_IDENTITY" ]; then
   codesign --force --options runtime --timestamp --entitlements Resources/Samesame.entitlements --sign "$SIGN_IDENTITY" "$APP"
 else
-  codesign --force --sign "samesame Development" "$APP"
+  # The hardened runtime keeps other programs' code out of Blue, and so away from its passwords and camera.
+  codesign --force --options runtime --entitlements Resources/Samesame.entitlements --sign "samesame Development" "$APP"
 fi
 codesign --verify --strict "$APP"
 
