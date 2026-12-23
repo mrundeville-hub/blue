@@ -274,13 +274,13 @@ enum Agent {
     /// Every agent call goes through here: noted in the journal, whatever becomes of it.
     static func gated(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
         if tool != "open" { await wake(args) }
-        let tab = tool == "open" ? nil : try? target(args), step = await Journal.step(tool, args, on: tab)
+        let tab = tool == "open" ? nil : try? target(args), step = await Journal.step(tool, args, on: tab), receipt = Receipt(tool, for: step)
         do {
-            let out = try await pass(tool, args)
-            Journal.end(step, on: tab ?? browser?.agentTabs.first { out.0.contains("tab \($0.num):") })
+            let out = try await pass(tool, args, receipt)
+            Journal.end(step, on: tab ?? browser?.agentTabs.first { out.0.contains("tab \($0.num):") }, receipt)
             return out
         } catch {
-            Journal.end(step, on: tab, error: error)
+            Journal.end(step, on: tab, receipt, error: error)
             throw error
         }
     }
@@ -296,7 +296,7 @@ enum Agent {
     }
 
     /// The approval rule, then the tool.
-    private static func pass(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
+    private static func pass(_ tool: String, _ args: [String: Any], _ receipt: Receipt?) async throws -> (String, Data?) {
         var args = args
         let step = doing(tool, args), tab = ["open", "run", "tabs", "session_list", "session_stop", "every", "memory", "remember"].contains(tool) ? nil : args["tab"] == nil ? browser?.selected : try? target(args)
         try checkLevel(tool, on: tab)
@@ -327,7 +327,9 @@ enum Agent {
             let t = try target(args), now = acts.contains(tool) ? try await approvalNeeded(tool, args) : q
             guard now?.what == q.what, now?.detail == q.detail, place(t) == q.host else { throw AgentError("The page changed while the user was asked. Look at it again.") }
             if !t.agent { lend(t, to: session) }
+            receipt?.expects = ["send", "submit", "delete"].contains(q.kind)
         }
+        if let tab, !reads.contains(tool) { tab.loads.receipt = nil; receipt?.start(on: tab) } // reading leaves the last one open: something may still be on its way
         do {
             let out = try await showing(step, on: tab) { try await run(tool, args) }
             // `open` made its tab just now; the others work on the one they name.

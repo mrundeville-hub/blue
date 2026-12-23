@@ -270,7 +270,7 @@ struct AgentsSettings: View {
                 .onChange(of: journal) { browser.tidyJournal() }
                 LabeledContent("Journal") { Button("Show") { browser.openJournal(); browser.raise() } }
             } footer: {
-                Text("Pages agents opened, what they pressed, where they signed in, and your answers. Only on this Mac.").font(.caption).foregroundStyle(.secondary)
+                Text("Pages agents opened, what they pressed and sent, where they signed in, and your answers. Only on this Mac.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

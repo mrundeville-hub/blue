@@ -353,6 +353,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             return (.cancel, preferences)
         }
         if let link = AppLinks.link(action.request.url) { leaveForApp(link, action); return (.cancel, preferences) }
+        if action.navigationType == .formSubmitted, let receipt = loads.receipt { await receipt.form(action) }
         limit(preferences, action)
         // Site Controls → JavaScript off for this site.
         if action.targetFrame?.isMainFrame != false { preferences.allowsContentJavaScript = !SiteControls.javaScriptOff(action.request.url) }

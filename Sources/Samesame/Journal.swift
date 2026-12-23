@@ -1,7 +1,7 @@
 import SwiftUI
 
 // What agents did, kept on this Mac: pages opened, controls pressed, sign-ins, and what the user answered when asked.
-// samesame://agents shows it. Private tabs aren't in it (agents don't see them), typed text only where the user was asked about it.
+// samesame://agents shows it. Private tabs aren't in it (agents don't see them), typed text only where the user was asked about it or where it went to a site (Receipt.swift).
 
 /// One step. `tool` and `what` are kept apart, so the words are made when it's shown.
 struct AgentStep: Identifiable {
@@ -14,6 +14,11 @@ struct AgentStep: Identifiable {
     var result = ""
     /// The whole script or text the user was shown, or why it failed.
     var detail = ""
+    /// What went to the site because of it, as JSON.
+    var sentText = ""
+    var sent: [Sent] { sentText.isEmpty ? [] : (try? JSONDecoder().decode([Sent].self, from: Data(sentText.utf8))) ?? [] }
+    /// When it was written down.
+    var ended = Date.now
 
     var words: String {
         let none = what.isEmpty
@@ -71,7 +76,7 @@ enum Journal {
     }
 
     /// How it ended.
-    static func end(_ step: AgentStep?, on tab: Tab?, error: (any Error)? = nil) {
+    static func end(_ step: AgentStep?, on tab: Tab?, _ receipt: Receipt? = nil, error: (any Error)? = nil) {
         guard var s = step else { return }
         if let tab, ["open", "navigate", "read"].contains(s.tool) { (s.url, s.title) = (Agent.shortAddress(tab), tab.displayTitle) } // where it led
         if let error { (s.result, s.detail) = ("failed", String("\(error)".prefix(300))) }
@@ -79,13 +84,22 @@ enum Journal {
             guard lastRead[s.session] != s.url else { return }
             lastRead[s.session] = s.url
         }
-        add(s)
+        (s.sentText, s.ended) = (receipt?.text ?? "", .now)
+        s.id = add(s)
+        receipt?.step = s
+    }
+
+    /// Something went out after its step was written.
+    static func late(_ receipt: Receipt) {
+        guard let s = receipt.step, let browser = Agent.browser else { return }
+        browser.historyStore.keep(receipt.text, of: s.id, s.date)
+        browser.store.journalVersion += 1
     }
 
     /// The user was asked.
     static func asked(_ text: String, host: String, detail: String?, _ answer: ChatSession.Answer) {
         guard days > 0, var s = blank else { return }
-        (s.tool, s.what, s.detail) = ("ask", text, String((detail ?? "").prefix(4000)))
+        (s.tool, s.what, s.detail) = ("ask", text, Receipt.veiled(String((detail ?? "").prefix(4000))))
         if host.contains(".") { s.url = "https://\(host)/" }
         s.result = switch answer { case .once, .look: "allowed"; case .always: "always"; case .deny: "declined"; case .never: "never" }
         add(s)
@@ -99,11 +113,12 @@ enum Journal {
         return AgentStep(session: Agent.session, agent: Agent.displayName(Agent.caller), task: chat?.title ?? "")
     }
 
-    private static func add(_ s: AgentStep) {
-        guard let browser = Agent.browser else { return }
-        browser.historyStore.add(s)
+    @discardableResult private static func add(_ s: AgentStep) -> Int64 {
+        guard let browser = Agent.browser else { return 0 }
+        let id = browser.historyStore.add(s)
         if tidied < .now - 86400 { tidied = .now; browser.tidyJournal() }
         browser.store.journalVersion += 1
+        return id
     }
 
     private static var tidied = Date.distantPast
@@ -183,6 +198,7 @@ private struct StepRow: View {
                 Text(url?.host() ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             if open { Text(step.detail).font(.caption.monospaced()).textSelection(.enabled).padding(.leading, 82) }
+            SentRow(sent: step.sent).font(.caption).foregroundStyle(.secondary).padding(.leading, 82)
         }
         .contextMenu {
             if let url { Button("Open Page") { browser.add(Tab(url: url), select: true) } }

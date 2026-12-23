@@ -690,7 +690,7 @@
 "Page corners" = "Углы страницы";
 "Page size" = "Размер страницы";
 "Pages agents open, what they press, and what you answer them stand here. Only on this Mac." = "Здесь будут страницы, которые открывают агенты, что они нажимают и что вы им отвечаете. Только на этом Mac.";
-"Pages agents opened, what they pressed, where they signed in, and your answers. Only on this Mac." = "Какие страницы агенты открывали, что нажимали, куда входили и что вы ответили. Только на этом Mac.";
+"Pages agents opened, what they pressed and sent, where they signed in, and your answers. Only on this Mac." = "Какие страницы агенты открывали, что нажимали и отправляли, куда входили и что вы ответили. Только на этом Mac.";
 "Pages at 120 Hz" = "Страницы в 120 Гц";
 "Paper" = "Бумага";
 "Password checkup" = "Проверка паролей";
@@ -1426,3 +1426,13 @@
 "When a page you saw before says something new, a button appears in its bar. Feeds, dates and counters don't count. Uses the kept text of pages." = "Если на знакомой странице появилось новое, в её панели появится кнопка. Ленты, даты и счётчики не в счёт. Нужен сохранённый текст страниц.";
 "and %lld more" = "и ещё %lld";
 "looked %@" = "проверено %@";
+"Blue saw nothing being sent" = "Blue не видел, чтобы что-то ушло";
+"By a form on the page" = "Формой на странице";
+"By a form on the page, with “%@”" = "Формой на странице, кнопкой «%@»";
+"By the page's own script" = "Скриптом самой страницы";
+"If something was, it went a way Blue can't see." = "Если что-то и ушло, то путём, которого Blue не видит.";
+"Other values, not kept: %lld. Hidden fields, codes and the like." = "Другие значения, не записаны: %lld. Это скрытые поля, коды и подобное.";
+"Sent to %@" = "Отправлено на %@";
+"Sent to %@: %@" = "Отправлено на %@: %@";
+"What else was in it Blue can't tell." = "Что ещё там было, Blue сказать не может.";
+"•••• (not kept)" = "•••• (не записано)";
