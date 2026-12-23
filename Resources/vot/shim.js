@@ -45,3 +45,7 @@ globalThis.samesameVOT = { notifications, declarativeNetRequest };
 real.storage.local.get('responseLanguage').then(async v => {
   if (v.responseLanguage === undefined) await real.storage.local.set({ responseLanguage: await real.runtime.sendNativeMessage('samesame', { ask: 'language' }) });
 });
+
+// 4. The original quieter under the whole translation, not louder again in each pause of the voice: following the voice
+// keeps timers running 20 times a second for as long as the page is open. What the user picks in VOT's menu stays.
+real.storage.local.get('enabledSmartDucking').then(v => { if (v.enabledSmartDucking === undefined) return real.storage.local.set({ enabledSmartDucking: false }); });

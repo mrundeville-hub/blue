@@ -16,6 +16,7 @@ d = sys.argv[1]
 b = open(d + "/background.js", encoding="utf-8").read()
 b, n = re.subn(r"\br\.(declarativeNetRequest|notifications)\b", r"globalThis.samesameVOT.\1", b)
 assert n >= 4, "VOT's background changed: check how it reaches these APIs"
+assert "enabledSmartDucking" in open(d + "/content-scripts/content.js", encoding="utf-8").read(), "VOT renamed this setting: see 4. in shim.js"
 open(d + "/background.js", "w", encoding="utf-8").write(b)
 m = json.load(open(d + "/manifest.json", encoding="utf-8"))
 m["background"] = {"type": "module", "service_worker": "samesame.js"}
