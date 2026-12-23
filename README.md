@@ -10,7 +10,7 @@ A light, native web browser for macOS: WebKit, vertical tabs, and a safe way in 
 - **One window for everything**: ⌘T searches, switches tabs and does sums; Tab there lists every action.
 - **Built in**: ad blocking, reader, page and video translation, capture, floating video, passwords in the Keychain, import from other browsers.
 - **Profiles**: separate sign-ins for work and home, and rules for which site opens in which.
-- **Agents**: Claude Code, Codex and others work in tabs of their own over MCP or the `blue` command. You decide who gets in and how far; banks and the like are closed to them from the start, and they can never pay.
+- **Agents**: Claude Code, Codex and others work in tabs of their own over MCP or the `blue` command. You decide who gets in and how far; banks and the like are closed to them from the start, and they can never pay. They can sort your tabs into folders once you have seen the plan, and give a site a file only after your yes to that very file.
 - English and Russian.
 
 ### One field for everything
