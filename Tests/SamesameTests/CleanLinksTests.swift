@@ -46,8 +46,9 @@ import WebKit
         #expect(try await until(10) { t.webView.url?.absoluteString == site + "/first?n=1" && !t.webView.isLoading })
         for _ in 0..<2 { // the same link a second time too
             t.cleanedLast?.at = .distantPast
+            let before = t.commits // the address is the same the second time
             _ = try? await t.webView.evaluateJavaScript("document.querySelector('#a').click()")
-            #expect(try await until(10) { t.webView.url?.absoluteString == site + "/next?id=5" && !t.webView.isLoading })
+            #expect(try await until(10) { t.commits > before && t.webView.url?.absoluteString == site + "/next?id=5" && !t.webView.isLoading })
         }
         #expect(t.webView.canGoBack && t.loadError == nil)
         _ = try? await t.webView.evaluateJavaScript("document.querySelector('#b').click()")
