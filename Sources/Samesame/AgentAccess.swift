@@ -100,7 +100,7 @@ extension Agent {
     }
 
     /// What a program that only looks may call; whatever is new here has to be let in by name.
-    private static let looking: Set = ["tabs", "open", "navigate", "back", "close", "show", "snapshot", "text", "screenshot", "wait", "run", "handoff", "session_list"]
+    private static let looking: Set = ["tabs", "open", "navigate", "back", "close", "show", "snapshot", "text", "screenshot", "scroll", "wait", "run", "handoff", "session_list"]
 
     /// Asked at every call, those inside a `run` too: a change in Settings counts at once.
     static func checkLevel(_ tool: String, on t: Tab? = nil) throws {

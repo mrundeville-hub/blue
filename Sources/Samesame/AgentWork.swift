@@ -44,6 +44,7 @@ extension Agent {
         case "click": name("ref").map { L("Clicking “\($0)”") } ?? L("Clicking")
         case "hover": name("ref").map { L("Pointing at “\($0)”") } ?? L("Pointing at a control")
         case "type": name("ref").map { L("Typing into “\($0)”") } ?? L("Typing")
+        case "scroll": L("Scrolling")
         case "download": L("Saving a file")
         case "upload": L("Giving the page a file")
         case "tabs": L("Looking at the open tabs")

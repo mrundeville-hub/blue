@@ -204,6 +204,18 @@ extension Agent {
         return parts.joined(separator: "\n\n") + (await needsLine(t))
     }
 
+    /// Scrolls the page, or the box around `ref`, and tells what came into view: a list without an end is read screen by screen.
+    static func scroll(_ t: Tab, to: String, ref: String) async throws -> String {
+        let before = mark(t), way = ["down", "up", "top", "bottom"].contains(to), name = way ? ref : to
+        let at = name.isEmpty ? nil : try await locate(t, name, anything: true, first: !way)
+        let moved = try await page(t, "const el = ref && find(ref); return roll(way && el, to, !way && el)", ["ref": at?.ref ?? "", "to": to, "way": way], in: at?.frame) as? Bool == true
+        await settle(t, since: before, grace: 0.3, in: at?.frame)
+        guard t.commits == before.commits, t.dialog == nil, t.loadError == nil, let now = try await page(t, "return cameIn()", in: at?.frame) as? [String: Any] else { return await outcome(t, "scrolled.", since: before, in: at?.frame) }
+        let all = now["all"] as? String ?? "", place = now["at"] as? String ?? ""
+        return (moved ? "scrolled, now \(place). " : "didn't move: \(place). ") + summary(t) + "\n\n" + (all.isEmpty ? "Nothing new came into view." : "Came into view:\n" + all)
+            + (t.loads.waiting(since: before.at) ? "\n(It is still loading something: scroll again for it.)" : "")
+    }
+
     /// Runs in the page and in each frame, in our own content world: the page can't see or tamper with it.
     /// Open shadow roots are searched too; closed ones stay invisible.
     static let library = #"""
@@ -471,6 +483,8 @@ extension Agent {
       });
       return painted.some(([e, c]) => { if (c && (alike(c, color) || inside(el, e))) return false; const r = e.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
     };
+    let sight = null; // only what is on screen counts: `look`
+    const named = n => { const s = clean(n.nodeValue); for (let e = n.parentElement; e; e = up(e)) if (sight.lines.get(e)?.includes(s)) return true; return false; }; // its control says so already
     const read = root => {
       let out = '', due = 0;
       const lines = n => { due = Math.max(due, n); };
@@ -484,6 +498,8 @@ extension Agent {
       const visible = (n, s, at) => {
         range.selectNodeContents(n);
         const r = range.getBoundingClientRect();
+        if (sight && (!meets(r, sight.area) || sight.seen?.texts.get(n) === n.nodeValue || named(n))) return false;
+        sight?.texts.set(n, n.nodeValue);
         if (r.width < 1 || r.height < 4 || r.right <= at.x || r.bottom <= at.y) return false;
         const clip = /text/.test(s.webkitBackgroundClip || s.backgroundClip) || parseFloat(s.webkitTextStrokeWidth) > 0, ink = rgba(s.webkitTextFillColor);
         if (clip) return true;
@@ -533,6 +549,43 @@ extension Agent {
     const allText = () => document.body ? clean2(read(document.body)) : '';
     // The same, saying how much was left out.
     const told = () => { unseen = 0; const s = allText(); return s + (unseen > 40 ? `\n(${unseen} characters that a person can't see on this page were left out)` : ''); };
+    // What scrolls around `el`; without one what a wheel over the middle of the page would move, or the largest box in it.
+    const scrolls = e => e.nodeType === 1 && e.scrollHeight > e.clientHeight + 4 && /auto|scroll|overlay/.test(getComputedStyle(e).overflowY);
+    const scroller = el => {
+      const page = document.scrollingElement, room = e => { const r = e.getBoundingClientRect(); return r.width * r.height / innerWidth / innerHeight; };
+      for (let e = el || hitAt(innerWidth / 2, innerHeight / 2); e && e !== document.body && e !== page; e = up(e)) if (scrolls(e) && (el || room(e) > .3)) return e;
+      return page.scrollHeight > innerHeight + 4 ? page : every('*').filter(e => e !== document.body && scrolls(e) && shown(e)).sort((a, b) => room(b) - room(a))[0] || page;
+    };
+    const meets = (r, area) => r.bottom > area.top + 2 && r.top < area.bottom - 2 && r.right > area.left && r.left < area.right;
+    // The controls and words of `box` that are on screen now, without those of an earlier look.
+    const look = (box, seen) => {
+      const page = box === document.scrollingElement, r = page ? null : box.getBoundingClientRect(), lines = new Map();
+      const area = { top: Math.max(0, r?.top ?? 0), left: Math.max(0, r?.left ?? 0), bottom: Math.min(innerHeight, r?.bottom ?? innerHeight), right: Math.min(innerWidth, r?.right ?? innerWidth) };
+      for (const el of pressable(',h1,h2,h3')) try { if (meets(el.getBoundingClientRect(), area) && (page || inside(el, box)) && shown(el) && !container(el)) lines.set(el, line(el)); } catch {}
+      sight = { area, seen, lines, texts: new Map() };
+      const words = document.body ? read(page ? document.body : box) : '', texts = sight.texts;
+      sight = null;
+      return { lines, words, texts };
+    };
+    // A list that begins at its end (a chat) counts backwards.
+    const turned = box => /column-reverse/.test(getComputedStyle(box).flexDirection) ? box.scrollHeight - box.clientHeight : 0;
+    const place = box => { const all = box.scrollHeight - box.clientHeight, at = box.scrollTop + turned(box); return all < 4 ? 'nothing scrolls here' : at >= all - 2 ? 'at the end' : at < 2 ? 'at the top' : Math.round(at / all * 100) + '% down'; };
+    const roll = (el, to, target) => {
+      const box = scroller(target || el);
+      if (box !== document.scrollingElement) box.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      const was = box.scrollTop, screen = box.clientHeight * .9, base = turned(box);
+      S.seen = { box, ...look(box) };
+      if (target) target.scrollIntoView({ block: 'center', behavior: 'instant' });
+      else box.scrollTo({ top: to === 'top' ? -base : to === 'bottom' ? box.scrollHeight - base : was + (to === 'up' ? -screen : screen), behavior: 'instant' });
+      return box.scrollTop !== was;
+    };
+    const cameIn = () => {
+      const { box, ...seen } = S.seen, now = look(box.isConnected ? box : S.seen.box = scroller(), seen), cut = (a, n, more) => a.length > n ? a.slice(0, n).concat(`… ${a.length - n} more ${more}`) : a;
+      const lines = [...now.lines].filter(([el, l]) => seen.lines.get(el) !== l).map(([, l]) => l);
+      const words = now.words.split('\n').map(clean).filter(Boolean).join('\n');
+      remember();
+      return { at: place(S.seen.box), all: cut(lines.map(l => '+ ' + l), 60, 'controls').concat(words ? ['text:', words.length > 6000 ? words.slice(0, 6000) + '… (text reads all of it)' : words] : []).join('\n') };
+    };
     const clean2 = s => String(s ?? '').replace(/\n{3,}/g, '\n\n').trim();
     const put = (el, text) => {
       // role=combobox and the like often sit on a wrapper around the real field.

@@ -162,8 +162,8 @@ extension Agent {
 
     struct Frame { let info: WKFrameInfo, tag: String, path: [Int] }
 
-    /// Where a control is: its frame (nil = the page itself) and its ref there. `anything`: else whatever says these words.
-    static func locate(_ t: Tab, _ target: String, field: Bool = false, anything: Bool = false) async throws -> (frame: Frame?, ref: String) {
+    /// Where a control is: its frame (nil = the page itself) and its ref there. `anything`: else whatever says these words; `first`: of several the uppermost.
+    static func locate(_ t: Tab, _ target: String, field: Bool = false, anything: Bool = false, first: Bool = false) async throws -> (frame: Frame?, ref: String) {
         if let m = target.wholeMatch(of: /(f\d+)?e\d+/) {
             guard let tag = m.1 else { return (nil, target) }
             guard let f = await frames(t).first(where: { $0.tag == tag }) else { throw AgentError("\(target) is no longer on the page; take a snapshot") }
@@ -189,13 +189,13 @@ extension Agent {
             guard Date.now < deadline, t.dialog == nil else { break }
             try await Task.sleep(for: .milliseconds(80))
         }
-        guard let first = found.first else { throw AgentError("no control named “\(target)”; take a snapshot") }
-        guard found.count == 1 else {
+        guard let top = found.first else { throw AgentError("no control named “\(target)”; take a snapshot") }
+        guard first || found.count == 1 else {
             var lines: [String] = []
             for (f, r) in found.prefix(8) { lines.append((try? await page(t, "return line(find(ref))", ["ref": r], in: f)) as? String ?? r) }
             throw AgentError("“\(target)” fits \(found.count) controls, use a ref: " + lines.joined(separator: "; "))
         }
-        return (first.0, first.1)
+        return (top.0, top.1)
     }
 
     // MARK: Pointer

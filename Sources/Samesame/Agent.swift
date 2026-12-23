@@ -458,6 +458,8 @@ enum Agent {
             await remember(t)
             try await point(t, tool == "click" ? .click : .move, at.frame, at.ref)
             return (await outcome(t, tool == "click" ? "clicked." : "hovering.", since: before, in: at.frame), nil)
+        case "scroll":
+            return (try await scroll(try tab(), to: (args["to"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "down", ref: args["ref"] as? String ?? ""), nil)
         case "upload":
             return (try await upload(try tab(), try string("ref"), args["files"] as? [String] ?? list(args["files"])), nil)
         case "download":
