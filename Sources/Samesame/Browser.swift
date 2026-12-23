@@ -64,6 +64,8 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var touched: String?
     @ObservationIgnored var preferences: WKWebpagePreferences?
     @ObservationIgnored var coming: WKWebpagePreferences?
+    /// Sites switched to "Without Blue's Changes" or back in this private tab (Plain.swift).
+    @ObservationIgnored var plainHere: [String: Bool] = [:]
     /// Typed into a sign-in form, until it is known whether it worked (Passwords.swift).
     @ObservationIgnored var signIn: Passwords.Attempt?
     @ObservationIgnored private var crashes: [Date] = []
@@ -213,7 +215,7 @@ final class Tab: NSObject, Identifiable {
     }
 
     func load(_ url: URL) {
-        let url = CleanLinks.opened(url)
+        let url = isPlain(url) ? url : CleanLinks.opened(url)
         self.url = url
         asleep = nil
         guard !isInternal else { return }
@@ -346,20 +348,24 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         }
         if let link = AppLinks.link(action.request.url) { leaveForApp(link, action); return (.cancel, preferences) }
         limit(preferences, action)
+        let site = action.targetFrame?.isMainFrame == false ? url : action.request.url, plain = isPlain(site)
         // Site Controls → JavaScript off for this site.
-        if action.targetFrame?.isMainFrame != false { preferences.allowsContentJavaScript = !SiteControls.javaScriptOff(action.request.url) }
-        if action.targetFrame?.isMainFrame != false { PageWeight.apply(action.request.url, preferences) }
+        if action.targetFrame?.isMainFrame != false { preferences.allowsContentJavaScript = plain || !SiteControls.javaScriptOff(action.request.url) }
+        if action.targetFrame?.isMainFrame != false, !plain { PageWeight.apply(action.request.url, preferences) }
         // …and ad blocking off for it, frames included.
-        AdBlock.allow(!SiteControls.has(.adblockOff, action.targetFrame?.isMainFrame == false ? url : action.request.url), preferences)
+        AdBlock.allow(!plain && !SiteControls.has(.adblockOff, site), preferences)
         if action.shouldPerformDownload { return (.download, preferences) }
         let clean = cleaned(action)
         func go(_ clean: URLRequest?) -> (WKNavigationActionPolicy, WKWebpagePreferences) {
-            guard let clean else { return (.allow, preferences) }
+            guard let clean else {
+                if action.targetFrame?.isMainFrame == true { Web.leave(webView, alone: plain) }
+                return (.allow, preferences)
+            }
             webView.load(clean)
             return (.cancel, preferences)
         }
         if action.targetFrame?.isMainFrame != false { hasVideos = false }
-        await Extensions.shared.video(action.request.url, in: self)
+        if !plain { await Extensions.shared.video(action.request.url, in: self) }
         guard action.navigationType == .linkActivated, action.targetFrame?.isMainFrame != false,
               let url = clean?.url ?? action.request.url, let browser else { return go(clean) }
         // ⌘-click and the middle button; with ⇧ the new tab comes to the front.
@@ -1158,6 +1164,7 @@ final class Browser {
             tabs.removeAll { $0.id == tab.id }
             // Last private tab gone: drop the in-memory store, so the next private tab starts clean.
             if tab.isPrivate, !tabs.contains(where: \.isPrivate) { Web.resetPrivate() }
+            if !tab.plainHere.isEmpty { Extensions.shared.sitesChanged() }
         } else {
             tab.unload()
         }

@@ -170,7 +170,7 @@ extension Browser {
 @MainActor
 enum SiteControls {
     /// Per-site switches: each is a list of hosts in UserDefaults (without "www.").
-    enum Switch: String { case adblockOff = "siteAdblockOff", pipOff = "sitePiPOff", developer = "siteDeveloperMode" }
+    enum Switch: String { case adblockOff = "siteAdblockOff", pipOff = "sitePiPOff", developer = "siteDeveloperMode", plain = "sitePlain" }
 
     static func hosts(_ s: Switch) -> [String] { UserDefaults.standard.stringArray(forKey: s.rawValue) ?? [] }
     static func has(_ s: Switch, _ url: URL?) -> Bool { Browser.boostHost(url).map { hosts(s).contains($0) } ?? false }

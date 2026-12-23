@@ -101,6 +101,7 @@ struct SamesameApp: App {
                 Button("Translate Page") { if let page, let t = page.selected { Translate.toggle(t, page) } }.shortcut(.translate)
                 Button("Reload Without Cache") { page?.reloadWithoutCache() }.shortcut(.hardReload)
                 Button("Clear Cookies and Refresh") { page?.clearSiteDataAndReload() }.shortcut(.clearAndReload)
+                Button(browser.selected.map { $0.isPlain($0.url) } == true ? "Turn Blue's Changes Back On" : "Open Without Blue's Changes") { page?.selected?.togglePlain() }
                 Divider()
                 Button("Capture") { page?.startCapture() }.shortcut(.capture)
                 Button("Float Video") { page?.pictureInPicture() }.shortcut(.floatVideo)
@@ -701,6 +702,7 @@ struct CommandBar: View {
             ("Read Aloud", { if let tab { ReadAloud.toggle(tab, b) } }),
             ("Translate Page", { if let tab { Translate.toggle(tab, b) } }),
             ("Boost This Site", { b.editingBoost = true }),
+            (tab.map { $0.isPlain($0.url) } == true ? "Turn Blue's Changes Back On" : "Open Without Blue's Changes", { tab?.togglePlain() }),
             ("Print", { b.printPage() }),
             ("Find in Page", { b.findOpen = true }),
             ("Focus Mode", { b.focusMode.toggle() }),
@@ -943,6 +945,9 @@ struct AddressBar: View {
         }
         if tab.reader {
             BarButton(icon: "book-open-text-fill", help: L("Close Reader"), fg: fg) { Reader.toggle(tab, browser) }
+        }
+        if tab.isPlain(tab.url) {
+            BarButton(icon: "eraser-fill", help: L("Turn Blue's Changes Back On"), fg: fg) { tab.togglePlain() }
         }
         if dev {
             BarButton(icon: "ruler", help: L("Measure"), fg: fg) { Capture.measure(tab) }
