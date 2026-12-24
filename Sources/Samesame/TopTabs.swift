@@ -6,6 +6,9 @@ struct TopTabs: View {
     static let height: CGFloat = 44
     @Environment(Browser.self) private var browser
     @State private var showDownloads = false
+    /// While tabs are closed under the pointer they keep their width, so that the next ✕ comes to it.
+    @State private var held: CGFloat?
+    @State private var over = false
     private var look = Look()
 
     /// Tabs share the row; narrower than this they scroll.
@@ -18,7 +21,7 @@ struct TopTabs: View {
             ForEach(folders) { TopFolder(folder: $0) }
             if !kept.isEmpty || !folders.isEmpty { Rectangle().fill(.primary.opacity(0.12)).frame(width: 1, height: 16).padding(.horizontal, 4) }
             GeometryReader { g in
-                let today = browser.sidebarRows(browser.today), width = Self.width(g.size.width, today.count)
+                let today = browser.sidebarRows(browser.today), width = held ?? Self.width(g.size.width, today.count)
                 HStack(spacing: 4) {
                     ScrollViewReader { scroll in
                         ScrollView(.horizontal) {
@@ -27,6 +30,8 @@ struct TopTabs: View {
                         .scrollIndicators(.never)
                         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                         .frame(width: max(0, min(g.size.width - 32, CGFloat(today.count) * (width + 4) - 4)))
+                        .onHover { over = $0; if !$0 { withAnimation(.snappy) { held = nil } } }
+                        .onChange(of: today.count) { old, new in held = over && new < old ? held ?? Self.width(g.size.width, old) : nil }
                         .onChange(of: browser.selectedID) { if let id = browser.selectedID { withAnimation(.snappy) { scroll.scrollTo(id) } } }
                     }
                     Button { browser.newTab() } label: { Icon("plus", size: 15) }
@@ -93,7 +98,13 @@ private struct TopTab: View {
                     Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 13) }
                         .foregroundStyle(.secondary).accessibilityLabel(tab.isPlaying ? "Pause" : "Resume")
                 }
-                if hover || active { Button { browser.close(tab, remove: true) } label: { Icon("x", size: 12) }.foregroundStyle(.secondary).accessibilityLabel("Close tab") }
+                HStack(spacing: 0) {
+                    if hover, browser.partner(of: tab) != nil {
+                        Button { withAnimation(.snappy) { browser.unsplit(tab) } } label: { Icon("arrow-square-out", size: 13) }.tip(L("Separate from Split View"))
+                    }
+                    if hover || active { Button { browser.close(tab, remove: true) } label: { Icon("x", size: 12) }.accessibilityLabel("Close tab") }
+                }
+                .buttonStyle(Lit(side: 20)).foregroundStyle(.secondary).padding(.trailing, -4)
             }
         }
         .buttonStyle(.plain)
@@ -108,7 +119,7 @@ private struct TopTab: View {
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
         .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
-        .dropTabs(.before) { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
+        .modifier(DropOnTab(tab: tab, across: true))
         .spoken(tab, browser, active: active)
     }
 }

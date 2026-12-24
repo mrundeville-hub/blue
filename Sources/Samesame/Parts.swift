@@ -18,7 +18,7 @@ struct Lit: ButtonStyle {
         var body: some View {
             let shade = !enabled ? 0 : configuration.isPressed ? 0.18 : style.active || hover ? 0.1 : 0
             configuration.label.frame(width: style.side, height: style.side)
-                .background(style.fg.opacity(shade), in: .rect(cornerRadius: 8)).contentShape(.rect)
+                .background(style.fg.opacity(shade), in: .rect(cornerRadius: style.side < 28 ? 6 : 8)).contentShape(.rect)
                 .opacity(enabled ? 1 : 0.4)
                 .onHover { hover = $0 }
         }

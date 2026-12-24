@@ -1289,6 +1289,7 @@ final class Browser {
         }
         for (w, next) in after { w.selectedID = next }
         if after.isEmpty { save() }
+        if pointed == tab.id { pointed = nil; feelPointer() }
     }
 
     func reopenClosed() {

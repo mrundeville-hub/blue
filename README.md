@@ -6,7 +6,7 @@ A light, native web browser for macOS: WebKit, vertical tabs, and a safe way in 
 
 ![Blue's window: favorites, folders and tabs in a blue sidebar with a wave pattern, a Wikipedia page beside it](docs/window.webp)
 
-- **Tabs in a sidebar**, or in a row on top: favorites, pinned tabs, folders, nested tabs, split view. Unused tabs sleep.
+- **Tabs in a sidebar**, or in a row on top: favorites, pinned tabs, folders, nested tabs, split view: drop one tab on another. Unused tabs sleep.
 - **One window for everything**: ⌘T searches, switches tabs, does sums and, at “lo”, lists the web servers you run on this Mac; Tab there lists every action.
 - **Built in**: ad blocking, reader, page and video translation, capture, floating video, passwords in the Keychain, a page sent to your iPhone through Safari's Reading List, import from other browsers.
 - **Profiles**: separate sign-ins for work and home, and rules for which site opens in which.

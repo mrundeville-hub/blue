@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Tabs under the hand: where a new one goes, several at once, dropping, the middle button.
 
@@ -129,6 +130,103 @@ extension Browser {
         let tab = Tab(url: url)
         add(tab, select: false)
         return [tab.id]
+    }
+}
+
+/// A tab held over a tab's row: near an edge it goes between the rows, in the middle the two open side by side.
+struct DropOnTab: ViewModifier {
+    enum Place { case before, beside, after }
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    /// Tabs standing in a row, not under each other.
+    var across = false
+    @State private var size = CGSize.zero
+    @State private var place: Place?
+    @State private var over = false
+
+    static func place(_ part: CGFloat, joins: Bool) -> Place { joins ? part < 0.25 ? .before : part > 0.75 ? .after : .beside : part < 0.5 ? .before : .after }
+
+    private func place(_ at: CGPoint, _ dragged: String?) -> Place {
+        let part = across ? at.x / max(size.width, 1) : at.y / max(size.height, 1)
+        return Self.place(part, joins: dragged.flatMap(UUID.init).map { browser.canJoin($0, tab) } ?? (tab.kind != .favorite && browser.partner(of: tab) == nil))
+    }
+
+    func body(content: Self.Content) -> some View {
+        content
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .onDrop(of: [.utf8PlainText, .plainText], delegate: Held(over: $over, place: $place, at: place) { text, place in
+                guard let ids = browser.dropped(text) else { return false }
+                withAnimation(.snappy) { browser.drop(ids, place, tab) }
+                return true
+            })
+            .overlay(alignment: across ? (place == .after ? .trailing : .leading) : (place == .after ? .bottom : .top)) {
+                switch place {
+                case .beside:
+                    RoundedRectangle(cornerRadius: 8).fill(.primary.opacity(0.14)).strokeBorder(.primary.opacity(0.75), lineWidth: 1.5) // seen on a window of any color
+                case nil: EmptyView()
+                case .before where across, .after where across: Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 2).offset(x: place == .after ? 3 : -3)
+                default: Capsule().fill(Color.accentColor).frame(height: 2).padding(.horizontal, 4).offset(y: place == .after ? 3 : -3)
+                }
+            }
+    }
+
+    private struct Held: DropDelegate {
+        @Binding var over: Bool
+        @Binding var place: Place?
+        let at: (CGPoint, String?) -> Place
+        let drop: (String, Place) -> Bool
+        /// What is held, known before it is let go.
+        private var text: String? { NSPasteboard(name: .drag).string(forType: .string) }
+        func dropEntered(info: DropInfo) { over = true; place = at(info.location, text) }
+        func dropUpdated(info: DropInfo) -> DropProposal? { if over { place = at(info.location, text) }; return nil } // comes once more after the drop
+        func dropExited(info: DropInfo) { (over, place) = (false, nil) }
+        func performDrop(info: DropInfo) -> Bool {
+            let to = at(info.location, text)
+            (over, place) = (false, nil)
+            return text.map { drop($0, to) } ?? false
+        }
+    }
+}
+
+extension Browser {
+    /// Two tabs that aren't in a split yet: a third doesn't push one out. What is dropped on a favorite becomes one.
+    func canJoin(_ id: Tab.ID, _ tab: Tab) -> Bool {
+        guard id != tab.id, tab.kind != .favorite, partner(of: tab) == nil, !marked.contains(id) || markedTabs.count < 2 else { return false }
+        guard let other = tabs.first(where: { $0.id == id }) else { return true } // a link: its tab is yet to come
+        return partner(of: other) == nil && (!other.isPrivate || tab.kind == .today)
+    }
+
+    func drop(_ ids: [Tab.ID], _ place: DropOnTab.Place, _ tab: Tab) {
+        if place == .beside, ids.count == 1, canJoin(ids[0], tab) { return join(ids[0], tab) }
+        let target = place == .before ? tab.id : rowAfter(tab)?.id
+        for id in ids where id != tab.id { move(id, before: target, kind: tab.kind, folder: tab.folder) }
+    }
+
+    /// The dropped tab opens on the right and moves into the same row.
+    private func join(_ id: Tab.ID, _ tab: Tab) {
+        move(id, before: rowAfter(tab)?.id, kind: tab.kind, folder: tab.folder)
+        guard let other = tabs.first(where: { $0.id == id }) else { return }
+        other.parent = tab.parent
+        split(tab, with: other, left: false)
+        selectedID = tab.id
+    }
+
+    /// The row under this one in the same section.
+    private func rowAfter(_ tab: Tab) -> Tab? {
+        let list = tab.kind == .today ? todayRows.map(\.tab) : sidebarRows(tab.kind == .favorite ? favorites : pinned(in: tab.folder))
+        return list.firstIndex { $0 === tab }.flatMap { $0 + 1 < list.count ? list[$0 + 1] : nil }
+    }
+
+    /// A row slid under a pointer that rests, and SwiftUI learns of it only from the next move: without one its ✕ doesn't
+    /// show and a click there opens the tab instead of closing it. A second time for the ✕ that has just come, a third once the list has scrolled.
+    func feelPointer() {
+        Task { [weak window] in
+            for wait in [30, 50, 350] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard let window, let e = NSEvent.mouseEvent(with: .mouseMoved, location: window.mouseLocationOutsideOfEventStream, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
+                window.sendEvent(e)
+            }
+        }
     }
 }
 

@@ -247,7 +247,7 @@ private struct Row: View {
                 // Split View pair shown as one row: "A | B".
                 Rectangle().fill(.secondary.opacity(0.4)).frame(width: 1, height: 14)
                 Favicon(tab: right)
-                Title(right.displayTitle).concealed(browser.hides(right))
+                Title(right.displayTitle).concealed(browser.hides(right)).foregroundStyle(.primary)
             }
             if right == nil, let partner {
                 // Split partner sits in another section (e.g. a favorite): mark the row instead.
@@ -257,25 +257,7 @@ private struct Row: View {
             Spacer(minLength: 0)
             RecordingMark(tab: tab)
             if let right { RecordingMark(tab: right) }
-            if !tab.isRecording, tab.isPlaying || tab.pausedByUs {
-                Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 14) }
-                    .tip(tab.isPlaying ? L("Pause") : L("Resume"))
-            }
-            if inside > 0, hover || tab.collapsed {
-                Button { withAnimation(.snappy) { tab.collapsed.toggle() }; browser.save() } label: {
-                    HStack(spacing: 2) { if tab.collapsed { Text("\(inside)").font(.caption).monospacedDigit() }; Icon(tab.collapsed ? "caret-down" : "caret-up", size: 12) }.contentShape(.rect)
-                }
-                .tip(tab.collapsed ? L("Show nested tabs") : L("Hide nested tabs"))
-            }
-            if hover {
-                // Pinned: ✕ unloads, "−" resets a pinned tab that wandered from its home URL.
-                if tab.kind != .today, tab.homeURL != nil, tab.url != tab.homeURL {
-                    Button { browser.resetToHome(tab) } label: { Icon("arrow-u-up-left", size: 14) }
-                        .tip(L("Back to pinned URL"))
-                }
-                Button { browser.close(tab, remove: true) } label: { Icon("x", size: 14) }
-                    .tip(L("Close tab"))
-            }
+            HStack(spacing: 2) { buttons(split: partner != nil) }.buttonStyle(Lit(side: 22)).padding(.trailing, -4)
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
         .padding(.horizontal, 8).frame(height: rowHeight)
@@ -293,8 +275,34 @@ private struct Row: View {
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
         .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
-        .dropTabs { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
+        .modifier(DropOnTab(tab: tab))
         .spoken(tab, browser, active: selected, inside: inside)
+    }
+
+    @ViewBuilder private func buttons(split: Bool) -> some View {
+        if !tab.isRecording, tab.isPlaying || tab.pausedByUs {
+            Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 14) }
+                .tip(tab.isPlaying ? L("Pause") : L("Resume"))
+        }
+        if inside > 0, hover || tab.collapsed {
+            Button { withAnimation(.snappy) { tab.collapsed.toggle() }; browser.save() } label: {
+                HStack(spacing: 2) { if tab.collapsed { Text("\(inside)").font(.caption).monospacedDigit() }; Icon(tab.collapsed ? "caret-down" : "caret-up", size: 12) }
+            }
+            .tip(tab.collapsed ? L("Show nested tabs") : L("Hide nested tabs"))
+        }
+        if hover {
+            // Pinned: ✕ unloads, "−" resets a pinned tab that wandered from its home URL.
+            if tab.kind != .today, tab.homeURL != nil, tab.url != tab.homeURL {
+                Button { browser.resetToHome(tab) } label: { Icon("arrow-u-up-left", size: 14) }
+                    .tip(L("Back to pinned URL"))
+            }
+            if split {
+                Button { withAnimation(.snappy) { browser.unsplit(tab) } } label: { Icon("arrow-square-out", size: 14) }
+                    .tip(L("Separate from Split View"))
+            }
+            Button { browser.close(tab, remove: true) } label: { Icon("x", size: 14) }
+                .tip(L("Close tab"))
+        }
     }
 }
 
