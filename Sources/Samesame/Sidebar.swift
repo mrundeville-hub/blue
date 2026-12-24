@@ -22,13 +22,13 @@ struct SidebarChip: ViewModifier {
 extension View {
     /// A tab for VoiceOver: its name, whether it is the one on screen, and as actions what its buttons do, most of which
     /// come only under the pointer.
-    func spoken(_ tab: Tab, _ browser: Browser, inside: Int = 0) -> some View {
+    func spoken(_ tab: Tab, _ browser: Browser, active: Bool, inside: Int = 0) -> some View {
         let right = browser.rowPartner(tab)
         let notes = [tab.isPrivate ? L("Private") : nil, tab.recordingNow, right?.recordingNow, tab.isSiteMuted ? L("Site muted") : tab.muted ? L("Muted") : nil, right == nil ? browser.partner(of: tab).map { L("Split View with \($0.displayTitle)") } : nil]
         return accessibilityElement(children: .ignore)
             .accessibilityLabel([tab.displayTitle, right?.displayTitle].compactMap(\.self).joined(separator: ", "))
             .accessibilityValue(notes.compactMap(\.self).joined(separator: ", "))
-            .accessibilityAddTraits(browser.isActive(tab) ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { browser.click(tab, []) }
             .accessibilityActions {
                 ForEach([tab, right].compactMap(\.self).filter(\.isRecording)) { t in Button(t.recordingAction) { t.toggleRecording() } }
@@ -48,17 +48,6 @@ struct Sidebar: View {
     private var look = Look()
     @AppStorage(Prefs.newTabPlace) private var place = "top"
 
-    /// Stands where the new tab will.
-    private var newTab: some View {
-        Button { browser.newTab() } label: {
-            Label { Text("New tab") } icon: { Icon("plus", size: 15) }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8).frame(height: look.rowHeight)
-                .hoverChip(active: browser.commandBar == .newTab || browser.selectedID == nil)
-        }
-        .buttonStyle(.plain).foregroundStyle(.secondary)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             NavRow()
@@ -69,15 +58,15 @@ struct Sidebar: View {
                     ForEach(browser.subfolders(of: nil)) { FolderRow(folder: $0) }
                     ForEach(browser.sidebarRows(browser.pinned(in: nil))) { TabRow(tab: $0) }
                     TodayDivider()
-                    if place != "bottom" { newTab }
+                    if place != "bottom" { NewTabRow() }
                     ForEach(browser.todayRows) { r in TabRow(tab: r.tab, inside: r.inside).padding(.leading, CGFloat(min(r.depth, 4)) * 14) }
-                    if place == "bottom" { newTab }
+                    if place == "bottom" { NewTabRow() }
                     // Drop below the last Today tab.
                     Color.clear.frame(height: 40).dropTabs { browser.move($0, before: nil, kind: .today) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabsEnd = $0 + 48 - 44 } // NavRow above, the drop zone below
             }
-            .onChange(of: browser.selectedID) { if let id = browser.selectedID { withAnimation(.snappy) { scroll.scrollTo(id) } } }
+            .background { FollowTab(scroll: scroll) }
             }
 
             NowPlaying()
@@ -109,8 +98,38 @@ struct Sidebar: View {
             .padding(.bottom, 6)
         }
         .font(.system(size: look.text))
+        .environment(\.rowHeight, look.rowHeight)
         .padding(.leading, 12).padding(.trailing, 8)
         .background { SidebarArt(under: tabsEnd) }
+    }
+}
+
+extension EnvironmentValues { @Entry var rowHeight: CGFloat = 28 }
+
+// Views of their own, so that the whole sidebar isn't drawn again for them when another tab opens.
+
+/// Stands where the new tab will.
+private struct NewTabRow: View {
+    @Environment(Browser.self) private var browser
+    @Environment(\.rowHeight) private var rowHeight
+
+    var body: some View {
+        Button { browser.newTab() } label: {
+            Label { Text("New tab") } icon: { Icon("plus", size: 15) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8).frame(height: rowHeight)
+                .hoverChip(active: browser.commandBar == .newTab || browser.selectedID == nil)
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary)
+    }
+}
+
+/// Keeps the open tab's row in sight.
+private struct FollowTab: View {
+    @Environment(Browser.self) private var browser
+    let scroll: ScrollViewProxy
+    var body: some View {
+        Color.clear.onChange(of: browser.selectedID) { if let id = browser.selectedID { withAnimation(.snappy) { scroll.scrollTo(id) } } }
     }
 }
 
@@ -146,7 +165,7 @@ struct FavoritesGrid: View {
                     .contextMenu { TabMenu(tab: tab) }
                     .draggable(tab.id.uuidString)
                     .dropTabs(.before) { browser.move($0, before: tab.id, kind: .favorite) }
-                    .spoken(tab, browser)
+                    .spoken(tab, browser, active: browser.isActive(tab))
             }
         }
         // Empty grid still accepts drops so the first favorite can be dragged in.
@@ -193,18 +212,25 @@ struct TodayDivider: View {
     }
 }
 
+/// Asks only whether the tab is the one on screen: another tab opened, and just the two rows that changed are drawn again.
 struct TabRow: View {
     @Environment(Browser.self) private var browser
     let tab: Tab
     /// Tabs standing under it.
     var inside = 0
+    var body: some View { Row(tab: tab, inside: inside, selected: browser.isActive(tab)) }
+}
+
+private struct Row: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    let inside: Int, selected: Bool
     @State private var hover = false
-    private let look = Look()
+    @Environment(\.rowHeight) private var rowHeight
 
     var body: some View {
         let right = browser.rowPartner(tab)
         let partner = browser.partner(of: tab)
-        let selected = browser.isActive(tab)
         HStack(spacing: 8) {
             Favicon(tab: tab)
                 .overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
@@ -246,7 +272,7 @@ struct TabRow: View {
             }
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
-        .padding(.horizontal, 8).frame(height: look.rowHeight)
+        .padding(.horizontal, 8).frame(height: rowHeight)
         .sidebarChip(active: selected, idle: hover ? 0.35 : 0)
         .overlay {
             let _ = browser.siteVersion
@@ -262,7 +288,7 @@ struct TabRow: View {
         .contextMenu { TabMenu(tab: tab) }
         .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
         .dropTabs { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
-        .spoken(tab, browser, inside: inside)
+        .spoken(tab, browser, active: selected, inside: inside)
     }
 }
 

@@ -1183,7 +1183,7 @@ final class Browser {
     /// Highlighted in the sidebar: the selected tab, or its Split View partner.
     func isActive(_ tab: Tab) -> Bool {
         guard let id = selectedID else { return false }
-        return tab.id == id || partner(of: tab)?.id == id
+        return tab.id == id || tab.splitWith == id || selected?.splitWith == tab.id // every row asks: not through `partner`, which reads all tabs
     }
 
     /// The left/right order of a split pair (the user's, or the sidebar's), or nil if not split.

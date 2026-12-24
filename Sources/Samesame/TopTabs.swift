@@ -108,7 +108,7 @@ private struct TopTab: View {
         .contextMenu { TabMenu(tab: tab) }
         .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
         .dropTabs(.before) { browser.move($0, before: tab.id, kind: tab.kind, folder: tab.folder) }
-        .spoken(tab, browser)
+        .spoken(tab, browser, active: active)
     }
 }
 
@@ -132,7 +132,7 @@ private struct TopFolder: View {
         .dropTabs(.into) { browser.move($0, before: nil, kind: .pinned, folder: folder.id) }
         .onAppear { if browser.freshFolder == folder.id { show() } } // its name waits to be typed
         .popover(isPresented: $open, arrowEdge: .bottom) {
-            ScrollView { FolderRow(folder: folder).padding(8) }.frame(width: 280).frame(maxHeight: 420).fixedSize(horizontal: false, vertical: true).appScheme()
+            ScrollView { FolderRow(folder: folder).padding(8).environment(\.rowHeight, Look().rowHeight) }.frame(width: 280).frame(maxHeight: 420).fixedSize(horizontal: false, vertical: true).appScheme()
         }
     }
 }

@@ -279,7 +279,7 @@ struct BrowserView: View {
         .animation(.snappy, value: browser.peek?.id)
         .overlay { Color.black.opacity(browser.store.littleInFront ? 0.25 : 0).allowsHitTesting(false) } // behind a little window
         .animation(.easeOut(duration: 0.15), value: browser.store.littleInFront)
-        .overlay { if browser.commandBar != nil, browser.selected != nil { CommandBar() } } // without a tab the start page has the field
+        .overlay { CommandLayer() }
         .overlay(alignment: .bottom) {
             if let toast = browser.toast {
                 Text(toast).padding(.horizontal, 16).padding(.vertical, 8)
@@ -337,6 +337,9 @@ struct BrowserView: View {
                 for w in browser.store.windows.dropFirst() { openWindow(id: "more", value: w.id!) }
             }
             if !UserDefaults.standard.bool(forKey: ImportView.offeredKey) { browser.showWelcome = true }
+            guard Bundle.main.bundleIdentifier == "app.samesame.browser" else { return } // not in tests
+            try? await Task.sleep(for: .seconds(3)) // the first page comes first
+            if browser.commandBar == nil, !Task.isCancelled { CommandBar.warmUp(browser) }
         }
         .sheet(isPresented: Bindable(browser).showArchive) {
             VStack(spacing: 0) {
@@ -535,6 +538,12 @@ extension FindBar {
     }
 }
 
+/// A view of its own: the window isn't drawn again when the bar opens.
+private struct CommandLayer: View {
+    @Environment(Browser.self) private var browser
+    var body: some View { if browser.commandBar != nil, browser.selected != nil { CommandBar() } } // without a tab the start page has the field
+}
+
 struct CommandBar: View {
     /// On the start page (StartPage.swift), not over a page.
     var home = false
@@ -668,6 +677,19 @@ struct CommandBar: View {
         }
     }
 
+    /// Its first opening took twice as long as the next ones: macOS gets glass and text input ready then. This does it
+    /// ahead, in a window that is never shown.
+    static func warmUp(_ browser: Browser) {
+        let host = NSHostingView(rootView: CommandBar().environment(browser))
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: .borderless, backing: .buffered, defer: true)
+        w.isReleasedWhenClosed = false
+        w.contentView = host
+        host.layoutSubtreeIfNeeded()
+        func field(_ v: NSView) -> NSTextField? { v as? NSTextField ?? v.subviews.lazy.compactMap(field).first }
+        w.makeFirstResponder(field(host))
+        w.close()
+    }
+
     /// Before anything is typed: the tab you were in last, one ↩ away.
     private var atRest: Int { !home && !browser.hidesPrivate && browser.commandBar == .newTab && browser.startSuggestions().first?.tab != nil ? 1 : 0 }
 
@@ -780,7 +802,7 @@ struct CommandRow: View {
     let chosen: Bool
     let splitting: Bool
     @Environment(\.colorScheme) private var scheme
-    private var look = Look()
+    @AppStorage(Prefs.theme) private var color = "" // not all of Look: every setting read costs each row time
 
     init(suggestion: Suggestion, chosen: Bool, splitting: Bool) {
         (self.suggestion, self.chosen, self.splitting) = (suggestion, chosen, splitting)
@@ -802,7 +824,7 @@ struct CommandRow: View {
         .font(.system(size: 14))
         .foregroundStyle(chosen ? Color.white : Color.primary)
         .padding(.leading, 8).padding(.trailing, 10).frame(height: Self.height)
-        .background(chosen ? Self.fill(look.color) : .clear, in: .rect(cornerRadius: 11))
+        .background(chosen ? Self.fill(color) : .clear, in: .rect(cornerRadius: 11))
         .contentShape(.rect)
         .accessibilityElement(children: .combine).accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
     }

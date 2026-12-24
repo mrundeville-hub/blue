@@ -76,9 +76,15 @@ final class HistoryStore {
 
     /// The most visited sites since `since`, each by its most visited page.
     func frequent(since: Date = .now - 30 * 86400, limit: Int = 12) -> [Visit] {
-        select("SELECT url, title, max(count), last FROM visits WHERE last > ?1 AND host <> '' GROUP BY host ORDER BY sum(count) DESC LIMIT ?2",
-               [since.timeIntervalSince1970, limit])
+        // The command bar asks several times while it opens, 5 ms each: the same answer until anything is written or deleted.
+        let now = sqlite3_total_changes64(db)
+        if let known, known.at == now, known.limit == limit, abs(known.since.timeIntervalSince(since)) < 3600 { return known.visits }
+        let found = select("SELECT url, title, max(count), last FROM visits WHERE last > ?1 AND host <> '' GROUP BY host ORDER BY sum(count) DESC LIMIT ?2",
+                           [since.timeIntervalSince1970, limit])
+        known = (now, limit, since, found)
+        return found
     }
+    private var known: (at: Int64, limit: Int, since: Date, visits: [Visit])?
 
     /// The History page: newest first, optionally filtered.
     func recent(matching q: String = "", limit: Int = 5000) -> [Visit] {
