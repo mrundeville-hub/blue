@@ -156,8 +156,8 @@ struct FavoritesGrid: View {
                 Favicon(marked: tab, browser, size: 18)
                     .frame(maxWidth: .infinity).frame(height: 34)
                     .sidebarChip(active: browser.isActive(tab), idle: 0.35)
+                    .modifier(TileMark(tab: tab))
                     .overlay(alignment: .topLeading) { RecordingMark(tab: tab, size: 11).padding(3) }
-                    .overlay(alignment: .topTrailing) { TileMark(tab: tab) }
                     .overlay(alignment: .bottomTrailing) {
                         if partner != nil {
                             Icon("square-split-horizontal", size: 10).foregroundStyle(.secondary).padding(4)

@@ -99,8 +99,8 @@ private struct TopTab: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 8).frame(width: width, height: 28)
         .sidebarChip(active: active, idle: hover || width == nil ? 0.35 : 0)
+        .modifier(TileMark(tab: tab, on: width == nil))
         .overlay(alignment: .topLeading) { if width == nil { RecordingMark(tab: partner?.isRecording == true ? partner! : tab, size: 10).padding(2) } }
-        .overlay(alignment: .topTrailing) { if width == nil { TileMark(tab: tab) } }
         .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
         .contentShape(.rect)
         .onHover { hover = $0; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }

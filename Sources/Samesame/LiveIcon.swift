@@ -92,20 +92,43 @@ extension Browser {
     }
 }
 
-/// On the corner of the tile of a tab without a name: a red circle, with the minutes in it when a meeting is near.
-struct TileMark: View {
+/// On the corner of the tile of a tab without a name: a red circle, with the minutes in it when a meeting is near. The tile is
+/// cut out around it, so that it stands apart on any color.
+struct TileMark: ViewModifier {
     @Environment(Browser.self) private var browser
     let tab: Tab
+    /// Not for a tab with a name.
+    var on = true
     /// How far it can stand out of the tile.
-    static let over: CGFloat = 6
-    private static let red = Color(red: 1, green: 0.22, blue: 0.2)
+    static let over: CGFloat = 5
+    /// From the tile's corner to the circle's middle, both ways.
+    private static let inset: CGFloat = 4
 
-    var body: some View {
-        if browser.hides(tab) {} else if Glance.kind(tab) == .calendar, let left = Glance.left(Glance.shared.meetings, Glance.shared.now) {
-            Text(verbatim: "\(left)").font(.system(size: 11, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(.white)
-                .frame(width: 19, height: 19).background(Self.red, in: .circle).offset(x: Self.over, y: -Self.over).accessibilityLabel(L("In \(left) min"))
-        } else if browser.hasNews(tab) {
-            Circle().fill(Self.red).frame(width: 11, height: 11).offset(x: 3, y: -3).accessibilityLabel("Unread")
-        }
+    func body(content: Self.Content) -> some View {
+        let hidden = !on || browser.hides(tab), left = hidden || Glance.kind(tab) != .calendar ? nil : Glance.left(Glance.shared.meetings, Glance.shared.now)
+        let size: CGFloat = left != nil ? 17 : !hidden && browser.hasNews(tab) ? 8 : 0
+        content
+            .mask {
+                Rectangle().padding(-8) // what a tile casts around itself stays
+                    .overlay(alignment: .topTrailing) { if size > 0 { Self.circle(size + 4).blendMode(.destinationOut) } }
+                    .compositingGroup()
+            }
+            .overlay(alignment: .topTrailing) {
+                if size > 0 {
+                    Self.circle(size).foregroundStyle(Color(red: 1, green: 0.22, blue: 0.2))
+                        .overlay {
+                            if let left {
+                                Text(verbatim: "\(left)").font(.system(size: 10, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(.white)
+                                    .fixedSize().offset(x: size / 2 - Self.inset, y: Self.inset - size / 2)
+                            }
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(left.map { L("In \($0) min") } ?? L("Unread"))
+                }
+            }
+    }
+
+    private static func circle(_ size: CGFloat) -> some View {
+        Circle().frame(width: size, height: size).offset(x: size / 2 - inset, y: inset - size / 2)
     }
 }
