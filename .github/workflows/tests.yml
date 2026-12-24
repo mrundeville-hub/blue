@@ -1,8 +1,8 @@
 name: Tests
+# Not on a push to main: GitHub seldom has a free Mac of this kind, and scripts/release.sh runs every test before each version.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

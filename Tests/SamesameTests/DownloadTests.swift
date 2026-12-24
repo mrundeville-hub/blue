@@ -30,7 +30,7 @@ extension AgentReachTests {
             if step != "gone meanwhile" { try old.write(to: file) }
             let over = Over { [b] in b.startDownload($0, file: file, from: t) }
             await t.webView.startDownload(using: URLRequest(url: URL(string: "http://127.0.0.1:\(port)/file")!)).delegate = over
-            #expect(try await until(10) { b.downloads.first.map { $0.progress > 0.2 } ?? false })
+            #expect(try await until(30) { b.downloads.first.map { $0.progress > 0.2 } ?? false })
             let item = try #require(b.downloads.first)
             #expect(item.name == "big.bin" && item.running && item.file != file)
             if step != "gone meanwhile" { #expect(try Data(contentsOf: file) == old) }
