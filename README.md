@@ -1,47 +1,70 @@
 # Blue
 
-A light, native web browser for macOS: WebKit, vertical tabs, and a safe way in for AI agents.
+<a href="https://cdn.jsdelivr.net/gh/mrundeville-hub/blue@c244f2d/docs/promo.mp4"><picture><source type="image/avif" srcset="docs/promo.avif"><img src="docs/promo.webp" width="100%" alt="The film: tabs rise out of a wave made of letters, ads fall apart, an agent asks before it clicks"></picture></a>
 
-**[Download](https://github.com/mrundeville-hub/blue/releases/latest)** · macOS 26, Apple silicon · free, open source
+**A browser that feels like yours.** Light, native, quiet. Your tabs live in a sidebar you'll enjoy looking at, ads are gone before you notice them, and AI agents can help without getting the keys to everything.
 
-![Blue's window: favorites, folders and tabs in a blue sidebar with a wave pattern, a Wikipedia page beside it](docs/window.webp)
+**[Download Blue](https://github.com/mrundeville-hub/blue/releases/latest)** · 5 MB · macOS 26, Apple silicon · free and open source · [watch the film with sound](https://cdn.jsdelivr.net/gh/mrundeville-hub/blue@c244f2d/docs/promo.mp4) (41 s)
 
-- **Tabs in a sidebar**, or in a row on top: favorites, pinned tabs, folders, nested tabs, split view: drop one tab on another. Unused tabs sleep.
-- **One window for everything**: ⌘T searches, switches tabs, does sums and, at “lo”, lists the web servers you run on this Mac; Tab there lists every action.
-- **Built in**: ad blocking, reader, page and video translation, capture, floating video, passwords in the Keychain, a page sent to your iPhone through Safari's Reading List, import from other browsers.
-- **Profiles**: separate sign-ins for work and home, and rules for which site opens in which.
-- **Pages remembered**: what changed on a page since your last visit, a word when a page you watch changes, and the last text of a page that is gone. Compared on your Mac, without AI.
-- **Agents**: Claude Code, Codex and others work in tabs of their own over MCP or the `blue` command. You decide who gets in and how far; banks and the like are closed to them from the start, and they can never pay. They can sort your tabs into folders once you have seen the plan, and give a site a file only after your yes to that very file. The journal keeps what they did and, from the browser's own knowledge, what went to the sites. A run that went well can be repeated without the agent, by hand or at set times: Blue takes the same steps itself, asks again before sending or deleting, and stops where a page has changed.
-- **Unfinished text**: if a page is lost with something you typed, Blue offers it when you open the page again.
-- **A screen you can show**: while a page shares your screen, Blue hides the other tabs' names, history, the chat, agents' cards and the text of its notifications. For sharing from another app: View → Hide Private Things.
-- **First time here**: on a sign-in page whose address is made to look like a site you use (paypa1.com), Blue says which one you usually go to. Worked out on your Mac.
-- **Favorites that tell**: the calendar's icon counts down to the next meeting, Gmail's gets a dot, and a card shows the day or the new letters. Off until you switch it on in Settings → Tabs.
-- **Codes from mail**: when webmail in a tab notifies you of a sign-in code, a click on the field that asks for it offers it. Forgotten after five minutes or once used.
-- **Attach something recent**: when a page asks for a file, your last downloads, captures and screenshots stand at the foot of the panel, with a button to paste a picture.
-- **When a site looks broken**: one click opens it without anything Blue changes, and one brings it all back.
-- English and Russian.
+No account. No analytics. No servers of ours. Just a Mac app, built on the WebKit your Mac already has.
 
-### One field for everything
+![Blue's window: favorites, folders and tabs in a blue sidebar with a wave made of letters, a Wikipedia page beside it](docs/window.webp)
 
-⌘T finds open tabs, history and the web, and opens addresses.
+## Everything starts with ⌘T
 
-![The search field over the page, with a list of open tabs under it](docs/search.webp)
+Four letters, and the tab you lost an hour ago is back. The same field searches the web and your history, opens addresses and does sums. Press Tab, and it lists everything Blue can do.
 
-### Two pages side by side
+![The search field over the page: “hoku” finds the open tab about Hokusai](docs/search.webp)
 
-![Split view: two pages next to each other, one row for both in the sidebar](docs/split.webp)
+## Two pages, one tab
 
-### Agents ask first
+Drop one tab on another: read on the left, write on the right. The pair stays together as one row in the sidebar.
 
-An agent gets tabs of its own at the bottom of the sidebar and asks before it acts on a site.
+![Split view: Hokusai and Mount Fuji side by side, one row for both in the sidebar](docs/split.webp)
 
-![A card over the page: Claude Code wants to act on github.com, with Allow, Always and Deny](docs/agents.webp)
+## Agents ask first
 
-### Your colors
+Let Claude Code, Codex or another agent do the clicking. It works in tabs of its own and asks before it acts on a site. Banks and the like are closed to it from the start, and it can never pay. Afterwards the journal shows what it did.
 
-Twelve looks to start from, then any color, gradient, glass, grain and a pattern of letters.
+Liked how it went? Blue can repeat the run without the agent, by hand or on a schedule.
 
-![The same window in six looks: Paper, Sand, Rose, Forest, Dusk and Night](docs/looks.webp)
+![A card over the page: Claude wants to act on github.com, with Allow, Always and Deny](docs/agents.webp)
+
+## Make it yours
+
+Twelve looks to start from, then any color, gradient, glass or grain. And if you like, a picture made of letters: Hokusai's wave, the moon, a statue, a flower, or your own.
+
+![Six sidebars: Paper with Mount Fuji, Rose with a flower, Dusk with a lily, Sand with a face, Forest with a statue, Night with the moon](docs/looks.webp)
+
+## And the small things
+
+The ones you miss as soon as you open another browser.
+
+**Calmer pages**
+- Ad blocking, a reader and page translation are built in. So is translation of videos.
+- When a site looks broken, one click opens it without anything Blue changes, and one brings it all back.
+- Video floats over your other windows, and any part of a page can be captured.
+
+**Tabs that behave**
+- Favorites, pinned tabs, folders, nested tabs. In a sidebar, or in a row on top.
+- Unused tabs sleep. Profiles keep work and home signed in separately, with rules for which site opens where.
+- Favorites can tell you things: the calendar counts down to your next meeting, Gmail gets a dot. Off until you switch it on.
+
+**Nothing gets lost**
+- If a page is lost with something you typed, Blue offers it when you open the page again.
+- See what changed on a page since your last visit, watch a page and hear when it changes, or read the last text of one that is gone. Compared on your Mac, without AI.
+
+**Fewer steps**
+- A sign-in code arrives in your webmail, and the field that asks for it offers it.
+- When a page wants a file, your latest downloads, captures and screenshots are right there.
+- Type “lo” to see the web servers running on this Mac. Send a page to your iPhone through Safari's Reading List.
+
+**Looking out for you**
+- Passwords stay in the Keychain.
+- On a sign-in page made to look like a site you use (paypa1.com), Blue says which one you usually go to.
+- While a page shares your screen, Blue hides your other tabs' names, history, the chat and notifications. For sharing from another app: View → Hide Private Things.
+
+Blue speaks English and Russian, and brings your bookmarks, passwords and sign-ins along from the browser you use now.
 
 ## Install
 
@@ -54,13 +77,15 @@ The first launch offers a look and your bookmarks, passwords and sign-ins from t
 
 Blue looks for a new version once a week and replaces itself when you quit; at once: Blue → Check for Updates…
 
-## Agents
+## Connect an agent
+
+Agents reach Blue over MCP or the `blue` command:
 
 ```sh
 /Applications/Blue.app/Contents/MacOS/blue setup claude   # or: codex, command
 ```
 
-`blue --help` lists the tools. What each program may do is in Settings → Agents.
+`blue --help` lists the tools. What each program may do is in Settings → Agents. They can sort your tabs into folders once you have seen the plan, and give a site a file only after your yes to that very file. The journal also keeps, from the browser's own knowledge, what went to the sites. A repeated run takes the same steps, asks again before sending or deleting, and stops where a page has changed.
 
 ## Extensions
 
@@ -122,3 +147,5 @@ Found a hole? Please don't open a public issue: use [Report a vulnerability](htt
 [MIT](LICENSE). What Blue is made with keeps its own licenses:
 
 [Readability](https://github.com/mozilla/readability) (Apache 2.0), [Voice Over Translation](https://github.com/ilyhalight/voice-over-translation) (MIT), [Phosphor Icons](https://phosphoricons.com) (MIT). Pictures of the sidebar pattern: [Cleveland Museum of Art](https://www.clevelandart.org) (CC0), NASA, Hokusai ([sources](Resources/art/SOURCES.txt)).
+
+The film: music “The Greatest Comeback” from [Mixkit](https://mixkit.co/license/), sounds from Mixkit and [Kenney](https://kenney.nl) (CC0), made with [three.js](https://threejs.org) (MIT). Pages shown in it and in the pictures: Wikipedia (CC BY-SA). Names and marks of sites belong to their owners.
