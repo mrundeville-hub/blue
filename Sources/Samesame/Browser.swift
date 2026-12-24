@@ -48,6 +48,8 @@ final class Tab: NSObject, Identifiable {
     var canGoForward = false
     /// Split View partner (two panes side by side).
     var splitWith: Tab.ID?
+    /// Put on the left by the user. Where neither half was, the sidebar's order says.
+    var onLeft = false
     /// Pinned tabs can live in a folder.
     var folder: Folder.ID?
     /// The tab it stands under (Nesting.swift), and whether what stands under this one is out of sight.
@@ -720,22 +722,34 @@ final class FocusWebView: WKWebView {
         guard let tab, let browser = tab.browser, let text = info.draggingPasteboard.string(forType: .string), let id = UUID(uuidString: text) else { return nil }
         return browser.tabs.first { $0.id == id && $0 !== tab }
     }
-    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation {
-        guard dragged(info) != nil else { return super.draggingEntered(info) }
-        tab?.browser?.dropBeside = tab?.id
+    /// Beside, on the side it is held over; the other half of this split changes places.
+    private func land(_ other: Tab, _ info: any NSDraggingInfo) -> NSDragOperation {
+        guard let tab, let browser = tab.browser else { return [] }
+        let place = Browser.Landing(tab: tab.id, left: browser.partner(of: tab) === other ? nil : convert(info.draggingLocation, from: nil).x < bounds.midX)
+        if browser.dropBeside != place { browser.dropBeside = place }
         return .copy
     }
-    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation { dragged(info) != nil ? .copy : super.draggingUpdated(info) }
+    /// A half dragged by its name and let go over itself: nothing, and no text for the page.
+    private func isOwn(_ info: any NSDraggingInfo) -> Bool { tab.map { info.draggingPasteboard.string(forType: .string) == $0.id.uuidString } ?? false }
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation {
+        if isOwn(info) { return [] }
+        return dragged(info).map { land($0, info) } ?? super.draggingEntered(info)
+    }
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        if isOwn(info) { return [] }
+        return dragged(info).map { land($0, info) } ?? super.draggingUpdated(info)
+    }
     override func draggingExited(_ info: (any NSDraggingInfo)?) {
         tab?.browser?.dropBeside = nil
-        if info.flatMap(dragged) == nil { super.draggingExited(info) }
+        if info.flatMap(dragged) == nil, info.map(isOwn) != true { super.draggingExited(info) }
     }
     override func prepareForDragOperation(_ info: any NSDraggingInfo) -> Bool { dragged(info) != nil || super.prepareForDragOperation(info) }
     override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
         guard let other = dragged(info), let tab, let browser = tab.browser else { return super.performDragOperation(info) }
+        let left = browser.dropBeside?.left
         browser.dropBeside = nil
         browser.selectedID = tab.id
-        withAnimation(.snappy) { browser.split(tab, with: other) }
+        withAnimation(.snappy) { if browser.partner(of: tab) === other { browser.swapSides(tab) } else { browser.split(tab, with: other, left: left) } }
         return true
     }
 
@@ -873,8 +887,9 @@ final class Browser {
     var tidying = false
     /// Puts back what "Tidy" moved.
     var undoTidy: (() -> Void)?
-    /// The page a tab is being dragged over: letting go opens it beside.
-    var dropBeside: Tab.ID?
+    /// The page a tab is being dragged over: letting go opens it beside, on the left or the right; nil: the halves change places.
+    struct Landing: Equatable { let tab: Tab.ID, left: Bool? }
+    var dropBeside: Landing?
     var toast: String?
     var peek: Tab? { didSet { store.lookWhoShares() } }
     /// Where the next command-bar tab goes: set when the bar opens (⌘T inherits the current tab's).
@@ -1063,13 +1078,21 @@ final class Browser {
         tab.splitWith.flatMap { id in tabs.first { $0.id == id } } ?? tabs.first { $0.splitWith == tab.id }
     }
 
-    func split(_ a: Tab, with b: Tab) {
+    /// `left`: the side `b` gets; nil: as they stand in the sidebar.
+    func split(_ a: Tab, with b: Tab, left: Bool? = nil) {
         unsplit(a)
         unsplit(b)
         take(over: b)
         a.splitWith = b.id
         b.splitWith = a.id
+        if let left { (left ? b : a).onLeft = true }
         b.loadIfNeeded()
+        save()
+    }
+
+    func swapSides(_ tab: Tab) {
+        guard let (left, right) = splitPair(tab) else { return }
+        (left.onLeft, right.onLeft) = (false, true)
         save()
     }
 
@@ -1091,9 +1114,7 @@ final class Browser {
     }
 
     func unsplit(_ tab: Tab) {
-        partner(of: tab)?.splitWith = nil
-        for t in tabs where t.splitWith == tab.id { t.splitWith = nil }
-        tab.splitWith = nil
+        for t in [tab, partner(of: tab)].compactMap({ $0 }) + tabs.filter({ $0.splitWith == tab.id }) { (t.splitWith, t.onLeft) = (nil, false) }
         save()
     }
 
@@ -1143,9 +1164,10 @@ final class Browser {
         return tab.id == id || partner(of: tab)?.id == id
     }
 
-    /// The left/right order of a split pair (sidebar order), or nil if not split.
+    /// The left/right order of a split pair (the user's, or the sidebar's), or nil if not split.
     func splitPair(_ tab: Tab) -> (Tab, Tab)? {
         guard let p = partner(of: tab) else { return nil }
+        if tab.onLeft != p.onLeft { return tab.onLeft ? (tab, p) : (p, tab) }
         let order = ordered
         return (order.firstIndex { $0.id == tab.id } ?? 0) <= (order.firstIndex { $0.id == p.id } ?? 0) ? (tab, p) : (p, tab)
     }
@@ -1664,6 +1686,7 @@ final class Browser {
         var home: URL?
         var lastActive: Date?
         var split: Int?
+        var left: Bool?
         var folder: Folder.ID?
         var profile: Profile.ID?
         var name: String?
@@ -1693,7 +1716,7 @@ final class Browser {
         return Session(
             tabs: live.map { t in
                 SavedTab(url: t.url!, title: t.title, kind: t.kind, home: t.homeURL, lastActive: t.lastActive,
-                         split: t.splitWith.flatMap { id in live.firstIndex { $0.id == id } }, folder: t.folder,
+                         split: t.splitWith.flatMap { id in live.firstIndex { $0.id == id } }, left: t.onLeft ? true : nil, folder: t.folder,
                          profile: t.profile, name: t.customTitle, num: t.num, window: t.windowID,
                          parent: t.parent.flatMap { id in live.firstIndex { $0.id == id } }, collapsed: t.collapsed ? true : nil)
             },
@@ -1736,7 +1759,7 @@ final class Browser {
         }
         folders = session.folders ?? []
         for (i, saved) in session.tabs.enumerated() {
-            if let j = saved.split, tabs.indices.contains(j) { tabs[i].splitWith = tabs[j].id }
+            if let j = saved.split, tabs.indices.contains(j) { (tabs[i].splitWith, tabs[i].onLeft) = (tabs[j].id, saved.left ?? false) }
             if let j = saved.parent, tabs.indices.contains(j) { tabs[i].parent = tabs[j].id }
             tabs[i].collapsed = saved.collapsed ?? false
         }

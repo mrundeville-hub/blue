@@ -86,7 +86,8 @@ extension AgentReachTests {
         #expect(try await call("drag", ["from": "Zoom", "to": "120,0"]).contains("slider \"Zoom\" value=\"120\""))
         // In a script; and the user's own clipboard, pointer and buttons are as they were.
         #expect(try await call("run", ["code": "return await drag({from: 'Zoom', to: '-20,0', tab: \(t.num)})"]).contains("value=\"100\""))
-        #expect(NSPasteboard.general.changeCount == mine && NSEvent.pressedMouseButtons == 0)
+        #expect(NSPasteboard.general.changeCount == mine)
+        #expect(try await until(20) { NSEvent.pressedMouseButtons == 0 }) // the one at the Mac may be holding it just now
         #expect(try await until { Input.Grab.now == nil })
         t.agent = false
         #expect(try await Agent.approvalNeeded("drag", ["from": "Zoom", "to": "5,0", "tab": t.num])?.what.contains("drag “Zoom” by 5,0 pixels") == true)

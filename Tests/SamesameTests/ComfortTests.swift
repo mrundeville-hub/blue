@@ -1,4 +1,4 @@
-import AppKit
+import SwiftUI
 import Testing
 import WebKit
 @testable import Samesame
@@ -89,19 +89,47 @@ final class SidebarDrag: NSObject, NSDraggingInfo {
         #expect(ReadAloud.voice(for: "Сегодня утром в гавани было тихо, и лодки ещё не вышли в море.")?.language.hasPrefix("ru") == true)
     }
 
+    /// In a split the site's name is what a half is held by: the pointer finds it, macOS doesn't move the window by it, and a click still opens the address.
+    @Test func halvesAreHeldByTheirName() async throws {
+        let one = Samesame.Tab(url: URL(string: "https://one.example")!, lazy: true), two = Samesame.Tab(url: URL(string: "https://two.example")!, lazy: true)
+        b.add(one, select: true)
+        b.add(two, select: false)
+        let w = NSWindow(contentRect: CGRect(x: -4000, y: 0, width: 600, height: 36), styleMask: .borderless, backing: .buffered, defer: false), host = NSHostingView(rootView: AddressBar(tab: two, split: true).environment(b))
+        w.isReleasedWhenClosed = false
+        w.contentView = host
+        defer { w.close(); b.commandBar = nil }
+        #expect(try await until { host.hitTest(NSPoint(x: 300, y: 18)) is HalfHandle.Handle })
+        let handle = try #require(host.hitTest(NSPoint(x: 300, y: 18)) as? HalfHandle.Handle)
+        #expect(!handle.mouseDownCanMoveWindow && handle.half?.id == two.id)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let e = try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: 300, y: 18), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            if type == .leftMouseDown { handle.mouseDown(with: e) } else { handle.mouseUp(with: e) }
+        }
+        #expect(b.selectedID == two.id && b.commandBar == .edit)
+    }
+
     @Test func tabDroppedOnThePageOpensBeside() {
         let one = Samesame.Tab(url: nil, lazy: true), two = Samesame.Tab(url: nil, lazy: true)
         b.add(two, select: false)
         b.add(one, select: true)
         let page = one.webView, drag = SidebarDrag(two.id.uuidString)
-        #expect(page.draggingEntered(drag) == .copy && b.dropBeside == one.id)
+        page.setFrameSize(NSSize(width: 800, height: 600)) // held over the left half
+        #expect(page.draggingEntered(drag) == .copy && b.dropBeside == .init(tab: one.id, left: true))
         page.draggingExited(drag)
         #expect(b.dropBeside == nil)
         _ = page.draggingEntered(drag)
         #expect(page.prepareForDragOperation(drag) && page.performDragOperation(drag))
-        #expect(b.dropBeside == nil && b.partner(of: one) === two)
-        // Itself, or a text that is no tab, is the page's business.
-        _ = page.draggingEntered(SidebarDrag(one.id.uuidString))
+        #expect(b.dropBeside == nil && b.partner(of: one) === two && b.splitPair(one)?.0 === two)
+        // The other half changes places with this one, and stays there over a restart.
+        _ = page.draggingEntered(drag)
+        #expect(b.dropBeside == .init(tab: one.id, left: nil) && page.performDragOperation(drag))
+        #expect(b.splitPair(one)?.0 === one && b.splitPair(two)?.0 === one)
+        (one.url, two.url) = (URL(string: "https://one.example"), URL(string: "https://two.example"))
+        #expect(b.makeSession().tabs.filter { $0.split != nil }.map(\.left) .contains(true))
+        b.unsplit(two)
+        #expect(!one.onLeft && !two.onLeft && b.splitPair(one) == nil)
+        // Itself does nothing; a text that is no tab is the page's business.
+        #expect(page.draggingEntered(SidebarDrag(one.id.uuidString)) == [])
         _ = page.draggingEntered(SidebarDrag(UUID().uuidString))
         #expect(b.dropBeside == nil)
     }

@@ -358,8 +358,7 @@ struct Content: View {
         if let tab = browser.selected {
             if let (left, right) = browser.splitPair(tab) {
                 HStack(spacing: max(2, look.margin)) {
-                    Pane(tab: left, split: true)
-                    Pane(tab: right, split: true)
+                    ForEach([left, right]) { Pane(tab: $0, split: true) } // changing places, each keeps its page
                 }
             } else {
                 Pane(tab: tab, split: false)
@@ -435,10 +434,14 @@ struct Pane: View {
                 if split, active { RoundedRectangle(cornerRadius: corners).stroke(Color.accentColor.opacity(0.6), lineWidth: 2) }
             }
             .overlay {
-                if browser.dropBeside == tab.id {
-                    RoundedRectangle(cornerRadius: corners).fill(Color.accentColor.opacity(0.18))
-                        .overlay { Text("Open Beside").font(.headline).padding(.horizontal, 16).padding(.vertical, 8).panel(.capsule) }
-                        .allowsHitTesting(false)
+                if let place = browser.dropBeside, place.tab == tab.id {
+                    HStack(spacing: 0) {
+                        if place.left == false { Color.clear }
+                        RoundedRectangle(cornerRadius: corners).fill(Color.accentColor.opacity(0.18))
+                            .overlay { Text(place.left == nil ? "Swap Sides" : "Open Beside").font(.headline).fixedSize().padding(.horizontal, 16).padding(.vertical, 8).panel(.capsule) }
+                        if place.left == true { Color.clear }
+                    }
+                    .allowsHitTesting(false)
                 }
             }
             .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
@@ -914,6 +917,7 @@ struct AddressBar: View {
                     } else {
                         Text("\(Text(sub).foregroundStyle(fg.opacity(0.45)))\(Text(site).foregroundStyle(fg.opacity(0.92)))")
                             .font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                            .overlay { if split { HalfHandle(id: tab.id, name: sub + site) { browser.selectedID = tab.id; browser.commandBar = .edit } } }
                     }
                 }
                 .padding(.horizontal, 6)
@@ -1266,4 +1270,31 @@ struct TrafficLights: NSViewRepresentable {
     private static func buttons(_ window: NSWindow) -> [NSButton] {
         [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
     }
+}
+
+/// The site's name in a split: a click is as ever, and dragged onto the other half it changes places with it.
+/// The bar lies where a title bar would be, so without a view that says no, macOS would move the window instead.
+struct HalfHandle: NSViewRepresentable {
+    let id: Tab.ID, name: String, click: () -> Void
+
+    final class Handle: NSView, NSDraggingSource {
+        var half: HalfHandle?
+        private var from: NSPoint?
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func mouseDown(with event: NSEvent) { from = event.locationInWindow }
+        override func mouseUp(with event: NSEvent) { if from != nil { from = nil; half?.click() } }
+        override func mouseDragged(with event: NSEvent) {
+            guard let half, let start = from, hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) > 4 else { return }
+            from = nil
+            let text = NSAttributedString(string: half.name, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.labelColor]), size = text.size()
+            let item = NSDraggingItem(pasteboardWriter: half.id.uuidString as NSString), at = convert(event.locationInWindow, from: nil)
+            item.setDraggingFrame(NSRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height),
+                                  contents: NSImage(size: size, flipped: false) { text.draw(in: $0); return true })
+            beginDraggingSession(with: [item], event: event, source: self)
+        }
+        /// Only Blue knows what to do with it.
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { context == .withinApplication ? [.copy, .move] : [] }
+    }
+    func makeNSView(context: Context) -> Handle { Handle() }
+    func updateNSView(_ view: Handle, context: Context) { view.half = self }
 }

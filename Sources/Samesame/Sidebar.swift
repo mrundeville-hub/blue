@@ -281,6 +281,7 @@ struct TabMenu: View {
         Button("Duplicate") { browser.duplicate(tab) }
         Button("Rename…") { Task { await RenameTab.ask(tab, browser) } }
         if browser.partner(of: tab) != nil {
+            Button("Swap Sides") { withAnimation(.snappy) { browser.swapSides(tab) } }
             Button("Separate Split View") { browser.unsplit(tab) }
         } else if let current = browser.selected, current.id != tab.id {
             Button("Open in Split View") { browser.split(current, with: tab) }
