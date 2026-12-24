@@ -104,7 +104,7 @@ private struct TopTab: View {
                     }
                     if hover || active { Button { browser.close(tab, remove: true) } label: { Icon("x", size: 12) }.accessibilityLabel("Close tab") }
                 }
-                .buttonStyle(Lit(side: 20)).foregroundStyle(.secondary).padding(.trailing, -4)
+                .buttonStyle(Lit(side: 20, inRow: true)).foregroundStyle(.secondary).padding(.trailing, -4)
             }
         }
         .buttonStyle(.plain)

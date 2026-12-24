@@ -216,18 +216,6 @@ extension Browser {
         let list = tab.kind == .today ? todayRows.map(\.tab) : sidebarRows(tab.kind == .favorite ? favorites : pinned(in: tab.folder))
         return list.firstIndex { $0 === tab }.flatMap { $0 + 1 < list.count ? list[$0 + 1] : nil }
     }
-
-    /// A row slid under a pointer that rests, and SwiftUI learns of it only from the next move: without one its ✕ doesn't
-    /// show and a click there opens the tab instead of closing it. A second time for the ✕ that has just come, a third once the list has scrolled.
-    func feelPointer() {
-        Task { [weak window] in
-            for wait in [30, 50, 350] {
-                try? await Task.sleep(for: .milliseconds(wait))
-                guard let window, let e = NSEvent.mouseEvent(with: .mouseMoved, location: window.mouseLocationOutsideOfEventStream, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
-                window.sendEvent(e)
-            }
-        }
-    }
 }
 
 /// Right click on Back or Forward: the pages there.

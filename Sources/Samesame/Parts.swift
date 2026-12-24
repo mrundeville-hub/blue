@@ -7,6 +7,8 @@ struct Lit: ButtonStyle {
     var side: CGFloat = 28
     var fg = Color.primary
     var active = false
+    /// In a tab's row: it takes clicks over the whole height, for one just past ✕ would open the tab.
+    var inRow = false
 
     func makeBody(configuration: Configuration) -> some View { Lighting(style: self, configuration: configuration) }
 
@@ -18,7 +20,8 @@ struct Lit: ButtonStyle {
         var body: some View {
             let shade = !enabled ? 0 : configuration.isPressed ? 0.18 : style.active || hover ? 0.1 : 0
             configuration.label.frame(width: style.side, height: style.side)
-                .background(style.fg.opacity(shade), in: .rect(cornerRadius: style.side < 28 ? 6 : 8)).contentShape(.rect)
+                .background(style.fg.opacity(shade), in: .rect(cornerRadius: style.inRow ? 6 : 8))
+                .padding(style.inRow ? EdgeInsets(top: 3, leading: 1, bottom: 3, trailing: 1) : EdgeInsets()).contentShape(.rect)
                 .opacity(enabled ? 1 : 0.4)
                 .onHover { hover = $0 }
         }

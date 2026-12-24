@@ -28,20 +28,22 @@ private final class Resting: NSWindow {
         return (w, host)
     }
 
-    /// ✕ pressed again and again without moving the pointer closes tab after tab.
-    @Test(arguments: [false, true]) func closesOneAfterAnother(top: Bool) async throws {
+    /// ✕ pressed again and again closes tab after tab, wherever in its square the pointer rests: a click past it opens the tab.
+    @Test(arguments: [false, true], [-9.0, 0, 9]) func closesOneAfterAnother(top: Bool, off: Double) async throws {
         let (w, host) = show(top: top)
         defer { w.close() }
         func event(_ t: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: t, location: w.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: t == .mouseMoved ? 0 : 1, pressure: 0)! }
         try await Task.sleep(for: .milliseconds(300))
         let first = TopTabs.width(760 - 86 - 10 - 32, 6) // the row without the lights' place and Downloads
-        w.at = top ? NSPoint(x: 86 + 2 * (first + 4) - 4 - 14, y: 18) : NSPoint(x: 240 - 8 - 5 - 8 - 4, y: 440)
-        host.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: w.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: unsafeBitCast(try #require(host.trackingAreas.last), to: Int.self), userData: nil)!)
+        w.at = top ? NSPoint(x: 86 + 2 * (first + 4) - 4 - 14, y: 18) : NSPoint(x: 240 - 8 - 4 - 12, y: 444)
+        w.at.x += off
+        w.at.y += off
+        for area in host.trackingAreas { host.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: w.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil)!) }
         try await Task.sleep(for: .milliseconds(100))
         host.mouseMoved(with: event(.mouseMoved))
         #expect(try await until { b.pointed != nil })
         for left in [5, 4, 3] {
-            try await Task.sleep(for: .milliseconds(200))
+            try await Task.sleep(for: .milliseconds(100))
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { w.sendEvent(event(t)) }
             #expect(try await until { b.today.count == left && b.pointed != nil }, "\(b.today.map(\.title))")
         }

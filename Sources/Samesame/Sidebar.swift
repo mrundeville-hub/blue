@@ -257,7 +257,7 @@ private struct Row: View {
             Spacer(minLength: 0)
             RecordingMark(tab: tab)
             if let right { RecordingMark(tab: right) }
-            HStack(spacing: 2) { buttons(split: partner != nil) }.buttonStyle(Lit(side: 22)).padding(.trailing, -4)
+            HStack(spacing: 0) { buttons(split: partner != nil) }.buttonStyle(Lit(side: 22, inRow: true)).padding(.trailing, -5)
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
         .padding(.horizontal, 8).frame(height: rowHeight)
