@@ -80,7 +80,7 @@ struct SamesameApp: App {
                     .disabled(Browser.boostHost(browser.selected?.url) == nil)
             }
             CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") { Task { browser.show(await Updates.shared.check()) } }
+                Button("Check for Updates…") { Task { await Updates.shared.tell(await Updates.shared.check()) } }
                 Button("Set as Default Browser…") {
                     Task { try? await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "http") }
                 }

@@ -87,6 +87,15 @@ final class Updates {
         return ready == nil ? (Self.replaces ? L("Couldn't download Blue \(new.version)") : L("Blue \(new.version) is out")) : L("Blue \(new.version) is ready: it takes over when you quit")
     }
 
+    /// The answer to the menu's command, in a dialog: a line at the bottom of a big window went unseen.
+    func tell(_ answer: String) async {
+        let alert = NSAlert(), waits = ready != nil
+        alert.messageText = answer
+        if new == nil { alert.informativeText = "Blue \(Self.version)" }
+        if waits { for t in [L("Restart"), L("Not Now")] { alert.addButton(withTitle: t) } }
+        if await alert.ask(in: NSApp.mainWindow) == .alertFirstButtonReturn, waits { restart() }
+    }
+
     /// This app, if it is one that may be replaced.
     static var installed: URL? {
         let app = Bundle.main.bundleURL.resolvingSymlinksInPath(), dir = app.deletingLastPathComponent().path
