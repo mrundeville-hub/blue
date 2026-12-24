@@ -90,7 +90,7 @@ extension Browser {
 extension Tab {
     /// The rule that takes this link of the page to another profile. Never out of a private tab, and never for an agent, in its own tab
     /// or in one of the user's: it stays in the profile it was let into.
-    private func rule(for link: URL) -> LinkRule? {
+    func rule(for link: URL) -> LinkRule? {
         guard let browser, !browser.linkRules.isEmpty, !isPrivate, !agent, agentDoing == nil, let rule = browser.rule(for: link), rule.profile != profile else { return nil }
         let here = webView.backForwardList.currentItem?.url ?? webView.url
         // Already on that site here, because the user went there: its own links stay.

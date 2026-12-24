@@ -718,6 +718,9 @@
 "Pause" = "Пауза";
 "Paused" = "На паузе";
 "Peek at links with" = "Подглядывать в ссылки через";
+"⌥-click opens a link beside" = "⌥-клик открывает ссылку рядом";
+"⌥ peeks at links now, see above." = "Сейчас ⌥ подглядывает в ссылки, см. выше.";
+"In Split View. The next link from the same page takes its place." = "В разделённом окне. Следующая ссылка с той же страницы встаёт на её место.";
 "Personal" = "Личное";
 "Peter Lowe's list" = "Список Питера Лоу";
 "Phone" = "Телефон";

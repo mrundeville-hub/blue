@@ -80,3 +80,44 @@ private final class Resting: NSWindow {
         #expect(!b.canJoin(secret.id, pinned) && b.canJoin(secret.id, t[0]))
     }
 }
+
+@MainActor extension AgentReachTests {
+    /// ⌥-click: the link opens beside its page, the next one in the same place; what the user put there isn't lost.
+    @Test func linkOpensBeside() async throws {
+        let t = try await load("<body style='margin:0'><a href='https://one.example/a' style='display:block;height:100px'>one</a><a href='https://two.example/b' style='display:block;height:100px'>two</a>", "https://text.example/")
+        let w = NSWindow(contentRect: CGRect(x: -4000, y: 0, width: 900, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        defer { w.close() }
+        t.webView.removeFromSuperview()
+        t.webView.frame = w.contentView!.bounds
+        w.contentView!.addSubview(t.webView)
+        w.orderFrontRegardless()
+        try await Task.sleep(for: .milliseconds(300))
+        func click(_ y: CGFloat, _ flags: NSEvent.ModifierFlags) throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                w.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: 20, y: 400 - y), modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+            }
+        }
+        let before = b.tabs.count
+        try click(50, .option)
+        #expect(try await until { b.partner(of: t)?.url?.host() == "one.example" })
+        let right = try #require(b.partner(of: t))
+        #expect(b.splitPair(t)?.0 === t && b.rowPartner(t) === right && b.selectedID == t.id && t.url?.host() == "text.example")
+        try click(150, .option)
+        #expect(try await until { right.url?.host() == "two.example" })
+        #expect(b.tabs.count == before + 1 && b.partner(of: t) === right)
+        // The user's own pair: theirs goes to a row of its own.
+        right.besideOf = nil
+        try click(50, .option)
+        #expect(try await until { b.partner(of: t)?.url?.host() == "one.example" })
+        #expect(b.tabs.count == before + 2 && b.tabs.contains { $0 === right } && b.partner(of: right) == nil)
+        // Switched off, or with ⌥ given to Peek, it is a link like any other.
+        UserDefaults.standard.set("option", forKey: Prefs.peekKey)
+        defer { UserDefaults.standard.removeObject(forKey: Prefs.peekKey); UserDefaults.standard.removeObject(forKey: Prefs.linksBeside) }
+        #expect(!Prefs.opensBeside(.option))
+        UserDefaults.standard.removeObject(forKey: Prefs.peekKey)
+        #expect(Prefs.opensBeside(.option) && !Prefs.opensBeside([.option, .shift]) && !Prefs.opensBeside([]))
+        UserDefaults.standard.set(false, forKey: Prefs.linksBeside)
+        #expect(!Prefs.opensBeside(.option))
+    }
+}

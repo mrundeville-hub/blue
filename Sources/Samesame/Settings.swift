@@ -55,6 +55,8 @@ enum Prefs {
     static func on(_ key: String) -> Bool { d.object(forKey: key) as? Bool ?? true }
     static var littleFromAnyApp: Bool { on(littleAnywhere) }
     static var agentTabsClose: TimeInterval? { minutes(d.object(forKey: agentTabMinutes) as? Int ?? 60) }
+    static let linksBeside = "linksBeside"
+    static func opensBeside(_ flags: NSEvent.ModifierFlags) -> Bool { on(linksBeside) && flags.contains(.option) && !peeks(flags) }
     static func peeks(_ flags: NSEvent.ModifierFlags) -> Bool {
         switch d.string(forKey: peekKey) { case "off": false; case "option": flags.contains(.option); default: flags.contains(.shift) }
     }
@@ -328,7 +330,7 @@ struct SettingsView: View {
             case .appearance: "dark light theme color tint gradient glass liquid frost transparency blur matte clear pattern ascii art letters grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons"
             case .websites: "page size zoom font minimum translate video vot voice subtitles smooth 120 hz scrolling frame rate notifications"
             case .reading: "reader mode theme sepia paper font spacing justify margins wide article"
-            case .tabs: "new tab position top bottom next nested tree backup copies restore archive sleep picture in picture pip tidy titles energy saver battery awake peek agent close media player"
+            case .tabs: "new tab position top bottom next nested tree backup copies restore archive sleep picture in picture pip tidy titles energy saver battery awake peek beside split link agent close media player"
             case .shortcuts: "keyboard keys hotkey"
             case .ai: "ai off on chat line ask artificial intelligence"
             case .models: "models claude api key command code codex mcp effort provider subscription"

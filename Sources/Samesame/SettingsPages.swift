@@ -373,6 +373,7 @@ struct TabsSettings: View {
     @AppStorage(Prefs.newTabPlace) private var place = "top"
     @AppStorage(Prefs.nestTabs) private var nest = false
     @AppStorage(Prefs.peekKey) private var peek = "shift"
+    @AppStorage(Prefs.linksBeside) private var beside = true
     @AppStorage(Prefs.agentTabMinutes) private var agentTabs = 60
     @AppStorage("autoPiP") private var autoPiP = true
     @AppStorage(Prefs.mediaPlayer) private var player = false
@@ -423,6 +424,8 @@ struct TabsSettings: View {
                     Text("⌥-click").tag("option")
                     Text("Nothing").tag("off")
                 } label: { Named(L("Peek at links with"), L("The page opens in a card over this one.")) }
+                Toggle(isOn: $beside) { Named(L("⌥-click opens a link beside"), peek == "option" ? L("⌥ peeks at links now, see above.") : L("In Split View. The next link from the same page takes its place.")) }
+                    .disabled(peek == "option")
             }
             Section {
                 Toggle(isOn: $autoPiP) { Named(L("Picture in Picture by itself"), L("A playing video floats when you leave its tab.")) }

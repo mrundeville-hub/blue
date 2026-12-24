@@ -52,6 +52,8 @@ final class Tab: NSObject, Identifiable {
     var splitWith: Tab.ID?
     /// Put on the left by the user. Where neither half was, the sidebar's order says.
     var onLeft = false
+    /// Opened beside this tab by a link of it: its next link comes in the same place.
+    @ObservationIgnored var besideOf: Tab.ID?
     /// Pinned tabs can live in a folder.
     var folder: Folder.ID?
     /// The tab it stands under (Nesting.swift), and whether what stands under this one is out of sight.
@@ -436,6 +438,11 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             if own { ours(tab, at: url) } else { nest(tab) }
             browser.add(tab, select: action.modifierFlags.contains(.shift) && !own)
             if own { Stage.hold(tab) }
+            return (.cancel, preferences)
+        }
+        // ⌥-click: beside this page.
+        if browser.peek !== self, browser.little == nil, !(agent && Stage.holds(webView)), Prefs.opensBeside(action.modifierFlags) {
+            browser.openBeside(url, tab: self)
             return (.cancel, preferences)
         }
         // Peek: shift-click (Settings → Tabs), or a favorite/pinned tab leaving its site.
@@ -1121,6 +1128,23 @@ final class Browser {
         if let left { (left ? b : a).onLeft = true }
         b.loadIfNeeded()
         save()
+    }
+
+    /// A link beside its page. The page's next one takes its place, with Back to the one before; a page the user put there
+    /// gets a row of its own instead.
+    func openBeside(_ url: URL, tab: Tab) {
+        let there = partner(of: tab)
+        if let there, there.besideOf == tab.id, there.isLoaded, there.profile == (tab.rule(for: url)?.profile ?? tab.profile) { return there.load(url) }
+        let new = tab.linked(url)
+        if there == nil, tab.webView.bounds.width < 640 {
+            tab.nest(new)
+            add(new, select: true)
+            return show(L("Window is too narrow for Split View"))
+        }
+        new.besideOf = tab.id
+        add(new, select: false)
+        unsplit(tab)
+        if tab.kind == .today, !tab.agent { join(new.id, tab) } else { split(tab, with: new, left: false) }
     }
 
     func swapSides(_ tab: Tab) {

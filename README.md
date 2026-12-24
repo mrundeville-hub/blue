@@ -18,7 +18,7 @@ Four letters, and the tab you lost an hour ago is back. The same field searches 
 
 ## Two pages, one tab
 
-Drop one tab on another: read on the left, write on the right. The pair stays together as one row in the sidebar.
+Drop one tab on another, or ⌥-click a link: read on the left, write on the right. The pair stays together as one row in the sidebar.
 
 ![Split view: Hokusai and Mount Fuji side by side, one row for both in the sidebar](docs/split.webp)
 

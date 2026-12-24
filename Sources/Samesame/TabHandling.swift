@@ -203,7 +203,7 @@ extension Browser {
     }
 
     /// The dropped tab opens on the right and moves into the same row.
-    private func join(_ id: Tab.ID, _ tab: Tab) {
+    func join(_ id: Tab.ID, _ tab: Tab) {
         move(id, before: rowAfter(tab)?.id, kind: tab.kind, folder: tab.folder)
         guard let other = tabs.first(where: { $0.id == id }) else { return }
         other.parent = tab.parent
