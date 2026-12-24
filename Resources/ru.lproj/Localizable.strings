@@ -459,6 +459,7 @@
 "Blue didn't open %@" = "Blue не открыл %@";
 "Ideas" = "Идеи";
 "Import" = "Импорт";
+"Import…" = "Импорт…";
 "Import from Another Browser" = "Импорт из другого браузера";
 "Import from Another Browser…" = "Импорт из другого браузера…";
 "Imported %@ from %@." = "Перенесено: %@. Откуда: %@.";
@@ -656,6 +657,20 @@
 "On battery" = "От батареи";
 "On for %@" = "Включено для %@";
 "Looks on GitHub once a week. A new version takes over when you quit Blue." = "Раз в неделю проверяет GitHub. Новая версия встаёт на место старой, когда вы закрываете Blue.";
+"From Google Authenticator" = "Из Google Authenticator";
+"Codes from Google Authenticator" = "Коды из Google Authenticator";
+"On the phone: the menu of Google Authenticator → Transfer accounts → Export accounts. Hold the QR code to this Mac's camera, or choose a screenshot of it, and delete the screenshot afterwards: whoever has it has your codes." = "На телефоне: меню Google Authenticator → «Перенос аккаунтов» → «Экспорт аккаунтов». Покажите QR-код камере этого Mac или выберите его снимок экрана. Снимок потом удалите: у кого он есть, у того и ваши коды.";
+"Choose Pictures…" = "Выбрать картинки…";
+"Use Camera" = "Включить камеру";
+"Stop Camera" = "Выключить камеру";
+"%lld of %lld QR codes read. Show the next one." = "Считано QR-кодов: %lld из %lld. Покажите следующий.";
+"Check the sites: Blue puts a code in only there." = "Проверьте сайты: Blue подставляет код только там.";
+"Add %lld Codes" = "Добавить коды: %lld";
+"This Mac has no camera." = "У этого Mac нет камеры.";
+"Blue isn't allowed to use the camera: System Settings → Privacy & Security → Camera." = "Blue нельзя пользоваться камерой: Системные настройки → Конфиденциальность и безопасность → Камера.";
+"There is no QR code with sign-in codes here." = "Здесь нет QR-кода с кодами для входа.";
+"Left out: %lld of a kind Blue can't make." = "Пропущено: %lld, такие коды Blue создавать не умеет.";
+"Blue has all of these already." = "Все эти коды в Blue уже есть.";
 "One-Time Codes" = "Одноразовые коды";
 "Only what you ask for: no routines, no names given by themselves." = "Только то, о чём попросите: без расписания и без имён, данных самостоятельно.";
 "Only when asked" = "Только по запросу";
@@ -828,6 +843,7 @@
 "Secure" = "Защищено";
 "Select some text first" = "Сначала выделите текст";
 "Send" = "Отправить";
+"Swap Sides" = "Поменять местами";
 "Separate Split View" = "Разделить два окна";
 "Separate from Split View" = "Убрать из двух окон";
 "Set as Default" = "Сделать основным";
@@ -1140,7 +1156,7 @@
 "keyboard keys hotkey" = "клавиатура клавиши сочетания";
 "letting apps into your account" = "доступ программ к вашему аккаунту";
 "little links from other apps window" = "маленькое ссылки из других программ окно";
-"logins import csv autofill touch id weak reused leaked checkup one-time codes totp 2fa authenticator" = "логины импорт вход слабые повторные утечки проверка одноразовые коды двухфакторная";
+"logins import csv autofill touch id weak reused leaked checkup one-time codes totp 2fa google authenticator" = "логины импорт вход слабые повторные утечки проверка одноразовые коды двухфакторная";
 "macOS will ask to let Blue read “%@” — click Allow." = "macOS спросит, можно ли Blue прочитать «%@»: нажмите «Разрешить».";
 "microphone" = "микрофон";
 "models claude api key command code codex mcp effort provider subscription" = "модели ключ усилие провайдер подписка клод";

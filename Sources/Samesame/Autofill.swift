@@ -337,6 +337,7 @@ struct CodesSection: View {
     @State private var site = ""
     @State private var secret = ""
     @State private var problem = false
+    @State private var importing = false
 
     var body: some View {
         Section {
@@ -363,6 +364,8 @@ struct CodesSection: View {
                 TextField("Key", text: $secret, prompt: Text("Setup key, or an otpauth:// link").foregroundStyle(.tertiary)).labelsHidden().onSubmit(add)
                 Button("Add", action: add).disabled(site.isEmpty || secret.isEmpty)
             }
+            LabeledContent("From Google Authenticator") { Button("Import…") { importing = true } }
+                .sheet(isPresented: $importing) { CodeImport(saved: codes) { set(codes + $0) } }
             if Autofill.locked { Text(Autofill.lockedText).font(.callout).foregroundStyle(.orange) }
             if problem { Text("That isn't a setup key. Sites show it beside the QR code, as “enter this key by hand”.").font(.callout).foregroundStyle(.orange) }
         } header: { Text("One-Time Codes") } footer: {
@@ -371,10 +374,14 @@ struct CodesSection: View {
     }
 
     private func add() {
-        let host = (URL(string: site.contains("://") ? site : "https://" + site)?.host() ?? site).replacingOccurrences(of: "www.", with: "")
-        guard let c = CodeSource(secret, host: host) else { problem = true; return }
+        guard let c = CodeSource(secret, host: Self.host(site)) else { problem = true; return }
         set(codes + [c])
         (site, secret, problem) = ("", "", false)
+    }
+
+    static func host(_ site: String) -> String {
+        let site = site.trimmingCharacters(in: .whitespaces)
+        return (URL(string: site.contains("://") ? site : "https://" + site)?.host() ?? site).replacingOccurrences(of: "www.", with: "")
     }
 
     private func set(_ new: [CodeSource]) {

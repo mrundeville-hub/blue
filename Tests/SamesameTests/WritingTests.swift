@@ -70,6 +70,29 @@ import WebKit
     }
 }
 
+/// What Google Authenticator's "Export accounts" shows, read from the picture of its QR code.
+@MainActor @Test func codesFromGoogleAuthenticator() throws {
+    func varint(_ n: Int) -> [UInt8] { n < 128 ? [UInt8(n)] : [UInt8(n & 127 | 128)] + varint(n >> 7) }
+    func field(_ n: UInt8, _ bytes: [UInt8]) -> [UInt8] { [n << 3 | 2] + varint(bytes.count) + bytes }
+    func account(_ secret: String, _ name: String, _ issuer: String, algorithm: UInt8 = 1, digits: UInt8 = 1, type: UInt8 = 2) -> [UInt8] {
+        field(1, field(1, Array(secret.utf8)) + field(2, Array(name.utf8)) + field(3, Array(issuer.utf8)) + [4 << 3, algorithm, 5 << 3, digits, 6 << 3, type])
+    }
+    let secret = "12345678901234567890" // RFC 6238, appendix B
+    let payload = account(secret, "GitHub:me@x.example", "GitHub", digits: 2) + account(secret + "123456789012", "me", "Some Bank", algorithm: 2, digits: 2)
+        + account("counted", "old", "Old", type: 1) + [2 << 3, 1, 3 << 3, 2, 4 << 3, 1, 5 << 3, 0xFF, 0x01]
+    func link(_ bytes: [UInt8]) -> String { "otpauth-migration://offline?data=" + Data(bytes).base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics)! }
+    let qr = try #require(CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(link(payload).utf8)])?.outputImage?.transformed(by: .init(scaleX: 6, y: 6)))
+    let texts = CodeBatch.read(try #require(CIContext().createCGImage(qr, from: qr.extent)))
+    let batch = try #require(texts.first.flatMap { CodeBatch($0, known: ["login.some-bank.co.uk", "other.example"]) })
+    #expect(texts.count == 1 && batch.skipped == 1 && batch.part == 1 && batch.parts == 2)
+    #expect(batch.codes.map(\.host) == ["github.com", "some-bank.co.uk"] && batch.codes.map(\.user) == ["me@x.example", "me"])
+    #expect(batch.codes.map { $0.code(at: Date(timeIntervalSince1970: 59)) } == ["94287082", "46119246"])
+    // One site's own QR code; what is cut or something else is refused.
+    #expect(CodeBatch("otpauth://totp/Shop:me?secret=GEZDGNBV&issuer=shop.example")?.codes.first?.host == "shop.example")
+    #expect(CodeBatch.site("Госуслуги", []) == "" && CodeBatch.site("", ["a.example"]) == "")
+    for bad in ["", "https://example.com", link([]), link(Array(payload.dropLast(40))), "otpauth-migration://offline?data=%%%", "otpauth://totp/x"] { #expect(CodeBatch(bad) == nil, "\(bad)") }
+}
+
 @Test func cards() {
     #expect(Card.isValid("4242424242424242") && !Card.isValid("4242424242424241") && !Card.isValid("4242"))
     let c = Card(name: "A B", number: "4242 4242 4242 4242", month: "8", year: "29")
@@ -236,4 +259,16 @@ import WebKit
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MONEY"] != nil)) func moneyLive() async throws {
     let r = try #require(await Money.rates())
     for to in ["RUB", "GEL", "KGS"] { let (v, c) = try #require(Money.convert(20, "USD", to: to, r.rates)); print("MONEY", Money.written(v, c)) }
+}
+
+extension AgentReachTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SNAP"] != nil)) func codeImportLook() async throws {
+        try await snap("codes", CGSize(width: 480, height: 230), dark: false, CodeImport(saved: []) { _ in })
+        let one = Samesame.Tab(url: URL(string: "https://one.example")!, lazy: true), two = Samesame.Tab(url: URL(string: "https://two.example")!, lazy: true)
+        b.add(one, select: true); b.add(two, select: false); b.split(one, with: two)
+        for (n, left) in [("beside", true as Bool?), ("swap", nil)] {
+            b.dropBeside = .init(tab: two.id, left: left)
+            try await snap("split-\(n)", CGSize(width: 1000, height: 400), dark: false, Content())
+        }
+    }
 }

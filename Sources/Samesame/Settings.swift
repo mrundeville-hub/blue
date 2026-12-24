@@ -341,7 +341,7 @@ struct SettingsView: View {
             case .little: "little links from other apps window"
             case .commands: "selected text rewrite grammar translate summarize explain quote map writing"
             case .snippets: "text replacements templates raycast"
-            case .passwords: "logins import csv autofill touch id weak reused leaked checkup one-time codes totp 2fa authenticator"
+            case .passwords: "logins import csv autofill touch id weak reused leaked checkup one-time codes totp 2fa google authenticator"
             case .live: "rss atom feed news github pull requests issues releases"
             case .autofill: "address card credit name phone email forms"
             case .ads: "ads trackers block filter lists easylist ublock adguard malware youtube cookie banners consent"
