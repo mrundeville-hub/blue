@@ -121,6 +121,45 @@ enum Routines {
         return "\(watch ? "Watching" : "Set"): \(RoutinesSettings.when(r))"
     }
 
+    /// From an agent or `blue routines`: the list, one of them in full, or a change to it. Only pausing goes without a yes.
+    static func manage(_ id: String, _ what: String, when: String, task: String) async throws -> String {
+        func key(_ r: Routine) -> String { String(r.id.uuidString.prefix(6)).lowercased() }
+        func line(_ r: Routine, _ words: String) -> String { "\(key(r)) \(r.on ? "on" : "paused") — \(RoutinesSettings.when(r))\(r.watch == true ? ", until it happens" : "") — \(words)" }
+        let task = task.trimmingCharacters(in: .whitespacesAndNewlines), mine = all.filter { !$0.isEmpty }
+        // They speak of the user's own matters: from here on the conversation knows something of them.
+        if !mine.isEmpty { Agent.carried[Agent.session, default: .init()].from.insert(L("your routines")) }
+        guard !id.isEmpty else {
+            guard what.isEmpty, when.isEmpty, task.isEmpty else { throw AgentError("missing 'id': call routines without anything for the list. A new one is made with every") }
+            return mine.isEmpty ? "no routines" : mine.map { line($0, ChatText.firstLine($0.title)) }.joined(separator: "\n")
+        }
+        guard let r = mine.first(where: { key($0) == id.lowercased() }) else { throw AgentError("no routine \(id)") }
+        guard ["", "pause", "resume", "delete"].contains(what) else { throw AgentError("do: pause, resume or delete; when and task change it") }
+        guard what.isEmpty || when.isEmpty && task.isEmpty else { throw AgentError("\(what) goes alone, without when and task") }
+        if what == "pause" { change(r.id) { $0.on = false }; return "paused" }
+        if what.isEmpty, when.isEmpty, task.isEmpty { return line(r, r.title) }
+
+        let time = when.isEmpty ? nil : Routine.when(when)
+        guard when.isEmpty || time != nil else { throw AgentError("when: “weekdays 9:00”, “daily 8”, “mon,thu 8:15”, “hourly” or “every 2h”") }
+        guard task.isEmpty || r.steps == nil else { throw AgentError("this one repeats steps, without the agent: only its time can be changed") }
+        guard task.count <= 2000 else { throw AgentError("task: up to 2000 characters") }
+        let title = String(ChatText.firstLine(r.title).prefix(60)), hours = time.map { RoutinesSettings.when($0).lowercased() }
+        let asks = switch what {
+        case "delete": L("delete your routine “\(title)”")
+        case "resume": L("turn your routine “\(title)” on again: \(RoutinesSettings.when(r).lowercased())")
+        default: hours.map { L("change your routine “\(title)”: \($0)") } ?? L("change your routine “\(title)”")
+        }
+        guard let browser = Agent.browser, await browser.askAgent(asks, host: L("your routines"), always: false, detail: task.isEmpty ? nil : task, kind: what == "delete" ? "delete" : "routine") else { throw AgentError("The user doesn't want that.") }
+        guard let now = all.first(where: { $0.id == r.id }), now.prompt == r.prompt else { throw AgentError("The routine changed while the user was asked. Look at it again.") }
+        if what == "delete" { all.removeAll { $0.id == r.id }; return "deleted" }
+        change(r.id) {
+            if what == "resume" { $0.on = true }
+            if let time { ($0.hour, $0.minute, $0.days, $0.every) = (time.hour, time.minute, time.days, time.every) }
+            if !task.isEmpty { $0.prompt = task }
+            $0.last = .now // it waits for its time, as a new one does
+        }
+        return all.first { $0.id == r.id }.map { line($0, $0.title) } ?? ""
+    }
+
     /// Above the field before typing: what routines brought in the last hours.
     static func news(_ browser: Browser, now: Date = .now) -> [Suggestion] {
         all.filter { $0.result != nil && $0.chat != nil && $0.watch != true && now.timeIntervalSince($0.last) < 8 * 3600 }.sorted { $0.last > $1.last }.prefix(3).map { r in
@@ -130,6 +169,12 @@ enum Routines {
                 else if let saved = ChatHistory.all().first(where: { $0.id == r.chat }) { browser.openChat(saved); if !browser.chatShown { browser.toggleChat(floating: false) } }
             }, section: "Now")
         }
+    }
+
+    /// What Settings shows, after a change made elsewhere: the kept ones in the order shown, and those still without a task.
+    static func merged(_ shown: [Routine]) -> [Routine] {
+        let kept = all
+        return shown.compactMap { s in kept.first { $0.id == s.id } ?? (s.isEmpty ? s : nil) } + kept.filter { k in !shown.contains { $0.id == k.id } }
     }
 
     /// Worth having for somebody who goes to these sites.
@@ -246,7 +291,7 @@ struct RoutinesSettings: View {
         }
         .formStyle(.grouped)
         .onAppear { hosts = browser.frequentHosts }
-        .onChange(of: stored) { routines += Routines.all.filter { r in !routines.contains { $0.id == r.id } } } // added elsewhere while this is open
+        .onChange(of: stored) { routines = Routines.merged(routines) } // changed elsewhere while this is open
         .onChange(of: routines) {
             let ran = Dictionary(uniqueKeysWithValues: Routines.all.map { ($0.id, $0) }) // the timer may have run one meanwhile
             Routines.all = routines.filter { !$0.isEmpty }.map { mine in

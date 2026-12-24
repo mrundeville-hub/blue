@@ -260,6 +260,28 @@ extension Agent {
     };
     // …nor characters nobody sees, which can spell out orders to an agent.
     const veil = s => { s = s.replace(/[\u200B\u2060-\u2064\uFEFF\u202A-\u202E\u2066-\u2069]|\uDB40[\uDC00-\uDDEF]/g, ''); for (const v of [...S.values].sort((a, b) => b.length - a.length)) s = s.split(v).join('••••'); return s; };
+    const isKey = s => /-----BEGIN [A-Z ]*PRIVATE KEY-----[\sA-Za-z0-9+\/=:,-]{100,}?-----END/.test(s);
+    // A wallet's recovery phrase or a private key, on the page or asked for: whoever has it has everything, and for good.
+    // ponytail: English and Russian names, and phrases of the usual English word list; a phrase drawn as a picture isn't noticed.
+    const holdsKeys = () => {
+      const named = /(seed|recovery|backup|mnemonic|secret)[ -]?(recovery )?(phrase|words)|mnemonic|private ?key|(сид|seed)[ -]?фраз|секретн\S+ фраз|фраз\S+ (для )?восстановлени|(закрыт|приватн|секретн)\S+ ключ/i;
+      const fields = every('input,textarea').filter(e => (e.tagName === 'TEXTAREA' || /^(text|password)$/.test(e.type)) && shown(e));
+      if (fields.some(e => named.test(hints(e)) || isKey(e.value))) return true;
+      const raw = roots().map(r => (r.body ?? r).textContent).join('\n').replace(/\s+/g, ' ');
+      if (!named.test(raw) && !isKey(raw)) return false; // nearly every page ends here
+      const text = allText();
+      if (isKey(text)) return true;
+      if (!named.test(text)) return false;
+      if (fields.length >= 12) return true; // one for each word
+      return [text, ...fields.map(e => e.value)].some(s => {
+        let run = 0;
+        for (const l of s.split('\n')) {
+          const words = l.replace(/#?\b\d{1,2}\b[.):]?/g, ' ').trim().split(/\s+/).filter(Boolean);
+          if (words.length && (run = words.every(w => /^([a-z]{3,8}|[A-Z]{3,8})$/.test(w)) ? run + words.length : 0) >= 12) return true;
+        }
+        return false;
+      });
+    };
     const cover = on => { for (const el of every('input')) if (isSecret(el)) {
       if (on) { el.__ssDots = el.style.getPropertyValue('-webkit-text-security'); el.style.setProperty('-webkit-text-security', 'disc', 'important'); } else el.style.setProperty('-webkit-text-security', el.__ssDots || ''); } };
     for (const el of document.querySelectorAll('input[type=password]')) keep(el);

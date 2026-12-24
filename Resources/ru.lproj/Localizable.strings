@@ -139,7 +139,7 @@
 "Ask the Agent" = "Спросить агента";
 "Ask when it comes again" = "Спросить, когда придёт снова";
 "Ask where to save each file" = "Спрашивать, куда сохранять каждый файл";
-"Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, giving a site a file of yours, signing in, and taking what it read on a site of yours to another site. Never shown to it: private tabs, passwords, one-time codes and card numbers. Never given to a site: keys, hidden files and what is in Library." = "Агент никогда не платит, не заказывает и не оформляет подписки, и разрешить это нельзя: он останавливается и оставляет шаг вам. Во всех трёх спрашивается: запуск скриптов, вставка из буфера, сохранение файлов, передача сайту вашего файла, вход и перенос прочитанного на вашем сайте на другой сайт. Никогда не показывается: приватные вкладки, пароли, одноразовые коды и номера карт. Никогда не передаётся сайту: ключи, скрытые файлы и то, что лежит в Библиотеке.";
+"Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, giving a site a file of yours, signing in, and taking what it read on a site of yours to another site. Never shown to it: private tabs, passwords, one-time codes, card numbers, and pages with a wallet’s recovery phrase or a private key. Never given to a site: keys, hidden files and what is in Library." = "Агент никогда не платит, не заказывает и не оформляет подписки, и разрешить это нельзя: он останавливается и оставляет шаг вам. Во всех трёх спрашивается: запуск скриптов, вставка из буфера, сохранение файлов, передача сайту вашего файла, вход и перенос прочитанного на вашем сайте на другой сайт. Никогда не показывается: приватные вкладки, пароли, одноразовые коды, номера карт и страницы с секретной фразой кошелька или закрытым ключом. Никогда не передаётся сайту: ключи, скрытые файлы и то, что лежит в Библиотеке.";
 "Asked to %@" = "Спросил разрешения: %@";
 "Asking the agent for its models…" = "Узнаём у агента его модели…";
 "Asking the agent…" = "Спрашиваем агента…";
@@ -834,6 +834,11 @@
 "Set as Default Browser…" = "Сделать основным браузером…";
 "Set up" = "Настроить";
 "Setting up a routine" = "Ставит задачу в расписание";
+"Looking at your routines" = "Смотрит ваше расписание";
+"delete your routine “%@”" = "удалить из расписания «%@»";
+"turn your routine “%@” on again: %@" = "снова включить в расписании «%@»: %@";
+"change your routine “%@”: %@" = "изменить в расписании «%@»: %@";
+"change your routine “%@”" = "изменить в расписании «%@»";
 "Settings" = "Настройки";
 "Settings…" = "Настройки…";
 "Setup key, or an otpauth:// link" = "Ключ настройки или ссылка otpauth://";

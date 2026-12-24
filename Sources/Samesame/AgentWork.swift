@@ -38,6 +38,7 @@ extension Agent {
         case "sign_in": L("Signing in")
         case "memory": L("Reading its notes")
         case "every": L("Setting up a routine")
+        case "routines": L("Looking at your routines")
         case "remember": L("Noting something")
         case "handoff": L("Waiting for you")
         case "back": L("Going back")

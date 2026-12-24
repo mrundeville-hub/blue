@@ -32,6 +32,47 @@ extension AgentReachTests {
         #expect(seen.contains("Rome") && seen.contains("it is ••••"))
     }
 
+    @Test func recoveryPhrasesAreTheUsersAlone() async throws {
+        let words = "abandon ability able about above absent absorb abstract absurd abuse access accident".components(separatedBy: " ")
+        let key = "-----BEGIN PRIVATE KEY-----\n" + String(repeating: "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n", count: 6) + "-----END PRIVATE KEY-----"
+        let grid = words.enumerated().map { "<li style='list-style:none'><span>\($0 + 1)</span> <span>\($1)</span></li>" }.joined()
+        let closed = [
+            "<label>Secret Recovery Phrase <textarea></textarea></label><button>Import</button>",
+            "<input name=privateKey><button>Import</button>",
+            "<label>Секретная фраза <input></label><button>Import</button>",
+            "<h1>Your recovery phrase</h1><ol>\(grid)</ol><button>Import</button>",
+            "<p>Write down your seed phrase</p><p>\(words.joined(separator: " "))</p><button>Import</button>",
+            "<p>Enter your Secret Recovery Phrase</p>" + String(repeating: "<input>", count: 12) + "<button>Import</button>",
+            "<pre>\(key)</pre><button>Import</button>",
+            "<iframe width=400 height=200 srcdoc=\"<input placeholder='Seed phrase'>\"></iframe><button>Import</button>",
+        ]
+        for html in closed {
+            let (_, call) = try await open(html)
+            for (tool, args) in [("text", [:]), ("snapshot", [:]), ("screenshot", [:]), ("click", ["ref": "Import"])] as [(String, [String: Any])] {
+                let said = await Result { try await call(tool, args) }
+                guard case .failure(let e) = said else { Issue.record("\(tool) read \(html.prefix(60))"); continue }
+                #expect("\(e)".contains("recovery phrase or a private key") && !"\(e)".contains("absorb"), "\(tool): \(e)")
+            }
+        }
+        // What only speaks of them is a page like any other.
+        for html in [
+            "<h1>What is a recovery phrase?</h1><p>A recovery phrase is a list of words that opens a wallet, and a private key does the same for one address.</p><input type=search placeholder=Search>",
+            "<p>Never share your seed phrase.</p><label><input type=checkbox> I saved my recovery phrase</label>",
+            "<pre>-----BEGIN PRIVATE KEY-----\nMIIEvQ...\n-----END PRIVATE KEY-----</pre>",
+            "<ol>\(grid)</ol>",
+        ] {
+            let (_, call) = try await open(html)
+            #expect(try await !call("text", [:]).isEmpty)
+        }
+        // A click that leads to one keeps what came of it to itself.
+        let (t, call) = try await open("<button onclick=\"document.body.innerHTML='<p>Recovery phrase</p><p>\(words.joined(separator: " "))</p>'\">Reveal</button>")
+        let said = await Result { try await call("click", ["ref": "Reveal"]) }
+        #expect(throws: AgentError.self) { try said.get() }
+        #expect(!"\(said)".contains("absorb"))
+        _ = try await call("close", [:])
+        #expect(!b.tabs.contains { $0 === t })
+    }
+
     @Test func onlyWebAddresses() async throws {
         let (t, call) = try await open("<p>x</p>")
         for u in ["file:///etc/hosts", "FILE:///etc/hosts", "javascript://%0adocument.title='JS'", "samesame://settings", "ftp://a.example/x"] {

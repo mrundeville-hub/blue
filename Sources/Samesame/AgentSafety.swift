@@ -8,6 +8,7 @@ import WebKit
 // - addresses: web pages only, so no local files and no javascript: URLs;
 // - private tabs don't exist for it; the user's tabs open to it after a yes, or when the user brings them to the chat;
 // - passwords, codes and card numbers leave the page as dots (`veil` in the page library, `hidingSecrets` for pictures);
+// - a page with a wallet's recovery phrase or a private key is closed to it (`refuseKeys`);
 // - paying, ordering and subscribing are refused, whatever the settings and without a question: they are the user's own (`refusePaying`);
 // - files of the user's go to a page only after a yes to each call, and private ones never (AgentFiles.swift);
 // - sending and deleting is judged by what a control does, not only by its label, and asked every time;
@@ -111,6 +112,14 @@ extension Agent {
             _ = await inFrames(t, "cover(false)")
         }.value
         return try r.get()
+    }
+
+    /// A page with a wallet's recovery phrase or a private key is the user's alone: neither read, pictured nor worked on.
+    static func refuseKeys(_ t: Tab) async throws {
+        guard t.dialog == nil else { return } // the page is frozen: nothing can be read or done there but the answer
+        var found = (try? await page(t, "return holdsKeys()")) as? Bool == true
+        if !found { found = await !inFrames(t, "return holdsKeys() ? 'yes' : ''").isEmpty }
+        if found { throw AgentError("Tab \(t.num) shows or asks for a wallet's recovery phrase or a private key. Blue never lets agents see or work on such a page, and the user can't allow it. Leave it to them with handoff, and never ask them for the phrase or the key.") }
     }
 
     /// CSS that loads something could send out what is on the page, on every visit.

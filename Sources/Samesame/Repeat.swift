@@ -62,7 +62,7 @@ enum Repeat {
     /// Made and not written yet, and the step they are written with: what has no line of its own in the journal (a wait) goes with the one before.
     private static var fresh: [String: [Call]] = [:], last: [String: (step: AgentStep, calls: [Call])] = [:]
     /// Change nothing a repeated run would need. Signing in is up to the page then: it may not ask again.
-    private static let idle: Set = ["tabs", "snapshot", "screenshot", "show", "close", "scroll", "sign_in", "boost", "run", "task", "every", "memory", "remember", "session_list", "session_stop"]
+    private static let idle: Set = ["tabs", "snapshot", "screenshot", "show", "close", "scroll", "sign_in", "boost", "run", "task", "every", "routines", "memory", "remember", "session_list", "session_stop"]
 
     /// The call as it is about to be made, while its controls are still there to be named.
     static func describe(_ tool: String, _ args: [String: Any], on t: Tab?) async -> Call? {

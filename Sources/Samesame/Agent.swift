@@ -310,7 +310,7 @@ enum Agent {
     /// The approval rule, then the tool.
     private static func pass(_ tool: String, _ args: [String: Any], _ receipt: Receipt?) async throws -> (String, Data?) {
         var args = args
-        let step = doing(tool, args), tab = ["open", "run", "tabs", "session_list", "session_stop", "every", "memory", "remember", "arrange"].contains(tool) ? nil : args["tab"] == nil ? browser?.selected : try? target(args)
+        let step = doing(tool, args), tab = ["open", "run", "tabs", "session_list", "session_stop", "every", "routines", "memory", "remember", "arrange"].contains(tool) ? nil : args["tab"] == nil ? browser?.selected : try? target(args)
         try checkLevel(tool, on: tab)
         if tool == "eval", !scripts { throw AgentError("The user has turned agents' scripts off. Use snapshot, text, click and type.") }
         // A control named by its text becomes a ref first, so what the user approves is what gets clicked.
@@ -322,12 +322,17 @@ enum Agent {
         }
         guard !mute.contains(session) else { throw AgentError("no tools here: answer from the text you were given") }
         if tool == "every" { return (try await Routines.add(args["when"] as? String ?? "", args["task"] as? String ?? "", watch: args["watch"] as? Bool == true), nil) }
+        if tool == "routines" {
+            func s(_ key: String) -> String { args[key] as? String ?? "" }
+            return (try await Routines.manage(s("id"), s("do"), when: s("when"), task: s("task")), nil)
+        }
         if CLI.notes.contains(tool) { return (try await notes(tool, args), nil) }
         if acts.contains(tool) || tool == "arrange", let browser, (browser.tasks + browser.store.windows.map(\.chat)).contains(where: { $0.readOnly && $0.id.uuidString == session }) {
             throw AgentError("this task only reads: open pages by their address")
         }
         if let url = args["url"] as? String, let host = URL(string: url.contains("://") ? url : "https://" + url)?.host() { try refuseClosed(host) }
         if let tab, tool != "close" || !tab.agent { try refuseClosed(place(tab), tab) }
+        if let tab, acts.contains(tool) { try await refuseKeys(tab) }
         if let (q, to) = try await carries(tool, args), let browser {
             guard await showing(L("Waiting for your OK"), on: tab, { await browser.askAgent(q.what, host: q.host, always: false, detail: q.detail, kind: q.kind) }) else {
                 throw AgentError("The user declined to pass anything on to \(to). Go on without it.")
@@ -352,12 +357,16 @@ enum Agent {
             // `open` made its tab just now; the others work on the one they name.
             if let t = tool == "open" ? browser?.agentTabs.first(where: { out.0.contains("tab \($0.num):") }) : tab {
                 if tool != "close" { try refuseClosed(place(t), t) } // a link or a redirect may have led there
+                if tool != "close", tool != "show" { try await refuseKeys(t) } // whatever was read stays here
                 await noteRead(tool, t)
                 if !repeating, ["open", "navigate", "snapshot", "text", "click"].contains(tool) { return (out.0 + SiteSkills.introduction(t), out.1) }
             }
             return out
         } catch {
-            if let tab { await noteRead(tool, tab) } // what went wrong is told in the page's words too
+            if let tab { // what went wrong is told in the page's words too
+                await noteRead(tool, tab)
+                if acts.contains(tool) || reads.contains(tool) { try await refuseKeys(tab) }
+            }
             throw error
         }
     }

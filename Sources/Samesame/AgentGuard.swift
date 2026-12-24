@@ -212,7 +212,7 @@ struct AgentsSettings: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(modeText)
-                    Text("Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, giving a site a file of yours, signing in, and taking what it read on a site of yours to another site. Never shown to it: private tabs, passwords, one-time codes and card numbers. Never given to a site: keys, hidden files and what is in Library.")
+                    Text("Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, giving a site a file of yours, signing in, and taking what it read on a site of yours to another site. Never shown to it: private tabs, passwords, one-time codes, card numbers, and pages with a wallet’s recovery phrase or a private key. Never given to a site: keys, hidden files and what is in Library.")
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }

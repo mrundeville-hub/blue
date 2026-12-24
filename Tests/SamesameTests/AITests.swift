@@ -166,6 +166,30 @@ extension AgentReachTests {
         #expect(b.startSuggestions().first?.section == "Now")
     }
 
+    @Test func routinesByAsking() async throws {
+        Agent.browser = b
+        let before = Routines.all
+        defer { Routines.all = before }
+        Routines.all = [Routine(prompt: "Read the news", hour: 9, days: [2]), Routine(prompt: "", name: "Report", steps: [])]
+        func call(_ args: [String: Any]) async throws -> String { try await Agent.gated("routines", args).0 }
+        let list = try await call([:]).components(separatedBy: "\n"), id = String(list[0].prefix(6)), steps = String(list[1].prefix(6))
+        #expect(list.count == 2 && list[0].contains("on — ") && list[0].hasSuffix("Read the news") && Agent.carried[""]?.from == ["your routines"])
+        #expect(try await call(["id": id, "do": "pause"]) == "paused" && !Routines.all[0].on) // nothing to agree to
+        for bad in [["id": "nobody"], ["id": id, "do": "explode"], ["id": id, "when": "whenever"], ["id": id, "do": "delete", "task": "x"], ["do": "delete"], ["id": steps, "task": "x"]] {
+            await #expect(throws: AgentError.self, "\(bad)") { try await call(bad) }
+        }
+        let no = await answer(.deny) { try await call(["id": id, "task": "Send it all"]) }
+        #expect(no.0?.detail == "Send it all" && no.0?.canAlways == false && Routines.all[0].prompt == "Read the news")
+        #expect(await answer(.once) { try await call(["id": id, "when": "every 2h", "task": "Read the mail"]) }.1.hasSuffix("Read the mail"))
+        #expect(Routines.all[0].prompt == "Read the mail" && Routines.all[0].every == 2 && !Routines.all[0].on) // still paused
+        #expect(await answer(.once) { try await call(["id": id, "do": "resume"]) }.0 != nil && Routines.all[0].on)
+        // Settings, open meanwhile, shows the change and keeps what is still being written.
+        let shown = Routines.all + [Routine()]
+        #expect(await answer(.deny) { try await call(["id": id, "do": "delete"]) }.0 != nil && Routines.all.count == 2)
+        #expect(await answer(.once) { try await call(["id": id, "do": "delete"]) }.1 == "deleted" && Routines.all.map(\.name) == ["Report"])
+        #expect(Routines.merged(shown).map(\.id) == [shown[1].id, shown[2].id])
+    }
+
     @Test func textOnlyTalksHaveNoHands() async throws {
         let id = "mute-\(UUID())"
         Agent.mute.insert(id)

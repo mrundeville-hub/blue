@@ -265,8 +265,9 @@ struct BrowserView: View {
                         .padding(6)
                         .onHover { if !$0 { sidebarPeek = false } }
                 } else {
-                    Color.clear.frame(width: top ? nil : 6, height: top ? 6 : nil).contentShape(.rect)
-                        .onHover { if $0 { sidebarPeek = true } }
+                    // Wider than the gap beside the page: a quick hand leaves the window before 6 points are noticed.
+                    // On the right the page's scroll bar is there.
+                    WindowEdge { sidebarPeek = true }.frame(width: top ? nil : sidebarRight ? 6 : 16, height: top ? 6 : nil)
                 }
             }
         }
@@ -1183,6 +1184,25 @@ struct HoverIcon: View {
 }
 
 /// Shows or hides the window's close / minimize / zoom buttons.
+/// Notices the pointer and lets every click through to the page under it.
+struct WindowEdge: NSViewRepresentable {
+    let touched: () -> Void
+
+    func makeNSView(context: Context) -> Strip { Strip() }
+    func updateNSView(_ view: Strip, context: Context) { view.touched = touched }
+
+    final class Strip: NSView {
+        var touched = {}
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+        }
+        required init?(coder: NSCoder) { nil }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func mouseEntered(with event: NSEvent) { touched() }
+    }
+}
+
 struct TrafficLights: NSViewRepresentable {
     let hidden: Bool
     /// 8pt page inset + half the 36pt address bar: the lights sit on one line with the page's
