@@ -32,6 +32,25 @@ extension AgentReachTests {
         return (asked, await r.value)
     }
 
+    @Test func pagesAreKeptAfterAYes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "save-\(UUID())"), old = UserDefaults.standard.string(forKey: Prefs.downloadsPath)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        UserDefaults.standard.set(dir.path(percentEncoded: false), forKey: Prefs.downloadsPath)
+        defer { UserDefaults.standard.set(old, forKey: Prefs.downloadsPath); try? FileManager.default.removeItem(at: dir) }
+        let (_, call) = try await open("<title>My: page/one</title><p style='height:3000px'>top</p><p>end</p>")
+        func files() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted() }
+        let no = await answered([.deny]) { try await call("save", [:]) }
+        #expect(no.asked.count == 1 && files().isEmpty)
+        let yes = await answered([.once]) { try await call("save", [:]) }.said
+        #expect(yes.hasPrefix("saved My page one.pdf ("), "\(yes)")
+        #expect(await answered([.once]) { try await call("save", ["as": "pdf"]) }.said.hasPrefix("saved My page one 2.pdf ("))
+        #expect(await answered([.once]) { try await call("save", ["as": "png"]) }.said.hasPrefix("saved My page one.png ("))
+        #expect(files() == ["My page one 2.pdf", "My page one.pdf", "My page one.png"])
+        let image = try #require(NSBitmapImageRep(data: Data(contentsOf: dir.appending(path: "My page one.png"))))
+        #expect(image.pixelsHigh > 3000) // all of it, not only what fits the window
+        await #expect(throws: AgentError.self) { try await call("save", ["as": "exe"]) }
+    }
+
     @Test func filesReachThePageAfterAYes() async throws {
         let dir = try folder(["Report.pdf": "one", "Photo.png": "two"])
         defer { try? FileManager.default.removeItem(at: dir); UserDefaults.standard.removeObject(forKey: Agent.modeKey); b.agentAllowedHosts = []; Agent.carried = [:] }

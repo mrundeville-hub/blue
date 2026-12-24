@@ -47,7 +47,7 @@ extension Agent {
         case "type": name("ref").map { L("Typing into “\($0)”") } ?? L("Typing")
         case "drag": name("from").map { L("Dragging “\($0)”") } ?? L("Dragging")
         case "scroll": L("Scrolling")
-        case "download": L("Saving a file")
+        case "download", "save": L("Saving a file")
         case "upload": L("Giving the page a file")
         case "arrange": L("Rearranging your tabs")
         case "tabs": L("Looking at the open tabs")

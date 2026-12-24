@@ -35,7 +35,7 @@ struct AgentStep: Identifiable {
         case "press": L("Pressed \(what)")
         case "fill": none ? L("Filled in a form") : L("Filled in: \(what)")
         case "sign_in": L("Signed in")
-        case "download": none ? L("Saved a file") : L("Saved a file: \(what)")
+        case "download", "save": none ? L("Saved a file") : L("Saved a file: \(what)")
         case "arrange": L("Rearranged your tabs")
         case "drag": L("Dragged \(what)")
         case "upload": L("Gave the page a file: \(what)")
@@ -54,7 +54,7 @@ enum Journal {
     /// 0: nothing is kept.
     static var days: Int { UserDefaults.standard.object(forKey: daysKey) as? Int ?? 90 }
     private static let reads: Set = ["snapshot", "text", "screenshot", "scroll"]
-    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download", "drag", "arrange"]
+    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download", "save", "drag", "arrange"]
     /// The page a conversation read last: looking at it again isn't a new step.
     static var lastRead: [String: String] = [:]
 
@@ -88,7 +88,7 @@ enum Journal {
     /// How it ended.
     static func end(_ step: AgentStep?, on tab: Tab?, _ receipt: Receipt? = nil, said: String = "", error: (any Error)? = nil) {
         guard var s = step else { return Repeat.write(with: nil) }
-        if s.tool == "download" { (s.what, s.detail, s.result) = (said.firstMatch(of: /^saved (.+?) \(/).map { String($0.1) } ?? "", said, said.hasPrefix("clicked") ? "failed" : "") }
+        if s.tool == "download" || s.tool == "save" { (s.what, s.detail, s.result) = (said.firstMatch(of: /^saved (.+?) \(/).map { String($0.1) } ?? "", said, said.hasPrefix("clicked") ? "failed" : "") }
         if let tab, ["open", "navigate", "read"].contains(s.tool) { (s.url, s.title) = (Agent.shortAddress(tab), tab.displayTitle) } // where it led
         if let error { (s.result, s.detail) = ("failed", String("\(error)".prefix(300))) }
         if s.tool == "read" {

@@ -185,6 +185,7 @@ enum Agent {
     static func approvalNeeded(_ tool: String, _ args: [String: Any]) async throws -> Question? {
         guard acts.contains(tool) || moves.contains(tool) || reads.contains(tool), tool != "upload" else { return nil } // it asks by itself, every time
         // What a download does to the page is a click, or only a look at what the tab shows; the file itself is asked about when it comes.
+        if tool == "save" { return try await approvalNeeded("text", args) } // the file is asked about when it is there
         if tool == "download" { return try await approvalNeeded((args["ref"] as? String ?? "").isEmpty ? "text" : "click", args) }
         let t = try target(args), host = place(t)
         if reads.contains(tool) { return t.agent || t.lent[session] == host || mode == .rarely ? nil : Question(what: L("read your tab “\(String(t.displayTitle.prefix(60)))”"), host: host, always: true, detail: nil) }
@@ -202,7 +203,7 @@ enum Agent {
         if tool == "press", ref.isEmpty { controls = try await focused(t) } else if tool != "dialog", !ref.isEmpty {
             controls = [try await locate(t, ref, field: tool == "type" || tool == "press")]
         }
-        var label = "", words = "", search = !controls.isEmpty, field = false, acting = false, form = "", money = Deed()
+        var label = "", words = "", search = !controls.isEmpty, field = false, acting = false, blind = false, form = "", money = Deed()
         for c in controls { // several only when it's unclear which frame has the focus: the worst counts
             let about = try await page(t, "return about(find(ref))", ["ref": c.ref], in: c.frame) as? [String: Any]
             if label.isEmpty { label = about?["name"] as? String ?? "" }
@@ -210,6 +211,7 @@ enum Agent {
             search = search && about?["search"] as? Bool == true
             field = field || about?["field"] as? Bool == true
             acting = acting || about?["acts"] as? Bool == true
+            blind = blind || about?["drawn"] as? Bool == true && !(args["at"] as? String ?? "").isEmpty
             form += about?["form"] as? String ?? ""
             money.add(about)
         }
@@ -231,6 +233,7 @@ enum Agent {
         let words120 = String((tool == "fill" ? try fields(args).keys.sorted().joined(separator: ", ") : label).prefix(120))
         let text = String((args["text"] as? String ?? "").prefix(60)), into = label.isEmpty ? ref : "“\(label)”", pressed = args["key"] as? String ?? ""
         let what: String = switch tool {
+        case "click" where blind: L("click in a drawing, where Blue can't see what is pressed")
         case "click": label.isEmpty ? L("click “\(ref)”, a button without a name") : L("click “\(label)”")
         case "type": submits ? L("type “\(text)” into \(into) and submit") : L("type “\(text)” into \(into)")
         case "press": pastes ? L("paste your clipboard into the page") : label.isEmpty ? L("press \(pressed)") : L("press \(pressed) in “\(label)”")
@@ -240,7 +243,7 @@ enum Agent {
         default: L("run this script. It can read and change anything on the page, but send nothing: the page is offline until it is loaded again")
         }
         let detail = tool == "eval" ? args["code"] as? String : tool == "boost" ? args["css"] as? String : nil
-        let risky = detail != nil || submits || shortcut || pastes || presses && acting
+        let risky = detail != nil || submits || blind || shortcut || pastes || presses && acting
             || (tool == "click" || tool == "type" || presses || accepts) && words.range(of: riskyWords, options: [.regularExpression, .caseInsensitive]) != nil
             || (tool == "click" || presses) && label.range(of: riskyStarts, options: [.regularExpression, .caseInsensitive]) != nil
         try await refusePaying(t, tool, money, presses: presses, submits: submits, accepts: accepts, risky: risky, script: tool == "eval" ? detail : nil)
@@ -251,7 +254,7 @@ enum Agent {
                 return app.isEmpty ? url.absoluteString : app.joined(separator: "\n")
             }, kind: "access")
         }
-        let kind = detail != nil ? "script" : !risky ? "use" : tool == "click" && label.isEmpty ? "unknown" : pastes ? "paste" : kind(of: words, submits: submits)
+        let kind = detail != nil ? "script" : !risky ? "use" : blind ? "drawing" : tool == "click" && label.isEmpty ? "unknown" : pastes ? "paste" : kind(of: words, submits: submits)
         switch mode {
         case .ask: break
         case .auto: if t.agent, !risky { return nil }
@@ -263,7 +266,7 @@ enum Agent {
         case "fill": try fields(args).sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
         default: ["send", "submit"].contains(kind) && !form.isEmpty ? form : nil
         }
-        return Question(what: detail == nil ? L("\(what) in tab \(t.num)") : what, host: host, always: ["use", "submit", "delete"].contains(kind), detail: detail ?? shown, kind: kind)
+        return Question(what: detail == nil ? L("\(what) in tab \(t.num)") : what, host: host, always: ["use", "submit", "delete", "drawing"].contains(kind), detail: detail ?? shown, kind: kind)
     }
 
     /// `fill`'s fields: an object, or the same as JSON text (from the command line).
@@ -285,7 +288,7 @@ enum Agent {
         if tool != "open" { await wake(args) }
         let tab = ["open", "arrange"].contains(tool) ? nil : try? target(args), step = await Journal.step(tool, args, on: tab), receipt = Receipt(tool, for: step)
         // In the user's own tab too a file that comes of this is asked about.
-        if let tab, !tab.agent, acts.contains(tool), tool != "download" { tab.saving = Saving(by: caller) }
+        if let tab, !tab.agent, acts.contains(tool), tool != "download", tool != "save" { tab.saving = Saving(by: caller) }
         defer { if let tab, !tab.agent, let s = tab.saving, s.download == nil { (s.end, tab.saving) = ("it gave no file", nil) } }
         do {
             let out = try await pass(tool, args, receipt)
@@ -316,6 +319,12 @@ enum Agent {
         // A control named by its text becomes a ref first, so what the user approves is what gets clicked.
         if ["click", "type", "press", "hover", "upload", "download"].contains(tool), let name = args["ref"] as? String, !name.isEmpty {
             args["ref"] = try await locate(try target(args), name, field: tool == "type" || tool == "press", anything: tool == "upload").ref
+        }
+        // So does a point of the screenshot, and is judged by what is there.
+        let at = tool == "click" ? args["at"] as? String ?? "" : ""
+        if !at.isEmpty {
+            guard (args["ref"] as? String ?? "").isEmpty else { throw AgentError("either ref or at") }
+            args["ref"] = try await under(try target(args), at).ref
         }
         if tool == "drag" {
             for end in ["from", "to"] { if let name = args[end] as? String, !name.isEmpty, offset(name) == nil { args[end] = try await locate(try target(args), name, anything: true).ref } }
@@ -472,10 +481,13 @@ enum Agent {
             let t = try tab()
             return (try await listing(t, args["query"] as? String ?? "", limit: 150) + (await needsLine(t)), nil)
         case "click", "hover":
-            let t = try tab(), before = mark(t), at = try await locate(t, try string("ref"))
+            let t = try tab(), before = mark(t), press = try Input.Press(args["how"] as? String ?? "")
+            guard args["ref"] != nil else { throw AgentError("say what to click: ref, or at with a point of the screenshot") }
+            let at = try await locate(t, try string("ref"))
             await remember(t)
-            try await point(t, tool == "click" ? .click : .move, at.frame, at.ref)
-            return (await outcome(t, tool == "click" ? "clicked." : "hovering.", since: before, in: at.frame), nil)
+            if tool == "click", let p = args["at"] as? String, !p.isEmpty { _ = try await point(t, at: p, at.ref, press) } else { try await point(t, tool == "click" ? .click(press) : .move, at.frame, at.ref) }
+            let deaf = tool == "hover" && t.webView.window?.isKeyWindow != true && !Stage.holds(t.webView) // the user's own window, behind others
+            return (await outcome(t, tool == "click" ? "clicked." : deaf ? "hovering, but Blue isn't in front, and a page there may not notice: a click opens most menus." : "hovering.", since: before, in: at.frame), nil)
         case "scroll":
             return (try await scroll(try tab(), to: (args["to"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "down", ref: args["ref"] as? String ?? ""), nil)
         case "drag":
@@ -484,6 +496,8 @@ enum Agent {
             return (try await upload(try tab(), try string("ref"), args["files"] as? [String] ?? list(args["files"])), nil)
         case "download":
             return (try await download(try tab(), args["ref"] as? String ?? ""), nil)
+        case "save":
+            return (try await save(try tab(), args["as"] as? String ?? "pdf"), nil)
         case "type":
             let t = try tab(), before = mark(t), submit = args["submit"] as? Bool ?? false, at = try await locate(t, try string("ref"))
             try await refuseSliding(t, at)
@@ -598,9 +612,16 @@ enum Agent {
         case "screenshot":
             let t = try tab()
             let image = try await hidingSecrets(t) { try await t.webView.takeSnapshot(configuration: nil) }
-            guard let tiff = image.tiffRepresentation,
-                  let jpeg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
-            else { throw AgentError("snapshot failed") }
+            // One pixel of the picture is one of `at`.
+            let size = NSSize(width: shotWidth(t).rounded(), height: (t.webView.bounds.height * shotWidth(t) / t.webView.bounds.width).rounded())
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let context = NSGraphicsContext(bitmapImageRep: rep) else { throw AgentError("snapshot failed") }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            context.imageInterpolation = .high
+            image.draw(in: NSRect(origin: .zero, size: size))
+            NSGraphicsContext.restoreGraphicsState()
+            guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else { throw AgentError("snapshot failed") }
             return (summary(t), jpeg)
         default:
             throw AgentError("unknown tool \(tool)")

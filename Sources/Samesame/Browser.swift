@@ -85,6 +85,8 @@ final class Tab: NSObject, Identifiable {
     @ObservationIgnored var frameCount = 0
     /// What the agent should hear with its next answer: alerts, tabs that opened, files the page asked for.
     @ObservationIgnored var notes: [String] = []
+    /// The next menu of the page is an agent's doing.
+    @ObservationIgnored var menuless = false
     /// Files the user let an agent give this page, and what answers its next file chooser with them (AgentFiles.swift).
     @ObservationIgnored var given: [GivenFiles] = []
     @ObservationIgnored var chooser: ((WKOpenPanelParameters, WKFrameInfo) -> [URL]?)?
@@ -406,14 +408,15 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
               let url = clean?.url ?? action.request.url, let browser else { return go(clean) }
         // ⌘-click and the middle button; with ⇧ the new tab comes to the front.
         if action.modifierFlags.contains(.command) || action.buttonNumber == Self.middle {
-            let tab = linked(url)
-            nest(tab)
-            browser.add(tab, select: action.modifierFlags.contains(.shift))
+            let tab = linked(url), own = agent && Stage.holds(webView)
+            if own { ours(tab, at: url) } else { nest(tab) }
+            browser.add(tab, select: action.modifierFlags.contains(.shift) && !own)
+            if own { Stage.hold(tab) }
             return (.cancel, preferences)
         }
         // Peek: shift-click (Settings → Tabs), or a favorite/pinned tab leaving its site.
         let leavesSite = kind != .today && Self.site(url) != Self.site(webView.url)
-        if browser.peek !== self, Prefs.peeks(action.modifierFlags) || leavesSite {
+        if browser.peek !== self, !(agent && Stage.holds(webView)), Prefs.peeks(action.modifierFlags) || leavesSite {
             browser.openPeek(linked(url))
             return (.cancel, preferences)
         }
@@ -495,14 +498,17 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         tab.openedBy = num
         tab.agentName = agentName
         tab.saving = saving?.download == nil ? saving : nil // a button may give its file through a window of its own
-        tab.agent = agent // what an agent's tab opens is the agent's, and doesn't take over the user's screen
+        if agent { ours(tab, at: action.request.url) }
         nest(tab)
         browser?.add(tab, select: !agent)
-        if agent {
-            Stage.hold(tab)
-            notes.append("It opened tab \(tab.num): \(action.request.url?.absoluteString ?? ""). Go on there.")
-        }
+        if agent { Stage.hold(tab) }
         return tab.webView
+    }
+
+    /// What an agent's tab opens is the agent's, and doesn't take over the user's screen.
+    private func ours(_ tab: Tab, at url: URL?) {
+        (tab.agent, tab.agentName, tab.openedBy) = (true, agentName, num)
+        notes.append("It opened tab \(tab.num): \(url?.absoluteString ?? ""). Go on there.")
     }
 
     /// `outerWidth` and the like, which WebKit otherwise calls 0 (SPI). Sites work out the zoom from it: Google Sheets drew blurred tables.
@@ -600,6 +606,11 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     @objc(_webView:getContextMenuFromProposedMenu:forElement:userInfo:completionHandler:)
     func pageMenu(_ webView: WKWebView, _ menu: NSMenu, _ element: NSObject, _ info: AnyObject?, _ done: @escaping @convention(block) (NSMenu?) -> Void) {
         func value(_ o: NSObject?, _ key: String) -> Any? { o.flatMap { $0.responds(to: NSSelectorFromString(key)) ? $0.value(forKey: key) : nil } }
+        if menuless { // an agent's right click: a menu would open over whatever the user does
+            menuless = false
+            notes.append("The page has no menu of its own there.")
+            return done(nil)
+        }
         (webView as? FocusWebView)?.menuLink = value(value(element, "hitTestResult") as? NSObject, "absoluteLinkURL") as? URL
         done(menu)
     }

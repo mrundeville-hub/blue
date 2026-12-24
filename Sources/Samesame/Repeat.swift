@@ -84,7 +84,9 @@ enum Repeat {
         case "back": break
         case "text": keep("query")
         case "wait": keep("text", "gone", "url", "seconds")
-        case "click", "hover": await control(args["ref"] as? String ?? "", nil)
+        case "click", "hover":
+            keep("how")
+            if args["at"] as? String ?? "" == "" { await control(args["ref"] as? String ?? "", nil) } else { c.bar = .unclear } // a point says nothing on another day
         case "type": keep("submit"); await control(args["ref"] as? String ?? "", args["text"] as? String ?? "")
         case "press":
             keep("key")

@@ -145,7 +145,7 @@ extension Agent {
             }
             defer { t.chooser = nil }
             // WebKit's own way: the page asks for a file, and gets these instead of a panel.
-            if how == "field" { _ = try await page(t, "find(ref).click()", ["ref": spot["field"] as? String ?? at.ref], in: at.frame) } else { try await point(t, .click, at.frame, at.ref) }
+            if how == "field" { _ = try await page(t, "find(ref).click()", ["ref": spot["field"] as? String ?? at.ref], in: at.frame) } else { try await point(t, .click(), at.frame, at.ref) }
             for _ in 0..<60 where !gave && why.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
             guard gave else { throw AgentError(why.isEmpty ? "“\(label)” didn't ask for a file: give the ref of the file field, or of the area files are dropped on" : why) }
         }
@@ -216,7 +216,7 @@ extension Agent {
             t.saving = s
             func over() { if s.download == nil { s.end = "it gave no file"; t.saving = nil } }
             defer { over() }
-            try await point(t, .click, at.frame, at.ref)
+            try await point(t, .click(), at.frame, at.ref)
             for _ in 0..<200 where s.download == nil && t.commits == before.commits && t.dialog == nil && t.loadError == nil { try await Task.sleep(for: .milliseconds(50)) }
             guard s.download != nil else {
                 over()
@@ -244,5 +244,24 @@ extension Agent {
         }
         let far = s.item.map { "“\($0.name)” is still coming: \(size($0.got))" + ($0.size > 0 ? " of \(size($0.size))" : "") } ?? "The site hasn't begun to send it"
         return far + ". It goes on by itself; call download with tab \(t.num) and no ref to wait for it."
+    }
+
+    /// The whole page as a file in the user's downloads, with passwords and cards as dots: the agent may be able to open it there.
+    static func save(_ t: Tab, _ kind: String) async throws -> String {
+        guard ["pdf", "png"].contains(kind) else { throw AgentError("as: pdf or png") }
+        guard let browser, t.isLoaded else { throw AgentError("the page isn't loaded") }
+        var data = try await hidingSecrets(t) { try await t.webView.pdf() }
+        if kind == "png" {
+            guard let page = CGDataProvider(data: data as CFData).flatMap(CGPDFDocument.init)?.page(at: 1) else { throw AgentError("the page gave no picture") }
+            let box = page.getBoxRect(.mediaBox)
+            guard let image = Capture.raster(page, box, CGRect(origin: .zero, size: box.size)), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw AgentError("the page gave no picture") }
+            data = png
+        }
+        let title = t.displayTitle.replacing(/\s*[\/:\\\p{Cc}]+\s*/, with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " .")).prefix(80), name = title.isEmpty ? place(t) : String(title), dir = Prefs.downloadsDir
+        guard await browser.askAgent(L("save the file “\(name + "." + kind)” in \(dir.lastPathComponent)"), host: place(t), kind: "download") else { throw AgentError("The user declined to save the page. Ask them what to do instead.") }
+        var file = dir.appending(path: "\(name).\(kind)"), n = 1
+        while FileManager.default.fileExists(atPath: file.path) { n += 1; file = dir.appending(path: "\(name) \(n).\(kind)") }
+        try data.write(to: file, options: .withoutOverwriting)
+        return "saved \(file.lastPathComponent) (\(Int64(data.count).formatted(.byteCount(style: .file)))): \(file.path)"
     }
 }

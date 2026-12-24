@@ -1187,6 +1187,8 @@
 "wiki" = "вики";
 "work on this page in tab %lld" = "работать на странице во вкладке %lld";
 "your notes" = "ваши заметки";
+"click in a drawing, where Blue can't see what is pressed" = "нажать на рисунке, где Blue не видит, что именно нажимается";
+"clicking in its drawings" = "нажатия на рисунках";
 "your routines" = "ваше расписание";
 "{date}, {time} and {clipboard} are filled in. {{a place}} is selected, ready to type over." = "{date}, {time} и {clipboard} подставляются сами. {{место}} выделяется, чтобы печатать поверх.";
 "“%@” already shows it." = "«%@» это уже показывает.";

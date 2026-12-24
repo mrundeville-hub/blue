@@ -14,8 +14,24 @@ enum Stage {
     static let size = NSSize(width: 1280, height: 900)
     private static var releases: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    private static let window: NSWindow = {
-        let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size), styleMask: .borderless, backing: .buffered, defer: true)
+    /// A page gets no hover and no mouse moves in a window that isn't the key one, so this one says it is, just when WebKit asks:
+    /// for longer a password field here would put the Mac's keyboard into secure input.
+    private final class Offstage: NSWindow {
+        var posing = false
+        override var isKeyWindow: Bool { posing }
+    }
+
+    private static func wake(_ view: WKWebView) {
+        let after = NSSelectorFromString("_doAfterActivityStateUpdate:")
+        guard view.responds(to: after) else { return }
+        window.posing = true
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        typealias Wait = @convention(c) (NSObject, Selector, @escaping @convention(block) () -> Void) -> Void
+        unsafeBitCast(view.method(for: after), to: Wait.self)(view, after) { MainActor.assumeIsolated { window.posing = false } }
+    }
+
+    private static let window: Offstage = {
+        let w = Offstage(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size), styleMask: .borderless, backing: .buffered, defer: true)
         w.alphaValue = 0
         w.ignoresMouseEvents = true
         w.isExcludedFromWindowsMenu = true
@@ -34,6 +50,7 @@ enum Stage {
             view.frame = content.bounds
             content.addSubview(view)
             window.orderBack(nil)
+            wake(view)
         }
         guard view.window === window else { return }
         releases[id]?.cancel()
@@ -378,6 +395,7 @@ extension Agent {
       return el;
     };
     const isField = el => el.matches('input:not([type=submit],[type=button],[type=reset],[type=image],[type=radio]),textarea,select,[role=textbox],[role=combobox],[role=searchbox],[contenteditable=""],[contenteditable=true]');
+    const ticks = '[type=radio],[role=radio],[role=checkbox],[role=switch]'; // `fill` sets these too
     // Refs of the controls with this visible name: exact, else starting with it, else containing it.
     // "Search" is often both a field and its button: `field` says which one the action is about.
     const seek = (name, field) => {
@@ -385,7 +403,7 @@ extension Agent {
       const levels = [n => n === want, n => n.startsWith(want), n => n.includes(want)], found = (list, right) => ({ right, refs: list.map(([el]) => refOf(el)) });
       // Typing: a field with a looser name beats a button with the exact one.
       if (field) for (const fits of levels) { const hits = all.filter(([el, n]) => isField(el) && fits(n)); if (hits.length) return found(hits, true); }
-      for (const fits of levels) { const hits = all.filter(([, n]) => fits(n)), right = hits.filter(([el]) => !isField(el)); if (hits.length) return found(!field && right.length ? right : hits, !field); }
+      for (const fits of levels) { const hits = all.filter(([, n]) => fits(n)), right = hits.filter(([el]) => !isField(el)); if (hits.length) return found(!field && right.length ? right : hits, !field || hits.every(([el]) => el.matches(ticks))); }
       return { right: false, refs: [] };
     };
     // Words that stand somewhere on the page, on a control or not: refs of the smallest boxes with them.
@@ -406,15 +424,33 @@ extension Agent {
     const hitAt = (x, y) => { let e = document.elementFromPoint(x, y); for (let i; e?.shadowRoot && (i = e.shadowRoot.elementFromPoint(x, y)) && i !== e;) e = i; return e; };
     const describe = e => { for (let c = e; c && c.nodeType === 1; c = up(c)) if (c.matches?.(controls)) return line(c); const big = e?.closest?.('[role=dialog],[aria-modal=true],dialog') || e; return `${big?.tagName?.toLowerCase()} "${clean(big?.innerText).slice(0, 80)}"`; };
     const inView = r => r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+    // These open macOS panels, which an agent can't see into.
+    const opens = el => {
+      if (el.tagName === 'SELECT') return `a list: use type with the option's text. Options: ` + [...el.options].slice(0, 30).map(o => clean(o.text)).join(', ');
+      if (el.type === 'file') return 'a file field: use upload, with the path of a file the user named';
+      if (['date', 'time', 'datetime-local', 'month', 'week', 'color'].includes(el.type)) return `a ${el.type} field: use type with a value like ${{ date: '2026-12-31', time: '14:30', color: '#ff0000' }[el.type] || 'its HTML format'}`;
+      return '';
+    };
+    // Pictures a page draws by itself, and parts it keeps closed: no words say what a click there does.
+    const drawn = el => /^(CANVAS|EMBED|OBJECT)$/.test(el.tagName) || el.tagName.includes('-') && !el.shadowRoot;
+    const under = (x, y) => {
+      const e = hitAt(x, y);
+      if (!e) return null;
+      if (/^I?FRAME$/.test(e.tagName)) {
+        const r = e.getBoundingClientRect(), c = getComputedStyle(e);
+        for (let i = 0; i < frames.length; i++) if (frames[i] === e.contentWindow) return { index: i, x: x - r.x - e.clientLeft - parseFloat(c.paddingLeft), y: y - r.y - e.clientTop - parseFloat(c.paddingTop) };
+        return null;
+      }
+      let el = e;
+      if (!drawn(e)) for (let c = e; c && c !== document; c = up(c)) if (c.nodeType === 1 && (c.matches(controls) || hand(c)) && !container(c)) { el = c; break; }
+      const panel = opens(el);
+      return panel ? { refuse: panel } : { ref: refOf(el) };
+    };
     // A point on the control that really belongs to it, in this frame's viewport.
     const aim = (el, kind) => {
       S.landed = false;
-      if (kind === 'click') {
-        // These open macOS panels, which an agent can't see into.
-        if (el.tagName === 'SELECT') return { refuse: `a list: use type with the option's text. Options: ` + [...el.options].slice(0, 30).map(o => clean(o.text)).join(', ') };
-        if (el.type === 'file') return { refuse: 'a file field: use upload, with the path of a file the user named' };
-        if (['date', 'time', 'datetime-local', 'month', 'week', 'color'].includes(el.type)) return { refuse: `a ${el.type} field: use type with a value like ${{ date: '2026-12-31', time: '14:30', color: '#ff0000' }[el.type] || 'its HTML format'}` };
-      }
+      const panel = kind === 'click' && opens(el);
+      if (panel) return { refuse: panel };
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
       const box = [...el.getClientRects()].find(r => r.width >= 1 && r.height >= 1);
       if (!box) return { script: true };
@@ -457,7 +493,7 @@ extension Agent {
       if (code.some(w => /^(send|submit|pay|buy|purchase|checkout|delete|remove|trash|publish|tweet|transfer|destroy|unsubscribe)$/.test(w))) return true;
       return !name && !code.some(w => /^(menu|close|toggle|nav|expand|collapse|next|prev|previous|back|play|pause|mute|arrow|chevron|hamburger|search|more|dropdown)$/.test(w));
     };
-    const about = el => ({ name: nameOf(el).slice(0, 60), words: [nameOf(el), el.innerText, el.title, isField(el) ? '' : el.value].filter(Boolean).join(' ').slice(0, 400), search: isSearch(el), field: isField(el), acts: acts(el), form: drafted(el), ...money(el) });
+    const about = el => ({ name: nameOf(el).slice(0, 60), words: [nameOf(el), el.innerText, el.title, isField(el) ? '' : el.value].filter(Boolean).join(' ').slice(0, 400), search: isSearch(el), field: isField(el), acts: acts(el), drawn: drawn(el), form: drafted(el), ...money(el) });
     // For the rule that agents never pay. `deeds`: every name of the button pressed, or of the buttons inside what is pressed;
     // `sends`: of the buttons a field's form goes off with; `plain`: a link's or a tile's own words.
     const pressed = 'button,[role=button],[role=menuitem],[type=submit],[type=button],[type=image]';

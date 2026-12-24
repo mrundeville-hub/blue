@@ -8,9 +8,29 @@ import WebKit
 @MainActor
 enum Input {
     enum Mouse {
-        case move, click
+        case move, click(Press = Press())
         /// Files let go over it.
         case drop([URL])
+    }
+    /// What kind of click: "double", "right", "shift", "cmd", also together: "cmd+shift".
+    struct Press {
+        var right = false, double = false, flags: NSEvent.ModifierFlags = []
+        var isPlain: Bool { !right && !double && flags.isEmpty }
+
+        init() {}
+        init(_ how: String) throws {
+            for p in how.lowercased().split(whereSeparator: { $0 == "+" || $0 == " " }) {
+                switch p {
+                case "left", "single", "click": break
+                case "right": right = true
+                case "double": double = true
+                case "cmd", "command", "meta": flags.insert(.command)
+                case "shift": flags.insert(.shift)
+                case "alt", "option": flags.insert(.option)
+                default: throw AgentError("how: double, right, shift, cmd or alt, also together: “cmd+shift”")
+                }
+            }
+        }
     }
     /// These events are an agent's, not the user's.
     private(set) static var sending = false
@@ -20,9 +40,11 @@ enum Input {
         guard view.window != nil, width > 0, !Task.isCancelled else { return }
         let p = point(view, x: x, y: y, width: width)
         send(.mouseMoved, view, at: p)
-        guard case .click = kind else { return }
-        send(.leftMouseDown, view, at: p)
-        send(.leftMouseUp, view, at: p)
+        guard case .click(let press) = kind else { return }
+        for n in press.double ? [1, 2] : [1] {
+            send(press.right ? .rightMouseDown : .leftMouseDown, view, at: p, press.flags, count: n)
+            send(press.right ? .rightMouseUp : .leftMouseUp, view, at: p, press.flags, count: n)
+        }
     }
 
     /// The page's pixels → the window's.
@@ -31,29 +53,34 @@ enum Input {
         return view.convert(NSPoint(x: x * scale, y: y * scale), to: nil)
     }
 
-    static func send(_ type: NSEvent.EventType, _ view: WKWebView, at p: NSPoint) {
-        guard let window = view.window, let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                                                                   context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: type == .leftMouseDown || type == .leftMouseDragged ? 1 : 0) else { return }
+    static func send(_ type: NSEvent.EventType, _ view: WKWebView, at p: NSPoint, _ flags: NSEvent.ModifierFlags = [], count: Int = 1) {
+        let down = [.leftMouseDown, .leftMouseDragged, .rightMouseDown].contains(type), right = type == .rightMouseDown
+        guard let window = view.window, let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                                   context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : count, pressure: down ? 1 : 0) else { return }
         _ = buttons
-        (sending, held) = (true, e.pressure > 0)
-        defer { (sending, held) = (false, false) }
+        (sending, held) = (true, right ? 2 : down ? 1 : 0)
+        defer { (sending, held) = (false, 0) }
         switch type {
         case .leftMouseDown: view.mouseDown(with: e)
         case .leftMouseDragged: view.mouseDragged(with: e)
         case .leftMouseUp: view.mouseUp(with: e)
-        default: view.mouseMoved(with: e)
+        case .rightMouseDown: view.rightMouseDown(with: e)
+        case .rightMouseUp: view.rightMouseUp(with: e)
+        default: // `mouseMoved` of a web view hears only its own tracking area
+            let move = NSSelectorFromString("_simulateMouseMove:")
+            if view.responds(to: move) { view.perform(move, with: e) } else { view.mouseMoved(with: e) }
         }
     }
 
     /// WebKit doesn't take the pressed button from the event but asks the Mac about the user's own: pages would see a drag with no button down.
     /// So while one of these events is handed over, and only then, the answer is the agent's.
-    nonisolated(unsafe) private static var held = false
+    nonisolated(unsafe) private static var held = 0
     private static let buttons: Void = {
         let get = #selector(getter: NSEvent.pressedMouseButtons)
         guard let m = class_getClassMethod(NSEvent.self, get) else { return }
         typealias Get = @convention(c) (AnyClass, Selector) -> Int
         let own = unsafeBitCast(method_getImplementation(m), to: Get.self)
-        let mine: @convention(block) (AnyClass) -> Int = { held && Thread.isMainThread ? 1 : own($0, get) }
+        let mine: @convention(block) (AnyClass) -> Int = { held != 0 && Thread.isMainThread ? held : own($0, get) }
         method_setImplementation(m, imp_implementationWithBlock(mine))
     }()
 
@@ -259,15 +286,18 @@ extension Agent {
 
     /// Brings the control into view, checks nothing lies over it, and moves, clicks or drops there. false = it doesn't take what was dropped.
     @discardableResult static func point(_ t: Tab, _ kind: Input.Mouse, _ frame: Frame?, _ ref: String) async throws -> Bool {
-        var click = false
-        if case .click = kind { click = true }
+        var press: Input.Press?
+        if case .click(let p) = kind { press = p }
+        let click = press != nil
         guard let (x, y, width) = try await spot(t, frame, "return aim(find(ref), kind)", ["ref": ref, "kind": click ? "click" : "move"])?.top else {
+            guard press?.isPlain != false else { throw AgentError("there is nothing of it to point at") }
             if click { _ = try await page(t, "find(ref).click()", ["ref": ref], in: frame) } // nothing to point at (0 × 0, hidden input)
             return click
         }
         if case .drop(let files) = kind { return await Input.drop(files, t.webView, x: x, y: y, width: width) }
+        t.menuless = press?.right == true
         Input.mouse(kind, t.webView, x: x, y: y, width: width)
-        guard click else { return true }
+        guard click, press?.isPlain == true else { return true }
         // The event crosses to the page's process. If no click arrived there, it's safe to click by script instead.
         for _ in 0..<20 {
             if t.dialog != nil { return true }
@@ -277,5 +307,37 @@ extension Agent {
         }
         _ = try? await page(t, "find(ref).click()", ["ref": ref], in: frame)
         return true
+    }
+
+    // MARK: A point of the screenshot
+
+    /// The screenshot's width in pixels; its numbers are what `at` means.
+    static func shotWidth(_ t: Tab) -> Double { min(1280, t.webView.bounds.width) }
+
+    /// What lies at a point of the screenshot: the control there, or whatever is, in its frame, and the point in the page's pixels.
+    static func under(_ t: Tab, _ at: String) async throws -> (frame: Frame?, ref: String, x: Double, y: Double, width: Double) {
+        let n = at.split(whereSeparator: { $0 == "," || $0 == " " }).compactMap { Double($0) }
+        guard n.count == 2 else { throw AgentError("at: “x,y” in the pixels of the last screenshot") }
+        guard let width = try await page(t, "return innerWidth") as? Double, width > 0 else { throw AgentError("the page isn't ready") }
+        let k = width / shotWidth(t), (px, py) = (n[0] * k, n[1] * k)
+        var (x, y) = (px, py), frame: Frame?
+        while true {
+            guard let hit = try await page(t, "return under(x, y)", ["x": x, "y": y], in: frame) as? [String: Any] else { throw AgentError("there is nothing at \(at): look at a new screenshot") }
+            if let why = hit["refuse"] as? String { throw AgentError(why) }
+            if let ref = hit["ref"] as? String { return (frame, ref, px, py, width) }
+            guard let i = hit["index"] as? Int, let ix = hit["x"] as? Double, let iy = hit["y"] as? Double else { throw AgentError("there is nothing at \(at): look at a new screenshot") }
+            let path = (frame?.path ?? []) + [i]
+            guard let inner = await frames(t).first(where: { $0.path == path }) else { throw AgentError("what is at \(at) belongs to a site that is closed to agents: leave it to the user") }
+            (frame, x, y) = (inner, ix, iy)
+        }
+    }
+
+    /// Clicks the point itself, if what the user or the rules said yes to is still there.
+    static func point(_ t: Tab, at: String, _ ref: String, _ press: Input.Press) async throws -> Frame? {
+        let now = try await under(t, at)
+        guard now.ref == ref else { throw AgentError("The page changed under \(at). Look at a new screenshot.") }
+        t.menuless = press.right
+        Input.mouse(.click(press), t.webView, x: now.x, y: now.y, width: now.width)
+        return now.frame
     }
 }

@@ -75,6 +75,59 @@ import WebKit
         #expect(try await call("type", ["ref": "City", "text": "Rome"]).contains(#"value="Rome""#))
     }
 
+    @Test func hoverOpensMenus() async throws {
+        let (t, call) = try await open("""
+            <style>.m .s{display:none}.m:hover .s{display:block}</style><div class=m tabindex=0>Products<div class=s><button onclick="r.textContent='went'">Inner</button></div></div>
+            <button onmouseover="r.textContent='over '+event.isTrusted">Point</button><p id=r></p>
+            """)
+        #expect(try await call("hover", ["ref": "Products"]).contains(#"button "Inner""#))
+        #expect(try await call("click", ["ref": "Inner"]).contains("went"))
+        #expect(try await call("hover", ["ref": "Point"]).contains("over true"))
+        #expect(t.webView.window?.isKeyWindow == false) // only for the moment WebKit asked
+    }
+
+    @Test func otherClicks() async throws {
+        let (t, call) = try await open("""
+            <body style="margin:0"><canvas id=c width=300 height=100 style="display:block" onclick="r.textContent='drawn '+event.offsetX+','+event.offsetY"></canvas>
+            <button ondblclick="r.textContent='double'">Twice</button><button oncontextmenu="event.preventDefault();r.textContent='menu '+event.buttons">Context</button><p>Plain words</p>
+            <button onclick="r.textContent='shift '+event.shiftKey+' alt '+event.altKey">Keys</button><input type=file style="position:absolute;left:400px;top:0;width:200px;height:40px">
+            <button style="position:absolute;left:700px;top:0;width:100px;height:40px" onclick="r.textContent='by its place'">Placed</button><button style="position:absolute;left:900px;top:0;width:100px;height:40px">Buy now</button>
+            <iframe style="position:absolute;left:400px;top:100px;border:5px solid;padding:3px" srcdoc="<body style='margin:0'><button style='width:100px;height:40px' onclick='this.textContent=&quot;inner pressed&quot;'>In</button>"></iframe><p id=r></p>
+            """)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await call("click", ["ref": "Twice", "how": "double"]).contains("double"))
+        #expect(try await call("click", ["ref": "Context", "how": "right"]).contains("menu"))
+        #expect(try await call("click", ["ref": "Keys", "how": "shift+alt"]).contains("shift true alt true"))
+        await #expect(throws: AgentError.self) { try await call("click", ["ref": "Keys", "how": "gently"]) }
+        await #expect(throws: AgentError.self) { try await call("click", [:]) }
+        // A picture's pixels are the numbers `at` takes.
+        let jpeg = try #require(try await Agent.gated("screenshot", ["tab": t.num]).1), shot = try #require(NSBitmapImageRep(data: jpeg))
+        #expect(shot.pixelsWide == Int(Agent.shotWidth(t)))
+        #expect(try await call("click", ["at": "750,20"]).contains("by its place"))
+        #expect(try await call("click", ["at": "428,128"]).contains("inner pressed"))
+        await #expect(throws: AgentError.self) { try await call("click", ["at": "500,20"]) } // a file chooser
+        await #expect(throws: AgentError.self) { try await call("click", ["at": "950,20"]) } // paying, by its place too
+        await #expect(throws: AgentError.self) { try await call("click", ["at": "here"]) }
+        // Nobody can tell what a drawing's buttons do: asked, and judged by where the page is.
+        #expect(try await asks(t, "click", ["at": "120,60", "ref": Agent.under(t, "120,60").ref])?.kind == "drawing")
+        #expect(try await Agent.run("click", ["at": "120,60", "ref": Agent.under(t, "120,60").ref, "tab": t.num]).0.contains("drawn 120,60"))
+    }
+
+    @Test func aLinkInATabOfItsOwn() async throws {
+        let (t, call) = try await open("<a href='data:text/plain,there'>Local</a> <a href='http://127.0.0.1:9/x'>Away</a>")
+        let before = b.tabs.count, front = b.selectedID
+        #expect(try await call("click", ["ref": "Away", "how": "cmd+shift"]).contains("It opened tab"))
+        #expect(b.tabs.count == before + 1 && b.selectedID == front && b.agentTabs.contains { $0.openedBy == t.num })
+        #expect(try await call("click", ["ref": "Local", "how": "right"]).contains("no menu of its own"))
+    }
+
+    @Test func ticksAreFoundAtOnce() async throws {
+        let (_, call) = try await open("<label><input type=radio name=p>Small</label><label><input type=radio name=p>Large</label><label><input type=checkbox>Terms</label>")
+        let start = Date.now
+        #expect(try await call("fill", ["fields": ["Large": true, "Terms": true]]).contains(#"radio "Large" checked"#))
+        #expect(Date.now.timeIntervalSince(start) < 1.5)
+    }
+
     @Test func questionsThePageAsks() async throws {
         let (t, call) = try await open("""
             <button onclick="r.textContent='answer '+confirm('Leave without saving?')">Leave</button>

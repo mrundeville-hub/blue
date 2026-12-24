@@ -169,7 +169,7 @@ import WebKit
         t.playPause()
         #expect(try await until { await js(t, "loud.paused") == "false" })
         // An agent's click isn't the user's.
-        Input.mouse(.click, t.webView, x: 200, y: 150, width: t.webView.bounds.width)
+        Input.mouse(.click(), t.webView, x: 200, y: 150, width: t.webView.bounds.width)
         #expect(t.clicked == nil && t.touched == nil)
         // The user's lets later sounds in (a chat's ping), and the next page of the same site start.
         press(t, 200, 150)
@@ -282,7 +282,7 @@ import WebKit
         #expect(try await until { t.notes.contains { $0.contains("mailto") } })
         // Nor an agent's click in the user's own tab.
         t.agent = false
-        Input.mouse(.click, t.webView, x: 10, y: 10, width: t.webView.bounds.width)
+        Input.mouse(.click(), t.webView, x: 10, y: 10, width: t.webView.bounds.width)
         try await Task.sleep(for: .milliseconds(400))
         #expect(opened.count == 6)
     }
