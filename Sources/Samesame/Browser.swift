@@ -928,6 +928,8 @@ final class Browser {
     /// The tab whose Site Controls are open, and the one showing its QR code.
     var sitePanel: Tab.ID?
     var qrTab: Tab.ID?
+    /// The tab whose star was clicked (BookmarkPanel.swift).
+    var keeping: Tab.ID?
     /// Text waiting for the chat's input field ("Create with AI…").
     var chatDraft: String?
     var settingsSection: SettingsView.Section?

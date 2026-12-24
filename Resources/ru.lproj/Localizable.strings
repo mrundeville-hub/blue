@@ -1271,6 +1271,10 @@
 "Pages you open are kept here, only on this Mac." = "Здесь будут страницы, которые вы открывали. Только на этом Mac.";
 "Tabs you haven't opened for a while come here." = "Сюда уходят вкладки, которые вы давно не открывали.";
 "Bookmark" = "В закладки";
+"Keep this page in" = "Сохранить страницу в";
+"This page is kept in" = "Страница сохранена в";
+"Kept in “%@”" = "Сохранено в «%@»";
+"Remove Bookmark" = "Удалить закладку";
 "%@ wants to share your screen" = "%@ хочет показать ваш экран";
 "location" = "геопозиция";
 "Leave" = "Уйти";

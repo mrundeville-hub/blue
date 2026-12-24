@@ -426,7 +426,8 @@ struct Pane: View {
                     if revealBar {
                         AddressBar(tab: tab, split: split)
                             .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-                            .onHover { if !$0 { withAnimation(.snappy) { revealBar = false } } }
+                            .onHover { if !$0, browser.keeping == nil { withAnimation(.snappy) { revealBar = false } } }
+                            .onChange(of: browser.keeping) { if browser.keeping == nil { withAnimation(.snappy) { revealBar = false } } }
                             .transition(.move(edge: .top).combined(with: .opacity))
                     } else {
                         Color.clear.frame(height: 6).contentShape(.rect)
@@ -925,11 +926,11 @@ struct AddressBar: View {
         let fg = dark ? Color.white : Color.black
         let (sub, site) = tab.isInternal ? ("", tab.displayTitle) : Self.parts(tab.url)
         let _ = browser.siteVersion
-        let dev = !tab.isInternal && SiteControls.has(.developer, tab.url)
+        let dev = !tab.isInternal && SiteControls.has(.developer, tab.url), keeping = browser.keeping == tab.id, lit = hoverURL || keeping // the star's panel hangs on it
         ZStack {
-            // Centered site name. Hover reveals a pill with copy-link and favorite buttons.
+            // Centered site name. Hover reveals a pill with copy-link and bookmark buttons.
             HStack(spacing: 2) {
-                if hoverURL {
+                if lit {
                     HoverIcon(symbol: "link", fg: fg, help: L("Copy link")) { copyLink() }
                 }
                 HStack(spacing: 4) {
@@ -949,16 +950,17 @@ struct AddressBar: View {
                     browser.selectedID = tab.id
                     browser.commandBar = .edit
                 }
-                if hoverURL {
-                    HoverIcon(symbol: tab.kind == .favorite ? "star-fill" : "star", fg: fg,
-                              help: tab.kind == .favorite ? L("Remove from Favorites") : L("Add to Favorites")) {
-                        browser.setKind(tab, tab.kind == .favorite ? .today : .favorite)
-                    }
+                if lit {
+                    HoverIcon(symbol: browser.bookmarked(tab) != nil ? "star-fill" : "star", fg: fg, help: L("Bookmark")) { browser.keeping = keeping ? nil : tab.id }
+                        .popover(isPresented: Binding(get: { keeping }, set: { if !$0, keeping { browser.keeping = nil } }), arrowEdge: .bottom) {
+                            BookmarkPanel(tab: tab) { browser.keeping = nil }.appScheme()
+                                .onDisappear { if browser.keeping == tab.id { browser.keeping = nil } } // another tab was opened
+                        }
                 }
             }
             .padding(3)
             .frame(height: 28)
-            .background(fg.opacity(hoverURL ? 0.06 : 0), in: .rect(cornerRadius: 8))
+            .background(fg.opacity(lit ? 0.06 : 0), in: .rect(cornerRadius: 8))
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hoverURL = h } }
             .padding(.leading, 120).padding(.trailing, dev ? 220 : 120)
 
