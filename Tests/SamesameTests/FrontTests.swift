@@ -38,6 +38,36 @@ import WebKit
         #expect(try await until { b.tabs.isEmpty })
     }
 
+    /// The browser is darker behind a little window for as long as that one has the keys.
+    @Test func littleWindowsDimTheBrowser() async throws {
+        defer { Little.all.forEach { $0.window.close() } }
+        let first = Little(nil, b), second = Little(nil, b), told = Notification(name: NSWindow.didBecomeKeyNotification)
+        first.windowDidBecomeKey(told)
+        #expect(b.store.littleInFront)
+        first.windowDidResignKey(told) // back in the browser, with the little one still open
+        #expect(!b.store.littleInFront)
+        second.windowDidBecomeKey(told)
+        second.window.close()
+        first.window.close()
+        #expect(!b.store.littleInFront && Little.all.isEmpty)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SNAP"] != nil)) func littleLook() async throws {
+        let (t, _) = try await open("<body style='font:16px sans-serif'><h1>A page</h1><p>Words of a page under the card.</p>"), other = Samesame.Tab(url: nil)
+        t.agent = false
+        b.selectedID = t.id
+        other.url = URL(string: "https://en.example.org/wiki/Blue")
+        for dark in [false, true] {
+            b.peek = other
+            try await snap("peek-\(dark ? "dark" : "light")", CGSize(width: 1000, height: 600), dark: dark, BrowserView())
+            b.peek = nil
+            b.store.littleInFront = true
+            try await snap("behind-\(dark ? "dark" : "light")", CGSize(width: 1000, height: 600), dark: dark, BrowserView())
+            b.store.littleInFront = false
+            try await snap("little-\(dark ? "dark" : "light")", CGSize(width: 760, height: 300), dark: dark, LittleView(tab: other, move: { _ in }) {})
+        }
+    }
+
     /// A little window with unsaved text asks before it closes, and stays if told so.
     @Test func littleWindowsAskAboutText() async throws {
         defer { NSAlert.answer = nil }

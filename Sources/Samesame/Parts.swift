@@ -70,6 +70,23 @@ extension View {
     func hoverRow() -> some View { modifier(HoverRow()) }
 }
 
+/// A button of a window over the browser: a peek's, a little window's.
+struct RoundButton: View {
+    let icon: String, help: String
+    var side: CGFloat = 34
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Icon(icon, size: side * 0.47).foregroundStyle(Color.primary).frame(width: side, height: side)
+                .background(Color.primary.opacity(hover ? 0.1 : 0), in: .circle).background(.background, in: .circle) // no glass: it washes a small icon out
+                .shadow(color: .black.opacity(0.2), radius: 3, y: 1).contentShape(.circle)
+        }
+        .buttonStyle(.plain).onHover { hover = $0 }.tip(help)
+    }
+}
+
 struct SearchField: View {
     let prompt: LocalizedStringKey
     @Binding var text: String

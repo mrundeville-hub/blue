@@ -16,6 +16,8 @@ final class Store {
     var tabs: [Tab] = [] { didSet { if sharesScreen { lookWhoShares() } } }
     /// Something private in the window is out of sight (Concealed.swift): the user's own switch, and a page that shares the screen.
     var hidesByHand = false
+    /// A little window has the keys: the browser is a little darker behind it.
+    var littleInFront = false
     var sharesScreen = false
     var folders: [Folder] = []
     var profiles: [Profile] = []

@@ -277,6 +277,8 @@ struct BrowserView: View {
             }
         }
         .animation(.snappy, value: browser.peek?.id)
+        .overlay { Color.black.opacity(browser.store.littleInFront ? 0.25 : 0).allowsHitTesting(false) } // behind a little window
+        .animation(.easeOut(duration: 0.15), value: browser.store.littleInFront)
         .overlay { if browser.commandBar != nil, browser.selected != nil { CommandBar() } } // without a tab the start page has the field
         .overlay(alignment: .bottom) {
             if let toast = browser.toast {
@@ -457,22 +459,20 @@ struct PeekView: View {
         ZStack {
             Color.black.opacity(0.25).onTapGesture { browser.peek = nil }
             VStack(spacing: 0) {
-                HStack {
-                    Button { browser.peek = nil } label: { Icon("x") }.tip(L("Close (Esc)"))
-                    Spacer()
-                    Text(tab.url?.host() ?? "").font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                    Spacer()
-                    Button { browser.expandPeek() } label: { Icon("arrows-out-simple") }
-                        .tip(L("Open as Tab"))
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 12).frame(height: 34)
+                Text(tab.url?.host() ?? "").font(.callout).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 12).frame(height: 30)
                 WebViewHost(webView: tab.webView)
                     .clipShape(.rect(cornerRadius: 8))
                     .padding([.horizontal, .bottom], 6)
             }
             .background(.regularMaterial, in: .rect(cornerRadius: 14))
             .shadow(color: .black.opacity(0.3), radius: 30)
+            .overlay(alignment: .topTrailing) { // beside the card
+                VStack(spacing: 8) {
+                    RoundButton(icon: "x", help: L("Close (Esc)")) { browser.peek = nil }
+                    RoundButton(icon: "arrows-out-simple", help: L("Open as Tab")) { browser.expandPeek() }
+                }
+                .offset(x: 46)
+            }
             .padding(.horizontal, 70).padding(.vertical, 40)
         }
     }

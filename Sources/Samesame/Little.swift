@@ -58,8 +58,12 @@ final class Little: NSObject, NSWindowDelegate {
         return false
     }
 
+    func windowDidBecomeKey(_ notification: Notification) { browser.store.littleInFront = true }
+    func windowDidResignKey(_ notification: Notification) { browser.store.littleInFront = false }
+
     func windowWillClose(_ notification: Notification) {
         Self.all.removeAll { $0 === self }
+        if Self.all.isEmpty { browser.store.littleInFront = false }
         browser.capture?.close()
         guard !browser.tabs.contains(where: { $0 === tab }) else { return } // it goes on as a tab
         if ReadAloud.shared.tab === tab { ReadAloud.shared.stop() }
@@ -86,16 +90,17 @@ struct LittleView: View {
                     .focused($focused)
                     .onSubmit { if !text.isEmpty { tab.load(Browser.url(from: text)); focused = false } }
                 LittleProfile(tab: tab, move: move)
-                Button {
-                    browser.add(tab, select: true)
-                    close()
-                } label: { Icon("arrows-out-simple") }
-                .tip(L("Open in Blue"))
-                .buttonStyle(.plain).foregroundStyle(.secondary)
-                .disabled(tab.url == nil)
+                HStack(spacing: 6) {
+                    RoundButton(icon: "arrows-out-simple", help: L("Open in Blue"), side: 24) {
+                        browser.add(tab, select: true)
+                        close()
+                    }
+                    .disabled(tab.url == nil)
+                    RoundButton(icon: "x", help: L("Close"), side: 24) { browser.window?.performClose(nil) } // asks about unsaved text, as the red one does
+                }
             }
-            .padding(.leading, 78).padding(.trailing, 12)
-            .frame(height: 30)
+            .padding(.leading, 78).padding(.trailing, 8)
+            .frame(height: 32)
             WebViewHost(webView: tab.webView)
                 .overlay { if let c = browser.capture { CaptureOverlay(capture: c) } }
                 .overlay(alignment: .topTrailing) { if browser.findOpen { FindBar(tab: tab) } }
