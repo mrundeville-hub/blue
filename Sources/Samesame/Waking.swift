@@ -79,6 +79,15 @@ extension Tab {
 }
 
 extension Browser {
+    /// Sites that never sleep are there from the start: one that isn't loaded can't notify of anything.
+    func wakeKept() {
+        for t in tabs where !t.isLoaded && !t.agent && Prefs.keepsAwake(t.url?.host()) {
+            t.browser = self
+            t.loadIfNeeded()
+            if t.isLoaded, let size = selected.flatMap({ $0.isLoaded ? $0.webView.bounds.size : nil }) { t.webView.setFrameSize(size) }
+        }
+    }
+
     /// The pointer came to a tab in the sidebar, or left it.
     func pointing(at tab: Tab, _ on: Bool) {
         waking?.cancel()

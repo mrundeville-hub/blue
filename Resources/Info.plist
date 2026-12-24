@@ -15,6 +15,7 @@
 <key>NSHighResolutionCapable</key><true/>
 <key>NSCameraUsageDescription</key><string>Websites you allow can use the camera, e.g. for video calls. Blue itself reads QR codes with it when you ask it to.</string>
 <key>NSMicrophoneUsageDescription</key><string>Websites you allow can use the microphone, e.g. for calls and voice input.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Blue shows your next meeting on the calendar in your favorites. It never changes or sends anything.</string>
 <key>NSLocationUsageDescription</key><string>Websites you allow can see where you are, e.g. for maps and delivery.</string>
 <key>NSLocationWhenInUseUsageDescription</key><string>Websites you allow can see where you are, e.g. for maps and delivery.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>

@@ -1046,6 +1046,7 @@ final class Browser {
                 self?.tidyTasks()
                 ChatHistory.tidy()
                 self?.refreshFeeds()
+                if let self { Glance.shared.look(self) }
                 if let front = self?.store.front { Routines.runDue(front); Watching.runDue(front) }
             }
         }
@@ -1059,6 +1060,11 @@ final class Browser {
         }
         pressure.resume()
         memoryPressure = pressure
+        Task { // the first page comes first
+            try? await Task.sleep(for: .seconds(3))
+            wakeKept()
+            Glance.shared.look(self)
+        }
         // Launch decodes history and builds the UI; return what that freed once it settles.
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { malloc_zone_pressure_relief(nil, 0) }
     }

@@ -143,8 +143,10 @@ struct NavRow: View {
 struct FavoritesGrid: View {
     @Environment(Browser.self) private var browser
     @AppStorage("favoriteColumns") private var columns = 4
+    @AppStorage(Glance.key) private var glance = false
 
     var body: some View {
+        let _ = glance // cards come and go with the switch
         let favorites = browser.favorites
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: columns), spacing: 9) {
             ForEach(favorites) { tab in
@@ -153,6 +155,7 @@ struct FavoritesGrid: View {
                     .frame(maxWidth: .infinity).frame(height: 34)
                     .sidebarChip(active: browser.isActive(tab), idle: 0.35)
                     .overlay(alignment: .topTrailing) { RecordingMark(tab: tab, size: 11).padding(3) }
+                    .overlay { GlanceMark(tab: tab) }
                     .overlay(alignment: .bottomTrailing) {
                         if partner != nil {
                             Icon("square-split-horizontal", size: 10).foregroundStyle(.secondary).padding(4)
@@ -161,6 +164,7 @@ struct FavoritesGrid: View {
                     .contentShape(.rect)
                     .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
                     .onHover { browser.pointing(at: tab, $0) }
+                    .glances(tab)
                     .onTapGesture { browser.click(tab) }
                     .contextMenu { TabMenu(tab: tab) }
                     .draggable(tab.id.uuidString)
@@ -593,11 +597,13 @@ struct TabPreview: ViewModifier {
             .onHover { overTab = $0; update() }
             .popover(isPresented: $shown, arrowEdge: edge) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(tab.displayTitle).font(.system(size: 14, weight: .medium)).lineLimit(2)
-                    HStack(spacing: 6) {
-                        Favicon(tab: tab)
-                        Text(tab.url.map { AddressBar.parts($0) }.map { $0.0 + $0.1 } ?? "")
-                            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    if let kind = Glance.kind(tab) { GlanceCard(tab: tab, kind: kind) } else {
+                        Text(tab.displayTitle).font(.system(size: 14, weight: .medium)).lineLimit(2)
+                        HStack(spacing: 6) {
+                            Favicon(tab: tab)
+                            Text(tab.url.map { AddressBar.parts($0) }.map { $0.0 + $0.1 } ?? "")
+                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
                     if tab.hasMedia || tab.isPlaying || tab.pausedByUs { MediaRow(tab: tab) }
                 }
@@ -641,4 +647,7 @@ private struct MediaRow: View {
 
 extension View {
     func tabPreview(_ tab: Tab, edge: Edge = .trailing) -> some View { modifier(TabPreview(tab: tab, edge: edge)) }
+
+    /// Of the favorites only those that have something to say get a card.
+    @ViewBuilder func glances(_ tab: Tab) -> some View { if Glance.kind(tab) == nil { self } else { tabPreview(tab, edge: .bottom) } }
 }

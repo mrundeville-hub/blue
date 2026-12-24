@@ -71,6 +71,9 @@ extension Tab {
 
     /// "(3) Home": how many the page says are unread.
     nonisolated static func unread(in title: String) -> Int? { title.firstMatch(of: #/^[(\[](\d{1,4})\+?[)\]] /#).flatMap { Int($0.1) }.flatMap { $0 > 0 ? $0 : nil } }
+
+    /// Slack doesn't count: "* general" has something unread, "! general" something for you. Elsewhere a star is a file that isn't saved.
+    nonisolated static func slackUnread(_ title: String, _ url: URL?) -> Bool { url?.host() == "app.slack.com" && (title.hasPrefix("* ") || title.hasPrefix("! ")) }
 }
 
 extension Favicon {
@@ -79,8 +82,12 @@ extension Favicon {
     /// A dot for a tab with no name beside it, when the page's title counts something unread and its icon doesn't show it.
     func unread(_ tab: Tab?) -> some View {
         overlay(alignment: .topTrailing) {
-            if let tab, tab.isLoaded, tab.icon?.changed != true, let n = Tab.unread(in: tab.title) {
-                Circle().fill(.red).frame(width: 7, height: 7).overlay { Circle().stroke(.white, lineWidth: 1) }.offset(x: 3, y: -3).accessibilityLabel("\(n) unread")
+            if let tab, tab.isLoaded, tab.icon?.changed != true {
+                let n = Tab.unread(in: tab.title)
+                if n != nil || Tab.slackUnread(tab.title, tab.url) {
+                    Circle().fill(.red).frame(width: 7, height: 7).overlay { Circle().stroke(.white, lineWidth: 1) }.offset(x: 3, y: -3)
+                        .accessibilityLabel(n.map { L("\($0) unread") } ?? L("Unread"))
+                }
             }
         }
     }

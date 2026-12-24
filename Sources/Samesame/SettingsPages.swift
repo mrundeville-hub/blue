@@ -376,6 +376,7 @@ struct TabsSettings: View {
     @AppStorage(Prefs.agentTabMinutes) private var agentTabs = 60
     @AppStorage("autoPiP") private var autoPiP = true
     @AppStorage(Prefs.mediaPlayer) private var player = false
+    @AppStorage(Glance.key) private var glance = false
     @AppStorage(Prefs.energySaver) private var saver = "off"
     @State private var awake = UserDefaults.standard.stringArray(forKey: Prefs.keepAwake) ?? []
     @State private var newHost = ""
@@ -426,6 +427,8 @@ struct TabsSettings: View {
             Section {
                 Toggle(isOn: $autoPiP) { Named(L("Picture in Picture by itself"), L("A playing video floats when you leave its tab.")) }
                 Toggle(isOn: $player) { Named(L("Media player in the sidebar"), L("For what plays in other tabs.")) }
+                Toggle(isOn: $glance) { Named(L("Calendar and Gmail in favorites"), L("The calendar's icon counts down to the next meeting, Gmail's has a dot for new mail. Rest the pointer on one to see the day or the letters.")) }
+                    .onChange(of: glance) { if glance, let browser = Agent.browser { Glance.shared.look(browser) } }
             }
             Section {
                 Picker(selection: $saver) {
@@ -467,6 +470,7 @@ struct TabsSettings: View {
     private func setAwake(_ hosts: [String]) {
         awake = hosts
         UserDefaults.standard.set(hosts, forKey: Prefs.keepAwake)
+        Agent.browser?.wakeKept()
     }
 }
 
