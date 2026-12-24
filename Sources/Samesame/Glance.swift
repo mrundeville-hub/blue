@@ -57,12 +57,9 @@ final class Glance {
             .flatMap { URL(string: $0.0.replacingOccurrences(of: "&amp;", with: "&")) }
     }
 
-    /// What stands on the calendar's icon: within the hour before a meeting, and as it begins.
-    nonisolated static func badge(_ meetings: [Meeting], _ now: Date) -> String? {
-        meetings.first { $0.start.timeIntervalSince(now) > -300 && $0.end > now }.flatMap { m in
-            let left = m.minutes(now)
-            return left > 60 ? nil : left > 0 ? L("\(left)m") : L("Now")
-        }
+    /// The number on the calendar's tile: minutes to a meeting within the hour, 0 as it begins.
+    nonisolated static func left(_ meetings: [Meeting], _ now: Date) -> Int? {
+        meetings.first { $0.start.timeIntervalSince(now) > -300 && $0.end > now }.flatMap { $0.minutes(now) > 60 ? nil : max(0, $0.minutes(now)) }
     }
 
     // MARK: Letters
@@ -121,26 +118,6 @@ final class Glance {
         if live.contains(where: { $0.1 == .calendar }) { readMeetings() }
         guard !EnergySaver.active else { return }
         for (tab, kind) in live where kind == .mail { Task { await readMail(tab, after: 290) } }
-    }
-}
-
-// MARK: On the icon
-
-/// "12m" on a calendar, a dot on mail.
-struct GlanceMark: View {
-    @Environment(Browser.self) private var browser
-    @AppStorage(Glance.key) private var on = false
-    let tab: Tab
-
-    var body: some View {
-        if on, !browser.hides(tab) {
-            if Glance.kind(tab) == .calendar, let badge = Glance.badge(Glance.shared.meetings, Glance.shared.now) {
-                Text(badge).font(.system(size: 9, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
-                    .padding(.horizontal, 4).frame(height: 13).background(.red, in: .capsule).offset(x: 13, y: 11)
-            } else if Glance.shared.isNews(tab), !browser.isShown(tab) {
-                Circle().fill(.red).frame(width: 7, height: 7).overlay { Circle().stroke(.white, lineWidth: 1) }.offset(x: 9, y: -9).accessibilityLabel("New mail")
-            }
-        }
     }
 }
 

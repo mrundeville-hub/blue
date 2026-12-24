@@ -81,7 +81,7 @@ private struct TopTab: View {
     var body: some View {
         let active = browser.isActive(tab), partner = browser.rowPartner(tab)
         HStack(spacing: 6) {
-            Favicon(tab: tab).unread(width == nil ? tab : nil).overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
+            (width == nil ? Favicon(marked: tab, browser) : Favicon(tab: tab)).overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
             if let partner { Favicon(tab: partner) }
             if width != nil {
                 if tab.isPrivate { Icon("eye-slash", size: 12).foregroundStyle(.secondary) }
@@ -99,7 +99,8 @@ private struct TopTab: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 8).frame(width: width, height: 28)
         .sidebarChip(active: active, idle: hover || width == nil ? 0.35 : 0)
-        .overlay(alignment: .topTrailing) { if width == nil { RecordingMark(tab: partner?.isRecording == true ? partner! : tab, size: 10).padding(2) } }
+        .overlay(alignment: .topLeading) { if width == nil { RecordingMark(tab: partner?.isRecording == true ? partner! : tab, size: 10).padding(2) } }
+        .overlay(alignment: .topTrailing) { if width == nil { TileMark(tab: tab) } }
         .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
         .contentShape(.rect)
         .onHover { hover = $0; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }

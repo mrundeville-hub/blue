@@ -79,16 +79,33 @@ extension Tab {
 extension Favicon {
     init(tab: Tab, size: CGFloat = 16) { self.init(url: tab.faviconURL, ephemeral: tab.isPrivate, size: size, live: tab.shownIcon) }
 
-    /// A dot for a tab with no name beside it, when the page's title counts something unread and its icon doesn't show it.
-    func unread(_ tab: Tab?) -> some View {
-        overlay(alignment: .topTrailing) {
-            if let tab, tab.isLoaded, tab.icon?.changed != true {
-                let n = Tab.unread(in: tab.title)
-                if n != nil || Tab.slackUnread(tab.title, tab.url) {
-                    Circle().fill(.red).frame(width: 7, height: 7).overlay { Circle().stroke(.white, lineWidth: 1) }.offset(x: 3, y: -3)
-                        .accessibilityLabel(n.map { L("\($0) unread") } ?? L("Unread"))
-                }
-            }
+    /// On a tile with a mark of its own the site's icon stays plain, or there would be two.
+    init(marked tab: Tab, _ browser: Browser, size: CGFloat = 16) {
+        self.init(url: tab.faviconURL, ephemeral: tab.isPrivate, size: size, live: browser.hasNews(tab) ? tab.icon?.first.icon : tab.shownIcon)
+    }
+}
+
+extension Browser {
+    /// Its title says something is unread, or the site notified since the tab was last open.
+    func hasNews(_ tab: Tab) -> Bool {
+        tab.isLoaded && (Tab.unread(in: tab.title) != nil || Tab.slackUnread(tab.title, tab.url)) || !isShown(tab) && (tab.notified > tab.lastActive || Glance.shared.isNews(tab))
+    }
+}
+
+/// On the corner of the tile of a tab without a name: a red circle, with the minutes in it when a meeting is near.
+struct TileMark: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    /// How far it can stand out of the tile.
+    static let over: CGFloat = 6
+    private static let red = Color(red: 1, green: 0.22, blue: 0.2)
+
+    var body: some View {
+        if browser.hides(tab) {} else if Glance.kind(tab) == .calendar, let left = Glance.left(Glance.shared.meetings, Glance.shared.now) {
+            Text(verbatim: "\(left)").font(.system(size: 11, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(.white)
+                .frame(width: 19, height: 19).background(Self.red, in: .circle).offset(x: Self.over, y: -Self.over).accessibilityLabel(L("In \(left) min"))
+        } else if browser.hasNews(tab) {
+            Circle().fill(Self.red).frame(width: 11, height: 11).offset(x: 3, y: -3).accessibilityLabel("Unread")
         }
     }
 }

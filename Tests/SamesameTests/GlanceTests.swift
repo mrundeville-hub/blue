@@ -17,9 +17,9 @@ import Testing
 
 @Test func theNextMeeting() {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
-    func badge(_ minutes: Double...) -> String? { Glance.badge(minutes.map { .init(id: "\($0)", title: "", start: now + $0 * 60, end: now + $0 * 60 + 1800) }, now) }
-    #expect(badge(11.5) == "12m" && badge(60) == "60m" && badge(61) == nil && badge() == nil)
-    #expect(badge(-2) == "Now" && badge(-10, 20) == "20m") // well under way: the one after it
+    func left(_ minutes: Double...) -> Int? { Glance.left(minutes.map { .init(id: "\($0)", title: "", start: now + $0 * 60, end: now + $0 * 60 + 1800) }, now) }
+    #expect(left(11.5) == 12 && left(60) == 60 && left(61) == nil && left() == nil)
+    #expect(left(-2) == 0 && left(-10, 20) == 20) // well under way: the one after it
     #expect(Glance.call(in: "Room 4\nJoin with Google Meet: https://meet.google.com/abc-defg-hij\nOr dial")?.absoluteString == "https://meet.google.com/abc-defg-hij")
     #expect(Glance.call(in: "<a href=\"https://us02web.zoom.us/j/123?pwd=x&amp;a=1\">")?.absoluteString == "https://us02web.zoom.us/j/123?pwd=x&a=1")
     #expect(Glance.call(in: "https://meet.google.com.evil.example/abc https://example.com/zoom.us/j/1") == nil)
@@ -53,5 +53,20 @@ import Testing
         #expect(Glance.kind(tab("https://mail.google.com/mail/", .today)) == nil && Glance.inbox(tab("https://mail.google.com/mail/")) == "https://mail.google.com/mail/u/0/")
         UserDefaults.standard.set(false, forKey: Glance.key)
         #expect(Glance.kind(mail) == nil)
+    }
+
+    @Test func aNotificationMarksTheTileUntilItIsOpened() {
+        let b = Browser(persist: false)
+        let chat = Samesame.Tab(url: URL(string: "https://chat.example/"), lazy: true), other = Samesame.Tab(url: URL(string: "https://other.example/"), lazy: true)
+        b.tabs = [chat, other]
+        b.selectedID = other.id
+        #expect(!b.hasNews(chat))
+        chat.notified = .now + 1
+        #expect(b.hasNews(chat) && !b.hasNews(other))
+        chat.notified = .now
+        b.selectedID = chat.id
+        #expect(!b.hasNews(chat))
+        b.selectedID = other.id
+        #expect(!b.hasNews(chat)) // seen
     }
 }

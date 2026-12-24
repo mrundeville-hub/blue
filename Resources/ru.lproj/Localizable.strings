@@ -1395,7 +1395,6 @@
 "Ready" = "Готово";
 "Set Up…" = "Настроить…";
 "Skip" = "Пропустить";
-"%lld unread" = "Непрочитанных: %lld";
 "Ask “%@”" = "Спросить: «%@»";
 "Private tab: search or enter URL" = "Приватная вкладка: запрос или адрес";
 "Search, enter URL or ask" = "Запрос, адрес или вопрос";
@@ -1589,7 +1588,6 @@
 "What's New" = "Что нового";
 "What's new in Blue %@" = "Что нового в Blue %@";
 "On GitHub" = "На GitHub";
-"%lldm" = "%lld м";
 "Accounts…" = "Учётные записи…";
 "Allow Calendar" = "Разрешить календарь";
 "Calendar and Gmail in favorites" = "Календарь и Gmail в избранном";

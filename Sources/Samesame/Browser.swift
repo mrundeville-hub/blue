@@ -41,6 +41,8 @@ final class Tab: NSObject, Identifiable {
     var title: String
     var url: URL?
     var lastActive = Date.now
+    /// When its site last notified while nobody looked at it.
+    var notified = Date.distantPast
     var isLoaded = false
     var isLoading = false
     var progress = 0.0

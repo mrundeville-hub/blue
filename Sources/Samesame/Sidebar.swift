@@ -65,7 +65,9 @@ struct Sidebar: View {
                     Color.clear.frame(height: 40).dropTabs { browser.move($0, before: nil, kind: .today) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabsEnd = $0 + 48 - 44 } // NavRow above, the drop zone below
+                .padding([.top, .trailing], TileMark.over)
             }
+            .padding([.top, .trailing], -TileMark.over) // room for the marks that stand out of the tiles: a list cuts at its edges
             .background { FollowTab(scroll: scroll) }
             }
 
@@ -151,11 +153,11 @@ struct FavoritesGrid: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: columns), spacing: 9) {
             ForEach(favorites) { tab in
                 let partner = browser.partner(of: tab)
-                Favicon(tab: tab, size: 18).unread(tab)
+                Favicon(marked: tab, browser, size: 18)
                     .frame(maxWidth: .infinity).frame(height: 34)
                     .sidebarChip(active: browser.isActive(tab), idle: 0.35)
-                    .overlay(alignment: .topTrailing) { RecordingMark(tab: tab, size: 11).padding(3) }
-                    .overlay { GlanceMark(tab: tab) }
+                    .overlay(alignment: .topLeading) { RecordingMark(tab: tab, size: 11).padding(3) }
+                    .overlay(alignment: .topTrailing) { TileMark(tab: tab) }
                     .overlay(alignment: .bottomTrailing) {
                         if partner != nil {
                             Icon("square-split-horizontal", size: 10).foregroundStyle(.secondary).padding(4)
