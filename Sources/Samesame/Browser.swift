@@ -170,7 +170,14 @@ final class Tab: NSObject, Identifiable {
     }
 
     /// Where a sleeping tab was: its pages back and forward, and how far each was scrolled.
-    @ObservationIgnored private var asleep: Any?
+    @ObservationIgnored private(set) var asleep: Any?
+    /// Waking.swift: what it was woken from, the page's picture, whether one is being taken, and whether it is awake before it was opened.
+    @ObservationIgnored private var slept: Any?
+    @ObservationIgnored var picture: Data?
+    @ObservationIgnored var dozing = false
+    @ObservationIgnored var ahead = false
+    /// Lies over the page until it has drawn itself.
+    var cover: CGImage?
     /// WebKit's number for the middle mouse button.
     static let middle = 4
 
@@ -267,9 +274,17 @@ final class Tab: NSObject, Identifiable {
     var isInternal: Bool { url?.scheme == "samesame" }
 
     func loadIfNeeded() {
+        if ahead { // woken by the pointer, and now it is opened
+            ahead = false
+            webView.setAllMediaPlaybackSuspended(false)
+            if !webView.isLoading { note(webView) }
+            return
+        }
         guard _webView == nil, !isInternal, let url else { return }
+        slept = asleep
         guard let asleep else { return load(url) }
         self.asleep = nil
+        putCover()
         webView.interactionState = asleep // the page, and everything behind Back
         if webView.url == nil { load(url) }
     }
@@ -319,7 +334,11 @@ final class Tab: NSObject, Identifiable {
 
     /// Closing favorites/pinned: keep the tab, drop the page, return to its home URL.
     func unload() {
-        if let _webView, !agent, homeURL == nil || homeURL == url { asleep = _webView.interactionState }
+        if ahead { asleep = slept } else { // nobody has seen it since: as before
+            picture = nil
+            if let _webView, !agent, homeURL == nil || homeURL == url { asleep = _webView.interactionState }
+        }
+        (ahead, slept, cover, dozing) = (false, nil, nil, false)
         _webView?.stopLoading()
         observers = []
         screenWatch = nil
@@ -441,6 +460,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         guard let e = LoadError(error, tried: url) else { return }
+        cover = nil
         loadError = e
         if let failed = e.url { url = failed } // the web view went back to the page before
         if e.nowhere, let url, PageText.takes(self, url) { (copy, copyFor) = (browser?.historyStore.copy(of: url, in: profile), url) }
@@ -469,7 +489,8 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        note(webView)
+        if !ahead { note(webView) }
+        liftCover()
         if signIn != nil { Task { await signedIn() } }
         learnFavicon()
         lookAtTop(after: 0.2)
@@ -833,6 +854,7 @@ final class Browser {
     var marked: Set<Tab.ID> = []
     /// The tab under the pointer, for the middle button.
     @ObservationIgnored var pointed: Tab.ID?
+    @ObservationIgnored var waking: Task<Void, Never>?
     /// The last tab opened in the background, and from which one.
     @ObservationIgnored var opened: (from: Tab.ID, last: Tab.ID)?
 
@@ -1011,7 +1033,7 @@ final class Browser {
         Task { await AdBlock.apply(UserDefaults.standard.object(forKey: "adblock") as? Bool ?? true) }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.sleepIdleTabs()
+                self?.sleepIdleTabs(keep: EnergySaver.active ? 0 : 4)
                 self?.archiveStale()
                 TabCopies.keep(after: 4 * 3600)
                 if KeptSignIns.stale { Task { await KeptSignIns.keep { self?.isGone($0) == true } } } // in case Blue never gets to quit properly
@@ -1533,14 +1555,17 @@ final class Browser {
 
     /// Memory saver: unload background pages nobody looked at for `sleepAfter` (not playing audio,
     /// not the visible split partner). The tab stays in the sidebar and reloads when opened.
-    func sleepIdleTabs(now: Date = .now, after: TimeInterval? = Prefs.sleepAfter) {
+    /// `keep`: so many of the last used ones in a window stay for an hour: those are what one goes back to.
+    func sleepIdleTabs(now: Date = .now, after: TimeInterval? = Prefs.sleepAfter, keep: Int = 0) {
         guard let after else { return }
+        let last = Set(store.windows.flatMap { $0.recent.prefix(keep) })
         let idle: @MainActor (Tab) -> Bool = { [self] t in
             t.isLoaded && !isShown(t) && !t.isPlaying && !t.inCall && !Prefs.keepsAwake(t.url?.host())
                 // An agent's tab is in use while it works there, however long ago it was opened.
-                && now.timeIntervalSince(t.lastActive) > after && (!t.agent || t.agentDoing == nil && now.timeIntervalSince(t.agentAt) > max(after, 120))
+                && now.timeIntervalSince(t.lastActive) > (last.contains(t.id) ? max(after, 3600) : after) && (!t.agent || t.agentDoing == nil && now.timeIntervalSince(t.agentAt) > max(after, 120))
         }
-        unlessUnfinished(tabs.filter(idle), still: idle) { $0.forEach { $0.unload() } }
+        // Short of memory: at once, without a picture.
+        unlessUnfinished(tabs.filter(idle), still: idle) { for t in $0 { if after == 0 { t.unload() } else { t.sleep { idle(t) } } } }
     }
 
     func archiveStale(now: Date = .now, after: TimeInterval? = Prefs.archiveAfter) {

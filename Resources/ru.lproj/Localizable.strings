@@ -981,7 +981,7 @@
 "Theme" = "Тема";
 "They answer in the chat, for tasks and for text commands. Each has its own sign-in and billing, gets Blue's browser tools and nothing else: its shell and files are closed to it." = "Они отвечают в чате, на задачи и на текстовые команды. У каждого свой вход и своя оплата; он получает инструменты браузера Blue и больше ничего: командная строка и файлы ему закрыты.";
 "They appear as macOS notifications while the site is open. Change it later in Settings → Privacy." = "Они приходят уведомлениями macOS, пока сайт открыт. Изменить можно в Настройках → Конфиденциальность.";
-"They stay in the sidebar and load again when opened. Playing ones, and those with text you haven't sent, never sleep." = "Остаются в боковой панели и загружаются, когда их откроют. Играющие и те, где есть неотправленный текст, не засыпают.";
+"They stay in the sidebar and load again when opened, or when the pointer rests on them. The last three you used stay awake for an hour while there is memory. Playing ones, and those with text you haven't sent, never sleep." = "Остаются в боковой панели и загружаются, когда их откроют или задержат на них указатель. Последние три не засыпают ещё час, пока хватает памяти. Играющие и те, где есть неотправленный текст, не засыпают вовсе.";
 "They use Blue from their own window or the terminal, over MCP and the blue command, on your own plan. Blue doesn't run them for you: Anthropic doesn't allow other apps to work through a Claude plan." = "Они работают с Blue из своего окна или терминала, через MCP и команду blue, по вашей подписке. Сам Blue их не запускает: Anthropic не разрешает другим программам работать через подписку Claude.";
 "Thinking" = "Думает";
 "This Page: %@" = "Эта страница: %@";

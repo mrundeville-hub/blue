@@ -397,6 +397,7 @@ struct Pane: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(.background)
             } else {
                 WebViewHost(webView: tab.webView).id(tab.id)
+                    .overlay { if let c = tab.cover { PageCover(image: c) } }
                     .overlay { if let e = tab.loadError { LoadErrorView(error: e, retry: { tab.reload() }, trust: {
                         Task { if await Certificates.ask(e, isPrivate: tab.isPrivate, in: tab.webView.window) { tab.reload() } }
                     }, copy: tab.copyHere?.day) { tab.copy?.shown = true } } }

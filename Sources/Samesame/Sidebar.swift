@@ -141,6 +141,7 @@ struct FavoritesGrid: View {
                     }
                     .contentShape(.rect)
                     .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
+                    .onHover { browser.pointing(at: tab, $0) }
                     .onTapGesture { browser.click(tab) }
                     .contextMenu { TabMenu(tab: tab) }
                     .draggable(tab.id.uuidString)
@@ -255,7 +256,7 @@ struct TabRow: View {
         }
         .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
         .contentShape(.rect)
-        .onHover { hover = $0; if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
+        .onHover { hover = $0; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
         .tabPreview(tab)
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }

@@ -102,7 +102,7 @@ private struct TopTab: View {
         .overlay(alignment: .topTrailing) { if width == nil { RecordingMark(tab: partner?.isRecording == true ? partner! : tab, size: 10).padding(2) } }
         .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
         .contentShape(.rect)
-        .onHover { hover = $0; if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
+        .onHover { hover = $0; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
         .tabPreview(tab, edge: .bottom)
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
