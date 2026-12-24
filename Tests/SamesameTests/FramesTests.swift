@@ -102,6 +102,23 @@ import WebKit
         #expect(try await until { !t.isPlaying })
     }
 
+    /// A closed tab is silent at once, not when WebKit lets go of its page: one that has to be asked whether it may leave lives a while longer.
+    @Test func closedTabIsSilent() async throws {
+        let t = try await load("""
+            <audio loop></audio><script>addEventListener('beforeunload', () => {});
+            const n = 8000, b = new DataView(new ArrayBuffer(44 + n)), w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt()));
+            w(0, 'RIFF'); b.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); w(36, 'data'); b.setUint32(40, n, true);
+            for (let i = 0; i < n; i++) b.setUint8(44 + i, 128); document.querySelector('audio').src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));</script>
+            """, "https://video.example/")
+        let page = t.webView
+        _ = try await page.callAsyncJavaScript("await document.querySelector('audio').play()", contentWorld: .page)
+        #expect(await page.requestMediaPlaybackState() == .playing)
+        b.close(t)
+        #expect(try await until { !b.tabs.contains { $0 === t } })
+        #expect(page.value(forKey: "mediaMutedState") as? UInt == 1)
+        #expect(await page.requestMediaPlaybackState() != .playing)
+    }
+
     @Test func selectionInFrames() async throws {
         let t = try await load("<p>outside</p><iframe srcdoc=\"<textarea>five miles</textarea>\"></iframe>", "https://news.example/")
         let info = try #require(await t.frameInfos().first)

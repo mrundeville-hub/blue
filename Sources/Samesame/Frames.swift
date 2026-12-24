@@ -40,6 +40,13 @@ extension Tab {
     /// video or audio to mute, and the user's own picture in it, muted by the site, has to stay so afterwards.
     func applyMute() { if isLoaded { Self.setMuted(webView, muted || isSiteMuted) } }
 
+    /// The tab is closed. Its page goes on playing until WebKit lets go of it, which can take seconds: one asked whether it may leave is held that long.
+    func silence() {
+        guard isLoaded else { return }
+        Self.setMuted(webView, true)
+        webView.setAllMediaPlaybackSuspended(true)
+    }
+
     static func setMuted(_ webView: WKWebView, _ muted: Bool) {
         let set = NSSelectorFromString("_setPageMuted:")
         guard webView.responds(to: set), webView.responds(to: NSSelectorFromString("_mediaMutedState")) else { return }

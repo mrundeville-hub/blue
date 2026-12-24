@@ -462,7 +462,7 @@ struct PeekView: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.25).onTapGesture { browser.peek = nil }
+            Color.black.opacity(0.25).onTapGesture { browser.closePeek() }
             VStack(spacing: 0) {
                 Text(tab.url?.host() ?? "").font(.callout).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 12).frame(height: 30)
                 WebViewHost(webView: tab.webView)
@@ -473,7 +473,7 @@ struct PeekView: View {
             .shadow(color: .black.opacity(0.3), radius: 30)
             .overlay(alignment: .topTrailing) { // beside the card
                 VStack(spacing: 8) {
-                    RoundButton(icon: "x", help: L("Close (Esc)")) { browser.peek = nil }
+                    RoundButton(icon: "x", help: L("Close (Esc)")) { browser.closePeek() }
                     RoundButton(icon: "arrows-out-simple", help: L("Open as Tab")) { browser.expandPeek() }
                 }
                 .offset(x: 46)

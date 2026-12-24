@@ -341,6 +341,7 @@ final class Tab: NSObject, Identifiable {
             if let _webView, !agent, homeURL == nil || homeURL == url { asleep = _webView.interactionState }
         }
         (ahead, slept, cover, dozing) = (false, nil, nil, false)
+        silence()
         _webView?.stopLoading()
         observers = []
         screenWatch = nil
@@ -1187,7 +1188,7 @@ final class Browser {
 
     /// Esc: close the topmost overlay.
     func dismissOverlay() {
-        if commandBar != nil { commandBar = nil } else if peek != nil { peek = nil } else { findOpen = false }
+        if commandBar != nil { commandBar = nil } else if peek != nil { closePeek() } else { findOpen = false }
     }
 
     /// Highlighted in the sidebar: the selected tab, or its Split View partner.
@@ -1218,6 +1219,11 @@ final class Browser {
     func openPeek(_ tab: Tab) {
         tab.browser = self
         peek = tab
+    }
+
+    func closePeek() {
+        peek?.silence()
+        peek = nil
     }
 
     func expandPeek() {
@@ -1280,6 +1286,7 @@ final class Browser {
         if tab.kind == .today || remove {
             if let url = tab.url, !tab.isPrivate { closed.append((url, tab.title, tab.profile)) }
             liftNested(from: tab)
+            tab.silence()
             tabs.removeAll { $0.id == tab.id }
             // Last private tab gone: drop the in-memory store, so the next private tab starts clean.
             if tab.isPrivate, !tabs.contains(where: \.isPrivate) { Web.resetPrivate() }
@@ -1605,7 +1612,7 @@ final class Browser {
         archive.removeAll { a in entries.contains { $0.id == a.id } }
         archive.insert(contentsOf: entries, at: 0)
         archive = Array(archive.prefix(Self.archiveLimit))
-        list.forEach(liftNested)
+        list.forEach { liftNested(from: $0); $0.silence() }
         tabs.removeAll { ids.contains($0.id) }
         write(archive, to: "archive.json")
         save()

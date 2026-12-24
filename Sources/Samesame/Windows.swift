@@ -202,7 +202,7 @@ extension Browser {
         guard !store.quitting else { return }
         if store.front === self, let other = store.windows.last(where: { $0 !== self && $0.isOpen }) ?? store.windows.first(where: { $0 !== self }) { other.becameFront() }
         guard !isMain else { return }
-        peek = nil
+        closePeek()
         if let selected { selected.lastActive = .now }
         selectedID = nil
         store.windows.removeAll { $0 === self }
