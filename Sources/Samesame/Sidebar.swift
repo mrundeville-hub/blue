@@ -609,6 +609,8 @@ struct TabPreview: ViewModifier {
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .frame(maxWidth: 320, alignment: .leading)
+                // Lies over the painted sidebar, where words on glass are lost; larger than the card, for the arrow too.
+                .background { if Glance.kind(tab) != nil { Color(nsColor: .windowBackgroundColor).padding(-40) } }
                 .onHover { overCard = $0; update() }
                 .onDisappear { overCard = false }
                 .appScheme()
