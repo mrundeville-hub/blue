@@ -1,10 +1,10 @@
 # Blue
 
-[![Blue in twelve seconds: tabs rise out of a wave made of letters, ads fall apart, an agent asks before it clicks](docs/promo.webp)](https://cdn.jsdelivr.net/gh/mrundeville-hub/blue@f12ab02/docs/promo.mp4)
+<a href="https://cdn.jsdelivr.net/gh/mrundeville-hub/blue@c244f2d/docs/promo.mp4"><picture><source type="image/avif" srcset="docs/promo.avif"><img src="docs/promo.webp" width="100%" alt="The film: tabs rise out of a wave made of letters, ads fall apart, an agent asks before it clicks"></picture></a>
 
 **A browser that feels like yours.** Light, native, quiet. Your tabs live in a sidebar you'll enjoy looking at, ads are gone before you notice them, and AI agents can help without getting the keys to everything.
 
-**[Download Blue](https://github.com/mrundeville-hub/blue/releases/latest)** · 5 MB · macOS 26, Apple silicon · free and open source · [watch the film with sound](https://cdn.jsdelivr.net/gh/mrundeville-hub/blue@f12ab02/docs/promo.mp4) (41 s)
+**[Download Blue](https://github.com/mrundeville-hub/blue/releases/latest)** · 5 MB · macOS 26, Apple silicon · free and open source · [watch the film with sound](https://cdn.jsdelivr.net/gh/mrundeville-hub/blue@c244f2d/docs/promo.mp4) (41 s)
 
 No account. No analytics. No servers of ours. Just a Mac app, built on the WebKit your Mac already has.
 
