@@ -102,9 +102,9 @@ extension Browser {
             ?? WKWebView(frame: .zero, configuration: Web.configuration(profile: item.profile, isPrivate: item.isPrivate))
         (item.paused, item.failed) = (false, false)
         if let data = item.resume {
-            item.follow(await view.resumeDownload(fromResumeData: data))
+            await view.goOn(from: data) { item.follow($0) }
         } else if let url = item.source, ["http", "https"].contains(url.scheme) {
-            item.follow(await view.startDownload(using: URLRequest(url: url)))
+            await view.fetch(URLRequest(url: url)) { item.follow($0) }
         } else {
             item.failed = true
             return show(L("The site has to offer this file again"))
@@ -239,4 +239,16 @@ struct DownloadRules: View {
     }
 
     private func set(_ new: [DownloadRule]) { rules = new; DownloadRule.all = new }
+}
+
+/// A download is handed over in the step it begins in: WebKit drops one that nobody follows when the site answers, and with
+/// `await` that can be before whoever asked goes on.
+extension WKWebView {
+    func fetch(_ request: URLRequest, _ take: @escaping @MainActor (WKDownload) -> Void) async {
+        await withCheckedContinuation { c in startDownload(using: request) { take($0); c.resume() } }
+    }
+
+    func goOn(from data: Data, _ take: @escaping @MainActor (WKDownload) -> Void) async {
+        await withCheckedContinuation { c in resumeDownload(fromResumeData: data) { take($0); c.resume() } }
+    }
 }

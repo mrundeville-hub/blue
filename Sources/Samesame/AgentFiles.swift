@@ -207,9 +207,10 @@ extension Agent {
         }
         if let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased()) {
             try refuseClosed(url.host() ?? "")
-            let d = await t.webView.startDownload(using: URLRequest(url: url))
-            (s.download, s.commits, t.saving) = (d, t.commits, s)
-            d.delegate = t
+            await t.webView.fetch(URLRequest(url: url)) { d in
+                (s.download, s.commits, t.saving) = (d, t.commits, s)
+                d.delegate = t
+            }
         } else {
             guard let at else { throw AgentError("this tab shows no file: give the ref of a link or a button") }
             await remember(t)

@@ -175,9 +175,11 @@ extension AgentReachTests {
 
         // One that takes long: how far it is, and the same call again waits on.
         b.agentAllowedHosts = ["this page|download"]
-        let s = Saving(by: "x"), d = await t.webView.startDownload(using: URLRequest(url: URL(string: site + "/file")!))
-        (s.download, t.saving) = (d, s)
-        d.delegate = t
+        let s = Saving(by: "x")
+        await t.webView.fetch(URLRequest(url: URL(string: site + "/file")!)) { d in
+            (s.download, t.saving) = (d, s)
+            d.delegate = t
+        }
         #expect(try await until { s.item != nil })
         #expect(try await Agent.saved(s, t, wait: 0.3).contains("“big 3.bin” is still coming: "))
         #expect(try await call("download", [:]).contains("saved big 3.bin"))

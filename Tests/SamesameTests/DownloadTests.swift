@@ -29,7 +29,7 @@ extension AgentReachTests {
         for step in ["cancelled", "finished", "gone meanwhile"] {
             if step != "gone meanwhile" { try old.write(to: file) }
             let over = Over { [b] in b.startDownload($0, file: file, from: t) }
-            await t.webView.startDownload(using: URLRequest(url: URL(string: "http://127.0.0.1:\(port)/file")!)).delegate = over
+            await t.webView.fetch(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/file")!)) { $0.delegate = over }
             #expect(try await until(30) { b.downloads.first.map { $0.progress > 0.2 } ?? false })
             let item = try #require(b.downloads.first)
             #expect(item.name == "big.bin" && item.running && item.file != file)
@@ -46,6 +46,17 @@ extension AgentReachTests {
             #expect(try here() == ["big.bin"] && Data(contentsOf: file).count == 1 << 22)
             b.downloads = []
         }
+    }
+
+    /// However busy the app is, a download is followed from its first step.
+    @Test func noDownloadIsLost() async throws {
+        var asked = 0
+        let over = Over { _ in asked += 1; return URL(filePath: "/dev/null/no") }, page = WKWebView()
+        for _ in 0..<20 {
+            for _ in 0..<20 { Task { @MainActor in usleep(300) } }
+            await page.fetch(URLRequest(url: URL(string: "data:application/octet-stream,abc")!)) { $0.delegate = over }
+        }
+        #expect(try await until { asked == 20 })
     }
 
     /// Pause, go on where it stopped, also from what was written down; a server that can't do that gives it all again.
