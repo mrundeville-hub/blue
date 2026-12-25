@@ -23,18 +23,18 @@ extension View {
     /// A tab for VoiceOver: its name, whether it is the one on screen, and as actions what its buttons do, most of which
     /// come only under the pointer.
     func spoken(_ tab: Tab, _ browser: Browser, active: Bool, inside: Int = 0) -> some View {
-        let right = browser.rowPartner(tab)
-        let notes = [tab.isPrivate ? L("Private") : nil, tab.recordingNow, right?.recordingNow, tab.isSiteMuted ? L("Site muted") : tab.muted ? L("Muted") : nil, right == nil ? browser.partner(of: tab).map { L("Split View with \($0.displayTitle)") } : nil]
+        let row = browser.row(tab), notes = [tab.isPrivate ? L("Private") : nil] + row.map(\.recordingNow) + [tab.isSiteMuted ? L("Site muted") : tab.muted ? L("Muted") : nil, row.count == 1 ? browser.partner(of: tab).map { L("Split View with \($0.displayTitle)") } : nil]
         return accessibilityElement(children: .ignore)
-            .accessibilityLabel([tab.displayTitle, right?.displayTitle].compactMap(\.self).joined(separator: ", "))
+            .accessibilityLabel(row.map(\.displayTitle).joined(separator: ", "))
             .accessibilityValue(notes.compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { browser.click(tab, []) }
             .accessibilityActions {
-                ForEach([tab, right].compactMap(\.self).filter(\.isRecording)) { t in Button(t.recordingAction) { t.toggleRecording() } }
+                ForEach(row.filter(\.isRecording)) { t in Button(t.recordingAction) { t.toggleRecording() } }
+                if row.count > 1 { ForEach(row) { t in Button("Open \(t.displayTitle)") { browser.click(t, []) } } }
                 if tab.isPlaying || tab.pausedByUs { Button(tab.isPlaying ? "Pause" : "Resume") { tab.toggleMedia() } }
                 if inside > 0 { Button(tab.collapsed ? "Show nested tabs" : "Hide nested tabs") { tab.collapsed.toggle(); browser.save() } }
-                Button("Close tab") { browser.close(tab, remove: true) }
+                Button("Close tab") { browser.closeRow(tab) }
             }
     }
 
@@ -235,29 +235,28 @@ private struct Row: View {
     @Environment(\.rowHeight) private var rowHeight
 
     var body: some View {
-        let right = browser.rowPartner(tab)
+        let row = browser.row(tab)
         let partner = browser.partner(of: tab)
-        HStack(spacing: 8) {
-            Favicon(tab: tab)
-                .overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
-            if tab.isPrivate { Icon("eye-slash", size: 13).foregroundStyle(.secondary).tip(L("Private")) }
-            Title(tab.displayTitle).concealed(browser.hides(tab))
-                .foregroundStyle(.primary)
-            if let right {
-                // Split View pair shown as one row: "A | B".
-                Rectangle().fill(.secondary.opacity(0.4)).frame(width: 1, height: 14)
-                Favicon(tab: right)
-                Title(right.displayTitle).concealed(browser.hides(right)).foregroundStyle(.primary)
+        HStack(spacing: row.count > 1 ? 0 : 8) {
+            if row.count > 1 {
+                SplitNames(row: row).frame(maxWidth: .infinity, alignment: .leading) // under the pointer the buttons lie over the row's end: the names keep their places
+                    .mask { HStack(spacing: 0) { Color.black; if hover { LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14); Color.clear.frame(width: 40) } } }
+                    .overlay(alignment: .trailing) { HStack(spacing: 0) { buttons(split: true) }.buttonStyle(Lit(side: 22, inRow: true)).padding(.trailing, -5) }
+            } else {
+                TabIcon(tab: tab)
+                    .overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
+                if tab.isPrivate { Icon("eye-slash", size: 13).foregroundStyle(.secondary).tip(L("Private")) }
+                Title(tab.displayTitle).concealed(browser.hides(tab))
+                    .foregroundStyle(.primary)
             }
-            if right == nil, let partner {
+            if row.count == 1, let partner {
                 // Split partner sits in another section (e.g. a favorite): mark the row instead.
                 Icon("square-split-horizontal", size: 13).foregroundStyle(.secondary)
                     .tip(browser.hides(partner) ? L("Split View") : L("Split View with \(partner.displayTitle)"))
             }
             Spacer(minLength: 0)
-            RecordingMark(tab: tab)
-            if let right { RecordingMark(tab: right) }
-            HStack(spacing: 0) { buttons(split: partner != nil) }.buttonStyle(Lit(side: 22, inRow: true)).padding(.trailing, -5)
+            ForEach(row.count > 1 ? row : [tab]) { RecordingMark(tab: $0) }
+            if row.count == 1 { HStack(spacing: 0) { buttons(split: partner != nil) }.buttonStyle(Lit(side: 22, inRow: true)).padding(.trailing, -5) }
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
         .padding(.horizontal, 8).frame(height: rowHeight)
@@ -270,8 +269,8 @@ private struct Row: View {
         }
         .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
         .contentShape(.rect)
-        .onHover { hover = $0; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
-        .tabPreview(tab)
+        .onHover { hover = $0; if row.count > 1 { return }; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
+        .tabPreview(tab, on: row.count == 1)
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
         .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
@@ -298,11 +297,53 @@ private struct Row: View {
             }
             if split {
                 Button { withAnimation(.snappy) { browser.unsplit(tab) } } label: { Icon("arrow-square-out", size: 14) }
-                    .tip(L("Separate from Split View"))
+                    .tip(L("Separate"))
             }
-            Button { browser.close(tab, remove: true) } label: { Icon("x", size: 14) }
-                .tip(L("Close tab"))
+            Button { browser.closeRow(tab) } label: { Icon("x", size: 14) }
+                .tip(browser.row(tab).count > 1 ? L("Close Split View") : L("Close tab"))
         }
+    }
+}
+
+/// The site's icon, or the agent's face for a chat: it looks about while it works.
+struct TabIcon: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    var body: some View {
+        if let id = tab.chatID { AgentMark(working: browser.store.paneChats[id]?.running == true, size: 14).frame(width: 16, height: 16) } else { Favicon(tab: tab) }
+    }
+}
+
+/// A split's tabs in its one row: the icon and the name of each. One of them opens on a click; a minimized one is pale.
+struct SplitNames: View {
+    @Environment(Browser.self) private var browser
+    let row: [Tab]
+    var icons = false
+    var edge = Edge.trailing
+    private let look = Look()
+
+    init(row: [Tab], icons: Bool = false, edge: Edge = .trailing) { (self.row, self.icons, self.edge) = (row, icons, edge) }
+
+    var body: some View {
+        let names = browser.names(row), crowded = row.count > 2, gap: CGFloat = crowded ? 5 : 7
+        HStack(spacing: 0) {
+            ForEach(Array(row.enumerated()), id: \.element.id) { i, t in
+                if i > 0 { Rectangle().fill(.secondary.opacity(0.35)).frame(width: 1, height: 14) }
+                HStack(spacing: crowded ? 4 : 6) {
+                    TabIcon(tab: t).overlay(alignment: .bottomTrailing) { ProfileDot(tab: t) }
+                    if t.isPrivate { Icon("eye-slash", size: 12).foregroundStyle(.secondary) }
+                    if !icons { Title(names[i], fade: crowded ? 10 : 24).font(crowded ? .system(size: look.text - 1.5) : nil).concealed(browser.hides(t)).foregroundStyle(.primary) }
+                }
+                .opacity(browser.isAway(t) ? 0.4 : 1)
+                .padding(.leading, i > 0 ? gap : 0).padding(.trailing, i < row.count - 1 ? gap : 0)
+                .frame(maxHeight: .infinity).contentShape(.rect)
+                .onHover { browser.pointing(at: t, $0); if $0 { browser.pointed = t.id } else if browser.pointed == t.id { browser.pointed = nil } }
+                .tabPreview(t, edge: edge)
+                .onTapGesture { browser.click(t) }
+                .contextMenu { TabMenu(tab: t) }
+            }
+        }
+        .layoutPriority(1)
     }
 }
 
@@ -321,11 +362,14 @@ struct TabMenu: View {
         }
         Button("Duplicate") { browser.duplicate(tab) }
         Button("Rename…") { Task { await RenameTab.ask(tab, browser) } }
-        if browser.partner(of: tab) != nil {
-            Button("Swap Sides") { withAnimation(.snappy) { browser.swapSides(tab) } }
-            Button("Separate Split View") { browser.unsplit(tab) }
-        } else if let current = browser.selected, current.id != tab.id {
-            Button("Open in Split View") { browser.split(current, with: tab) }
+        let panes = browser.panes(tab)
+        if panes.count > 1 {
+            if panes.count == 2 { Button("Swap Places") { withAnimation(.snappy) { browser.swap(panes[0], panes[1]) } } }
+            else { Button("Separate from Split View") { withAnimation(.snappy) { browser.detach(tab) } } }
+            Button("Separate All") { withAnimation(.snappy) { browser.unsplit(tab) } }
+            Button("Close Split View") { browser.closeRow(tab) }
+        } else if let current = browser.selected, current.id != tab.id, browser.panes(current).count < Split.most {
+            Button("Open in Split View") { browser.split(current, with: tab, left: false) }
         }
         Divider()
         Button(tab.kind == .favorite ? "Remove from Favorites" : "Add to Favorites") {
@@ -433,7 +477,7 @@ struct Favicon: View {
                 Text(letter.0).font(.system(size: size * 0.68, weight: .semibold, design: .rounded)).foregroundStyle(.white)
                     .frame(width: size, height: size).background(letter.1, in: .rect(cornerRadius: size * 0.25))
             } else if url?.scheme == "samesame" {
-                Icon(["history": "clock-counter-clockwise", "bookmarks": "bookmark-simple", "agents": "file-text"][url?.host()] ?? "gear")
+                Icon(["history": "clock-counter-clockwise", "bookmarks": "bookmark-simple", "agents": "file-text", "note": "note", "chat": "chat-circle"][url?.host()] ?? "gear")
             } else if let icon = live ?? Favicons.shared.icon(for: url, ephemeral: ephemeral) {
                 // A black mark on a dark window (GitHub's) turns white, a white one on a light window black.
                 let lost = icon.tone == (scheme == .dark ? .dark : .light)
@@ -586,6 +630,7 @@ struct TabPreview: ViewModifier {
     @Environment(Browser.self) private var browser
     let tab: Tab
     var edge = Edge.trailing
+    var on = true
     @State private var shown = false
     @State private var overTab = false
     @State private var overCard = false
@@ -594,7 +639,7 @@ struct TabPreview: ViewModifier {
     /// Opens after a rest on the tab; stays while the pointer travels into the card (its Play/Pause is clickable).
     private func update() {
         pending?.cancel()
-        let want = (overTab || overCard) && !browser.hides(tab)
+        let want = on && (overTab || overCard) && !browser.hides(tab)
         guard want != shown else { return }
         pending = Task {
             try? await Task.sleep(for: .milliseconds(want ? 650 : 250))
@@ -658,7 +703,7 @@ private struct MediaRow: View {
 }
 
 extension View {
-    func tabPreview(_ tab: Tab, edge: Edge = .trailing) -> some View { modifier(TabPreview(tab: tab, edge: edge)) }
+    func tabPreview(_ tab: Tab, edge: Edge = .trailing, on: Bool = true) -> some View { modifier(TabPreview(tab: tab, edge: edge, on: on)) }
 
     /// Of the favorites only those that have something to say get a card.
     @ViewBuilder func glances(_ tab: Tab) -> some View { if Glance.kind(tab) == nil { self } else { tabPreview(tab, edge: .bottom) } }

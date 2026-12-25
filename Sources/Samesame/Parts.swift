@@ -30,15 +30,15 @@ struct Lit: ButtonStyle {
 
 /// A tab's name: one too long for its row fades out at the end, so more of it is seen than with "…".
 struct Title: View {
-    let text: String
-    init(_ text: String) { self.text = text }
+    let text: String, fade: CGFloat
+    init(_ text: String, fade: CGFloat = 24) { (self.text, self.fade) = (text, fade) }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             Text(text).lineLimit(1)
             Text(text).lineLimit(1).hidden().frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .leading) { Text(text).lineLimit(1).fixedSize() }
-                .mask { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 24) } }
+                .mask { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: fade) } }
         }
         .layoutPriority(1) // before the empty space beside it
     }

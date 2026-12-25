@@ -54,7 +54,7 @@ enum Journal {
     /// 0: nothing is kept.
     static var days: Int { UserDefaults.standard.object(forKey: daysKey) as? Int ?? 90 }
     private static let reads: Set = ["snapshot", "text", "screenshot", "scroll"]
-    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download", "save", "drag", "arrange"]
+    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download", "save", "drag", "arrange", "note"]
     /// The page a conversation read last: looking at it again isn't a new step.
     static var lastRead: [String: String] = [:]
 
@@ -120,7 +120,7 @@ enum Journal {
     /// Who is at work now; nil for a conversation that began on a private page.
     static var blank: AgentStep? {
         guard let browser = Agent.browser else { return nil }
-        let chat = (browser.tasks + browser.store.windows.map(\.chat)).first { $0.id.uuidString == Agent.session }
+        let chat = (browser.tasks + browser.store.chats).first { $0.id.uuidString == Agent.session }
         guard chat?.isPrivate != true else { return nil }
         return AgentStep(session: Agent.session, agent: Agent.displayName(Agent.caller), task: chat?.title ?? "")
     }

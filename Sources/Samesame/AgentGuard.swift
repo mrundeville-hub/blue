@@ -147,7 +147,7 @@ extension Agent {
         let bare = url.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? ""
         if bare == registrable(bare), url.path.count < 2, url.query == nil, url.fragment == nil, url.user == nil { return true }
         guard let browser else { return false }
-        let s = url.absoluteString, chat = (browser.tasks + browser.store.windows.map(\.chat)).first { $0.id.uuidString == session && $0.givenBy == nil }
+        let s = url.absoluteString, chat = (browser.tasks + browser.store.chats).first { $0.id.uuidString == session && $0.givenBy == nil }
         if chat?.items.contains(where: { $0.role == .user && $0.text.contains(s.replacing(/^https?:\/\//, with: "")) }) == true { return true }
         let site = registrable(url.host() ?? "")
         for t in browser.tabs where t.isLoaded && !t.isPrivate && registrable(place(t)) != site && (t.agent || t.lent[session] == place(t)) {

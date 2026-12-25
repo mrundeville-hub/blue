@@ -80,7 +80,7 @@ extension Agent {
     }
 
     /// The user's tab, open to this chat until it goes to another site.
-    static func lend(_ t: Tab, to session: String) { t.lent[session] = place(t) }
+    static func lend(_ t: Tab, to session: String) { t.lent[session] = t.noteID.map { "note \($0)" } ?? place(t) }
 
     /// The tab's address without what may be a key to it.
     static func shortAddress(_ t: Tab) -> String {

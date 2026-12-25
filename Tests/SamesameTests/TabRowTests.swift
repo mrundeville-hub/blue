@@ -50,19 +50,65 @@ private final class Resting: NSWindow {
         #expect(b.selectedID == nil)
     }
 
-    /// Near an edge a tab goes between the rows, in the middle the two become one row; a third pushes nobody out.
+    /// Every name in a split's row opens its own tab, and the ✕ over the last of them closes the row.
+    @Test(arguments: [false, true]) func splitRowIsClicked(top: Bool) async throws {
+        let (w, host) = show(top: top), t = b.ordered
+        defer { w.close() }
+        b.split(t[0], with: t[1], left: false)
+        b.split(t[1], with: t[2], left: false)
+        b.selectedID = t[5].id
+        try await Task.sleep(for: .milliseconds(300))
+        func event(_ type: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: type, location: w.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: 0)! }
+        func rest(_ x: CGFloat, _ y: CGFloat) async throws {
+            w.at = NSPoint(x: x, y: y)
+            for area in host.trackingAreas { host.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: w.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil)!) }
+            host.mouseMoved(with: event(.mouseMoved))
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        func click() { for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { w.sendEvent(event(type)) } }
+        var found: [Samesame.Tab.ID: NSPoint] = [:]
+        for y in top ? [18.0] : stride(from: 520.0, to: 440, by: -16).map(\.self) {
+            for x in stride(from: top ? 92.0 : 14, to: top ? 260 : 180, by: 12) where found.count < 3 {
+                try await rest(x, y)
+                if let p = b.pointed, t[0...2].contains(where: { $0.id == p }), found[p] == nil { found[p] = NSPoint(x: x + 4, y: y) }
+            }
+        }
+        if ProcessInfo.processInfo.environment["SNAP"] != nil { w.appearance = NSAppearance(named: .aqua); try await rest(top ? 200 : 100, top ? 18 : 488) }
+        if ProcessInfo.processInfo.environment["SNAP"] != nil, let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])!.write(to: URL(filePath: "/tmp/snap-hover-\(top).png"))
+        }
+        #expect(found.count == 3, "\(found.values)")
+        for one in t[0...2] {
+            let p = try #require(found[one.id])
+            try await rest(p.x, p.y)
+            click()
+            #expect(try await until { b.selectedID == one.id })
+        }
+        guard !top else { return }
+        try await rest(240 - 8 - 4 - 12, found[t[2].id]!.y)
+        click()
+        #expect(try await until { b.today.count == 3 }, "\(b.today.map(\.title))")
+    }
+
+    /// Near an edge a tab goes between the rows, in the middle the two become one row; a third joins them, a fourth pushes nobody out.
     @Test func droppedOnATabOpensBeside() {
         #expect([0.1, 0.5, 0.9].map { DropOnTab.place($0, joins: true) } == [.before, .beside, .after])
         #expect([0.1, 0.45, 0.55].map { DropOnTab.place($0, joins: false) } == [.before, .before, .after])
         let t = (0..<5).map { Samesame.Tab(url: URL(string: "https://e\($0).example/")!, title: "\($0)", lazy: true) }
         for one in t.reversed() { b.add(one, select: false) }
-        func rows() -> [String] { b.todayRows.map { r in r.tab.title + (b.rowPartner(r.tab).map { "|" + $0.title } ?? "") } }
+        func rows() -> [String] { b.todayRows.map { r in b.row(r.tab).map(\.title).joined(separator: "|") } }
         #expect(rows() == ["0", "1", "2", "3", "4"])
         b.drop([t[0].id], .beside, t[3])
         #expect(rows() == ["1", "2", "3|0", "4"] && b.selectedID == t[3].id)
-        #expect(!b.canJoin(t[1].id, t[3]) && !b.canJoin(t[3].id, t[1]) && !b.canJoin(t[1].id, t[1]) && b.canJoin(t[1].id, t[2]))
-        b.drop([t[1].id], .beside, t[3]) // full: it goes under them
-        #expect(rows() == ["2", "3|0", "1", "4"])
+        #expect(b.canJoin(t[1].id, t[3]) && !b.canJoin(t[3].id, t[1]) && !b.canJoin(t[1].id, t[1]) && b.canJoin(t[1].id, t[2]))
+        b.drop([t[1].id], .beside, t[3])
+        #expect(rows() == ["2", "3|0|1", "4"] && !b.canJoin(t[2].id, t[3]))
+        b.drop([t[2].id], .beside, t[3]) // full: it goes under them
+        #expect(rows() == ["3|0|1", "2", "4"])
+        b.detach(t[1])
+        b.drop([t[1].id], .after, t[3])
+        #expect(rows() == ["3|0", "1", "2", "4"])
         b.drop([t[2].id], .after, t[4])
         b.drop([t[4].id], .before, t[3])
         #expect(rows() == ["4", "3|0", "1", "2"])
@@ -71,7 +117,7 @@ private final class Resting: NSWindow {
         // On a pinned tab it is pinned too; a favorite only takes it in.
         b.setKind(t[1], .pinned)
         b.drop([t[2].id], .beside, t[1])
-        #expect(t[2].kind == .pinned && b.rowPartner(t[1]) === t[2])
+        #expect(t[2].kind == .pinned && b.row(t[1]).last === t[2])
         b.setKind(t[4], .favorite)
         #expect(!b.canJoin(t[0].id, t[4]))
         let secret = Samesame.Tab(url: nil, lazy: true, isPrivate: true), pinned = Samesame.Tab(url: nil, lazy: true)
@@ -102,15 +148,15 @@ private final class Resting: NSWindow {
         try click(50, .option)
         #expect(try await until { b.partner(of: t)?.url?.host() == "one.example" })
         let right = try #require(b.partner(of: t))
-        #expect(b.splitPair(t)?.0 === t && b.rowPartner(t) === right && b.selectedID == t.id && t.url?.host() == "text.example")
+        #expect(b.row(t).map(\.id) == [t.id, right.id] && b.selectedID == t.id && t.url?.host() == "text.example")
         try click(150, .option)
         #expect(try await until { right.url?.host() == "two.example" })
         #expect(b.tabs.count == before + 1 && b.partner(of: t) === right)
-        // The user's own pair: theirs goes to a row of its own.
+        // The user's own pair: a third pane.
         right.besideOf = nil
         try click(50, .option)
-        #expect(try await until { b.partner(of: t)?.url?.host() == "one.example" })
-        #expect(b.tabs.count == before + 2 && b.tabs.contains { $0 === right } && b.partner(of: right) == nil)
+        #expect(try await until { b.panes(t).count == 3 })
+        #expect(b.panes(t).map { $0.url?.host() } == ["text.example", "one.example", "two.example"] && b.tabs.count == before + 2)
         // Switched off, or with ⌥ given to Peek, it is a link like any other.
         UserDefaults.standard.set("option", forKey: Prefs.peekKey)
         defer { UserDefaults.standard.removeObject(forKey: Prefs.peekKey); UserDefaults.standard.removeObject(forKey: Prefs.linksBeside) }

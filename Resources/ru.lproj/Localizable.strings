@@ -688,7 +688,7 @@
 "Open in Floating Window" = "Открыть в отдельном окне";
 "Open in Blue" = "Открыть в Blue";
 "Open in New Tab" = "Открыть в новой вкладке";
-"Open in Split View" = "Открыть в двух окнах";
+"Open in Split View" = "Открыть рядом";
 "Open links from other apps in it" = "Открывать в нём ссылки из других программ";
 "Open tabs" = "Открытые вкладки";
 "Open the top result at once" = "Сразу открывать первый результат";
@@ -720,7 +720,7 @@
 "Peek at links with" = "Подглядывать в ссылки через";
 "⌥-click opens a link beside" = "⌥-клик открывает ссылку рядом";
 "⌥ peeks at links now, see above." = "Сейчас ⌥ подглядывает в ссылки, см. выше.";
-"In Split View. The next link from the same page takes its place." = "В разделённом окне. Следующая ссылка с той же страницы встаёт на её место.";
+"In Split View. The next link from the same page takes its place." = "В сплите. Следующая ссылка с той же страницы встаёт на её место.";
 "Personal" = "Личное";
 "Peter Lowe's list" = "Список Питера Лоу";
 "Phone" = "Телефон";
@@ -846,9 +846,8 @@
 "Secure" = "Защищено";
 "Select some text first" = "Сначала выделите текст";
 "Send" = "Отправить";
-"Swap Sides" = "Поменять местами";
-"Separate Split View" = "Разделить два окна";
-"Separate from Split View" = "Убрать из двух окон";
+"Swap Places" = "Поменять местами";
+"Separate from Split View" = "Убрать из сплита";
 "Set as Default" = "Сделать основным";
 "Set as Default Browser…" = "Сделать основным браузером…";
 "Set up" = "Настроить";
@@ -900,7 +899,7 @@
 "Snippets…" = "Заготовки…";
 "Sound when it needs you" = "Звук, когда нужны вы";
 "Space around the page" = "Отступ вокруг страницы";
-"Split View" = "Два окна рядом";
+"Split View" = "Сплит";
 "Split View with %@" = "Рядом с %@";
 "Standard" = "Обычный";
 "Start" = "Запустить";
@@ -1095,7 +1094,7 @@
 "Wide page" = "Широкая страница";
 "Width" = "Ширина";
 "Window" = "Окно";
-"Window is too narrow for Split View" = "Окно слишком узкое для двух страниц";
+"Window is too narrow for Split View" = "Окно слишком узкое, рядом не поместится";
 "Window no longer on top" = "Окно больше не поверх всех";
 "Window stays on top" = "Окно останется поверх всех";
 "With a summary" = "С пересказом";
@@ -1610,3 +1609,19 @@
 "Any provider you set up in Pi" = "Любой провайдер, которого вы подключили в Pi";
 "Get a Key" = "Получить ключ";
 "Your Cursor plan, with a key from cursor.com" = "Ваш тариф Cursor, по ключу с cursor.com";
+"Add to Split View" = "Добавить в сплит";
+"Checklist" = "Список дел";
+"Close Split View" = "Закрыть весь сплит";
+"Minimize" = "Свернуть";
+"Moved to Trash" = "Перенесено в Корзину";
+"New note" = "Новая заметка";
+"Note menu" = "Меню заметки";
+"Separate" = "Разъединить";
+"Separate All" = "Разъединить всё";
+"Split View holds three at most" = "В сплите помещается не больше трёх";
+"The note is hidden" = "Заметка скрыта";
+"Writing in your note" = "Пишет в вашей заметке";
+"add to your note “%@”" = "дописать в вашу заметку «%@»";
+"change your note “%@”" = "изменить вашу заметку «%@»";
+"read your note “%@”" = "прочитать вашу заметку «%@»";
+"The note couldn't be moved to Trash" = "Не удалось перенести заметку в Корзину";

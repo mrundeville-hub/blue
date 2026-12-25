@@ -151,7 +151,7 @@ extension Browser {
 
     /// Stops the chat and every delegated task.
     func stopAgents() {
-        store.windows.forEach { $0.chat.stop() }
+        store.chats.forEach { $0.stop() }
         tasks.forEach { $0.stop() }
         dropQuestions(from: nil)
         show(L("Agents stopped"))

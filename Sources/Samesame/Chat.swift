@@ -32,7 +32,7 @@ final class ChatSession {
     @ObservationIgnored var givenBy: String?
     private(set) var ownChoice: AgentChoice?
     var choice: AgentChoice { ownChoice ?? .of(purpose) }
-    init(_ purpose: Purpose = .chat, choice: AgentChoice? = nil) { self.purpose = purpose; ownChoice = choice }
+    init(_ purpose: Purpose = .chat, choice: AgentChoice? = nil, id: UUID = UUID()) { self.purpose = purpose; ownChoice = choice; self.id = id }
     /// Whether it starts with what the user wants known about them; commands for selected text send the text alone.
     @ObservationIgnored var knowsUser = true
     /// It may look and note, not act.
@@ -108,7 +108,7 @@ final class ChatSession {
 
     /// The tabs a message is about.
     static func about(_ tab: Tab?, _ attached: [Tab]) -> String {
-        func line(_ t: Tab) -> String { "tab \(t.num): \(t.displayTitle) — \(t.url?.absoluteString ?? "blank")" }
+        func line(_ t: Tab) -> String { t.noteID != nil ? "tab \(t.num), a note of the user's (`text` reads it, `note` writes in it): \(t.displayTitle)" : "tab \(t.num): \(t.displayTitle) — \(t.url?.absoluteString ?? "blank")" }
         return (tab.map { "[The user is looking at Blue \(line($0))]\n" } ?? "")
             + attached.filter { $0.id != tab?.id }.map { "[The user attached Blue \(line($0))]\n" }.joined()
     }
