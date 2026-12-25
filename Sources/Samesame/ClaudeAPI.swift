@@ -129,10 +129,16 @@ enum ClaudeAPI {
 
     // MARK: Key
 
-    private static let item: [CFString: Any] = [kSecClass: kSecClassGenericPassword,
-                                                kSecAttrService: "app.samesame.anthropic", kSecAttrAccount: "api-key"]
+    static let secret = APIKey(service: "app.samesame.anthropic")
+    static var key: String? { secret.value }
+}
 
-    static var key: String? {
+/// A key the user gave Blue for one service, in the Keychain.
+struct APIKey {
+    let service: String
+    private var item: [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "api-key"] }
+
+    var value: String? {
         var query = item
         query[kSecReturnData] = true
         var out: CFTypeRef?
@@ -140,7 +146,7 @@ enum ClaudeAPI {
         return String(data: data, encoding: .utf8)
     }
 
-    static func setKey(_ key: String?) {
+    func set(_ key: String?) {
         SecItemDelete(item as CFDictionary)
         guard let key, !key.isEmpty else { return }
         var add = item

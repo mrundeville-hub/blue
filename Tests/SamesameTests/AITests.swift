@@ -57,19 +57,20 @@ extension AgentReachTests {
         AgentModels.hide([], for: api)
     }
 
-    /// Blue never starts an agent that works on the user's Claude or ChatGPT plan, whatever was saved before.
+    /// Blue starts only the agents whose makers offer them to other programs, whatever was saved before.
     @Test func noPlansInTheChat() {
         let d = UserDefaults.standard, keys = [ChatSession.backendKey, ChatSession.acpCommandKey, "agentFor.task"], before = keys.map { d.object(forKey: $0) }
         defer { for (k, v) in zip(keys, before) { d.set(v, forKey: k) } }
         d.set("claude-code", forKey: ChatSession.backendKey)
-        for c in ["codex-acp", "claude-code-acp", "npx commandcode acp", "/bin/sh -c 'claude'", ""] {
+        for c in ["codex-acp", "claude-code-acp", "npx commandcode acp", "/bin/sh -c 'claude'", "pip", "npx pi", "cursor acp", ""] {
             d.set(c, forKey: ChatSession.acpCommandKey)
             d.set(Data(#"{"backend":"acp","command":"\#(c)","model":"","effort":""}"#.utf8), forKey: "agentFor.task")
             #expect(AgentChoice.chat.command == "commandcode acp" && AgentChoice.of(.task) == AgentChoice(), "\(c)")
         }
         d.set(Data(#"{"backend":"claude-code","command":"","model":"opus","effort":""}"#.utf8), forKey: "agentFor.task")
         #expect(AgentChoice.of(.task) == AgentChoice())
-        #expect(AgentChoice.mayRun("/opt/homebrew/bin/commandcode acp"))
+        for c in ["/opt/homebrew/bin/commandcode acp", "cursor-agent acp", "pi"] { #expect(AgentChoice.mayRun(c), "\(c)") }
+        #expect(["pi", "/x/bin/pi", "cursor-agent acp", "commandcode acp", "api client"].map(Agent.displayName) == ["Pi", "Pi", "Cursor", "Command Code", "api client"])
     }
 
     @Test func closedSites() async throws {

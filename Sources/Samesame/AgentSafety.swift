@@ -152,11 +152,14 @@ extension Agent {
 /// may talk them into using those: here they reach their own settings, Blue's socket and the internet, and nothing else.
 @MainActor
 enum Sandbox {
+    nonisolated static func program(_ command: String) -> String { words(command).first.map { ($0 as NSString).lastPathComponent.lowercased() } ?? "" }
+
     /// The agent's program → the names its folders and variables go by.
     static func names(_ command: String) -> [String] {
-        let program = words(command).first.map { ($0 as NSString).lastPathComponent.lowercased() } ?? ""
+        let program = program(command)
         let known = [("command", ["commandcode", "command-code", "command_code"]), ("codex", ["codex", "openai"]), ("gemini", ["gemini", "google"]),
-                     ("claude", ["claude", "anthropic"]), ("opencode", ["opencode"]), ("goose", ["goose"])]
+                     ("claude", ["claude", "anthropic"]), ("opencode", ["opencode"]), ("goose", ["goose"]),
+                     ("cursor", [])] // it lives in a home of its own: Cursor.home
         return known.first { program.hasPrefix($0.0) }?.1 ?? (program.isEmpty ? [] : [program])
     }
 
@@ -173,7 +176,7 @@ enum Sandbox {
         let own = [temp] + names(command).flatMap { n in [".\(n)", ".config/\(n)", ".cache/\(n)", ".local/share/\(n)", ".local/state/\(n)", "Library/Application Support/\(n)", "Library/Caches/\(n)"] }
             .map { home + "/" + $0 } + [ChatSession.workDir.path]
         // Where programs live, and a script the command names.
-        let programs = [".local/bin", ".local/lib", ".nvm", ".bun", ".npm", ".npm-global", ".volta", ".deno", ".cargo/bin"].map { home + "/" + $0 }
+        let programs = [".local/bin", ".local/lib", ".local/share/cursor-agent", ".nvm", ".bun", ".npm", ".npm-global", ".volta", ".deno", ".cargo/bin"].map { home + "/" + $0 }
             + words(command).filter { $0.hasPrefix("/") }.map { ($0 as NSString).deletingLastPathComponent }.filter { $0.hasPrefix(home + "/") }
             + [app, real(app), real((Bundle.main.executablePath ?? app) as String)]
         let paths = { (l: [String]) in l.map { "(subpath \(q($0)))" }.joined(separator: " ") }
@@ -186,7 +189,7 @@ enum Sandbox {
         (deny file-write*)
         (allow file-write* \(paths(own)) (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/dev"))
         ; its own hooks, plugins and instructions would run or be read later, outside this sandbox
-        (deny file-write* (regex #"^/Users/[^/]+/\\.[^/]+/([^/]+/)?(settings[^/]*\\.json|trusted-[^/]*|config\\.toml|mcp[^/]*|[^/]*\\.md|hooks|skills|agents|commands|plugins|extensions)(/|$)"))
+        (deny file-write* (regex #"^/Users/[^/]+/\\.[^/]+/([^/]+/)?(settings[^/]*\\.json|models\\.json|trusted-[^/]*|config\\.toml|mcp[^/]*|[^/]*\\.md|hooks|skills|agents|commands|plugins|extensions)(/|$)"))
         (deny network-outbound (remote unix-socket))
         (allow network-outbound (remote unix-socket (path-literal \(q(socket)))) (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))
         (deny appleevent-send)
@@ -198,13 +201,19 @@ enum Sandbox {
     /// A login shell (GUI apps lack the user's PATH and the agent's own key) that drops every variable
     /// the agent has no use for, the user's other keys above all, and becomes the agent in the sandbox.
     static func arguments(_ command: String) -> [String] {
-        let own = names(command).map { $0.uppercased().replacingOccurrences(of: "-", with: "_").filter { $0.isLetter || $0.isNumber || $0 == "_" } + "*" }
+        let own = names(command).map { $0.uppercased().replacingOccurrences(of: "-", with: "_").filter { $0.isLetter || $0.isNumber || $0 == "_" } + "_*" }
+            + (program(command) == "pi" ? piKeys : program(command) == Cursor.program ? [Cursor.variable] : [])
+        let home = program(command) == Cursor.program ? Cursor.home.path : NSHomeDirectory()
         let keep = (["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_*", "TMPDIR", "TERM", "TZ", "PWD", "SHLVL", "_", "__CF*", "XDG_*", "NODE_EXTRA_CA_CERTS",
                      "SSL_CERT_*", "NVM_DIR", "NVM_BIN", "BUN_INSTALL", "VOLTA_HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"] + own).joined(separator: "|")
         try? FileManager.default.createDirectory(atPath: temp, withIntermediateDirectories: true)
-        return ["-lc", "for v in ${(k)parameters[(R)*export*]}; do case $v in (\(keep)) ;; (*) unset \"$v\" 2>/dev/null ;; esac; done; export TMPDIR=\"$2\"; exec /usr/bin/sandbox-exec -p \"$1\" " + command,
-                "blue", profile(command), temp]
+        return ["-lc", "for v in ${(k)parameters[(R)*export*]}; do case $v in (\(keep)) ;; (*) unset \"$v\" 2>/dev/null ;; esac; done; export TMPDIR=\"$2\" HOME=\"$3\"; exec /usr/bin/sandbox-exec -p \"$1\" " + command,
+                "blue", profile(command), temp, home]
     }
+
+    /// Pi works with the keys of whatever providers the user has. API keys only: tokens of a plan (ANTHROPIC_OAUTH_TOKEN) stay out.
+    private static let piKeys = ["ANTHROPIC", "OPENAI", "DEEPSEEK", "NVIDIA", "GEMINI", "MISTRAL", "GROQ", "CEREBRAS", "XAI", "OPENROUTER", "AI_GATEWAY", "ZAI", "OPENCODE", "FIREWORKS",
+                                 "TOGETHER", "BASETEN", "KIMI", "META", "MINIMAX", "MOONSHOT", "XIAOMI", "COMMAND_CODE"].map { $0 + "_API_KEY" } + ["HF_TOKEN"]
 }
 
 /// "accounts.google.com" → "google.com", but "me.github.io" stays itself: neighbours on a shared domain are strangers.

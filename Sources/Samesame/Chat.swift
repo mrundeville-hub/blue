@@ -1,8 +1,8 @@
 import AppKit
 import Observation
 
-/// Page chat. Command Code answers, or the Claude API with the user's own key (Settings → Models). Never the user's Claude
-/// or ChatGPT plan: Anthropic doesn't let other apps route requests through it. Those agents come in by MCP and the CLI.
+/// Page chat. Command Code, Cursor or Pi answers, or the Claude API with the user's own key (Settings → Models). Blue runs no agent on
+/// the user's Claude plan: Anthropic doesn't let other apps route requests through it. Claude Code and Codex come in by MCP and the CLI.
 /// One conversation at a time; earlier ones are kept (ChatHistory). Each message carries the tab the user is looking at.
 @Observable @MainActor
 final class ChatSession {
@@ -113,11 +113,11 @@ final class ChatSession {
             + attached.filter { $0.id != tab?.id }.map { "[The user attached Blue \(line($0))]\n" }.joined()
     }
 
-    // MARK: Command Code (over ACP)
+    // MARK: Command Code, Cursor and Pi
 
     private func runACP(_ text: String, _ choice: AgentChoice) {
         let command = choice.command
-        if acp == nil || acp?.command != command { acp?.close(); acp = ACPAgent(command: command, chat: self) }
+        if acp == nil || acp?.command != command { acp?.close(); acp = ACPAgent.of(command, chat: self) }
         running = true
         let agent = acp!
         apiTask = Task {

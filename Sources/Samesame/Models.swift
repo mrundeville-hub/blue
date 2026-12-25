@@ -27,15 +27,15 @@ enum Purpose: String, CaseIterable, Identifiable {
 }
 
 struct AgentChoice: Codable, Hashable {
-    var backend = "acp" // "acp" (Command Code) | "claude-api"
+    var backend = "acp" // "acp" (Command Code, Cursor, Pi) | "claude-api"
     /// How the ACP agent is started.
     var command = commandCode
     /// "" = the agent's own.
     var model = "", effort = ""
 
     static let commandCode = "commandcode acp"
-    /// The agents Blue starts itself. Programs that run on the user's Claude or ChatGPT plan aren't: see ChatSession.
-    static func mayRun(_ command: String) -> Bool { Sandbox.words(command).first.map { ($0 as NSString).lastPathComponent } == "commandcode" }
+    /// The agents Blue starts itself: their makers offer them to other programs. Claude Code isn't one: see ChatSession.
+    static func mayRun(_ command: String) -> Bool { ["commandcode", Cursor.program, "pi"].contains(Sandbox.program(command)) }
     /// What was saved before that rule becomes Command Code.
     var allowed: AgentChoice { backend == "claude-api" || Self.mayRun(command) ? self : AgentChoice() }
 
@@ -97,14 +97,19 @@ final class AgentModels {
 
     struct Known: Identifiable {
         let name: String, choice: AgentChoice, program: String, about: String
+        /// The key it needs, how one begins, and where to get it.
+        var key: APIKey?, sample = "", keyPage: URL?
         var id: String { name }
     }
     static let known = [
         Known(name: "Command Code", choice: AgentChoice(), program: "commandcode", about: L("Its own plan, many models")),
-        Known(name: "Claude API", choice: AgentChoice(backend: "claude-api"), program: "", about: L("Billed to your own key")),
+        Known(name: "Cursor", choice: AgentChoice(command: Cursor.program + " acp"), program: Cursor.program, about: L("Your Cursor plan, with a key from cursor.com"), key: Cursor.key, keyPage: Cursor.keyPage),
+        Known(name: "Pi", choice: AgentChoice(command: "pi"), program: "pi", about: L("Any provider you set up in Pi")),
+        Known(name: "Claude API", choice: AgentChoice(backend: "claude-api"), program: "", about: L("Billed to your own key"), key: ClaudeAPI.secret, sample: "sk-ant-…"),
     ]
     private static let places = ["\(NSHomeDirectory())/.local/bin/", "/opt/homebrew/bin/", "/usr/local/bin/", "\(NSHomeDirectory())/.bun/bin/", "\(NSHomeDirectory())/.npm-global/bin/"]
-    static func has(_ k: Known) -> Bool { k.program.isEmpty ? ClaudeAPI.key != nil : places.contains { FileManager.default.isExecutableFile(atPath: $0 + k.program) } }
+    static func installed(_ k: Known) -> Bool { k.program.isEmpty || places.contains { FileManager.default.isExecutableFile(atPath: $0 + k.program) } }
+    static func has(_ k: Known) -> Bool { installed(k) && (k.key == nil || k.key?.value != nil) }
 
     /// The ones to choose from: found here, and whatever is chosen already.
     static func offered(_ now: AgentChoice) -> [AgentChoice] {
@@ -117,7 +122,7 @@ final class AgentModels {
     func load(_ c: AgentChoice, again: Bool = false) {
         guard c.backend == "acp", !c.command.isEmpty, again || ACPAgent.models(c.command).isEmpty, asking.insert(c.command).inserted else { return }
         Task {
-            let chat = ChatSession(), agent = ACPAgent(command: c.command, chat: chat)
+            let chat = ChatSession(), agent = ACPAgent.of(c.command, chat: chat)
             // It must not hang in "asking" when an agent waits for a sign-in.
             let limit = Task { try? await Task.sleep(for: .seconds(30)); agent.close() }
             try? await agent.start()
@@ -200,8 +205,9 @@ struct AISettings: View {
 
 struct ModelsSettings: View {
     @State private var models = AgentModels.shared
+    @Environment(Browser.self) private var browser
     @State private var key = ""
-    @State private var addingKey = false
+    @State private var addingKey: String? // the agent it is for
 
     var body: some View {
         let _ = models.version
@@ -211,17 +217,19 @@ struct ModelsSettings: View {
                     HStack {
                         Named(k.name, k.about)
                         Spacer()
-                        if k.choice.backend == "claude-api" {
-                            if ClaudeAPI.key != nil {
+                        if !AgentModels.installed(k) { Text("Not on this Mac").foregroundStyle(.tertiary) }
+                        else if let secret = k.key {
+                            if secret.value != nil {
                                 Text("Key in the Keychain").foregroundStyle(.secondary)
-                                Button("Remove") { ClaudeAPI.setKey(nil); models.version += 1 }
-                            } else { Button(addingKey ? "Cancel" : "Add Key") { addingKey.toggle() } }
-                        } else { Text(AgentModels.has(k) ? "Found" : "Not on this Mac").foregroundStyle(AgentModels.has(k) ? .secondary : .tertiary) }
+                                Button("Remove") { secret.set(nil); models.version += 1 }
+                            } else { Button(addingKey == k.id ? "Cancel" : "Add Key") { (key, addingKey) = ("", addingKey == k.id ? nil : k.id) } }
+                        } else { Text("Found").foregroundStyle(.secondary) }
                     }
-                    if k.choice.backend == "claude-api", addingKey {
+                    if let secret = k.key, addingKey == k.id {
                         HStack {
-                            SecureField("Key", text: $key, prompt: Text("sk-ant-…").foregroundStyle(.tertiary)).labelsHidden()
-                            Button("Save") { ClaudeAPI.setKey(key.trimmingCharacters(in: .whitespaces)); (key, addingKey) = ("", false); models.version += 1 }.disabled(key.isEmpty)
+                            SecureField("Key", text: $key, prompt: Text(verbatim: k.sample).foregroundStyle(.tertiary)).labelsHidden()
+                            if let page = k.keyPage { Button("Get a Key") { browser.add(Tab(url: page), select: true) } }
+                            Button("Save") { secret.set(key.trimmingCharacters(in: .whitespaces)); (key, addingKey) = ("", nil); models.version += 1 }.disabled(key.isEmpty)
                         }
                     }
                 }

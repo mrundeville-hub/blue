@@ -1162,7 +1162,7 @@
 "logins import csv autofill touch id weak reused leaked checkup one-time codes totp 2fa google authenticator" = "логины импорт вход слабые повторные утечки проверка одноразовые коды двухфакторная";
 "macOS will ask to let Blue read “%@” — click Allow." = "macOS спросит, можно ли Blue прочитать «%@»: нажмите «Разрешить».";
 "microphone" = "микрофон";
-"models claude api key command code codex mcp effort provider subscription" = "модели ключ усилие провайдер подписка клод";
+"models claude api key command code cursor pi openrouter codex mcp effort provider subscription" = "модели ключ усилие провайдер подписка клод курсор";
 "none here" = "здесь ничего";
 "note this about you under “%@”, for later conversations" = "записать это о вас в «%@» для следующих разговоров";
 "notifications" = "уведомления";
@@ -1606,3 +1606,7 @@
 "Not what your calendar says? Add its account to this Mac, with Calendars on." = "В вашем календаре иначе? Добавьте его учётную запись на этот Mac и включите в ней календари.";
 "Open Gmail and sign in to see it here" = "Откройте Gmail и войдите, чтобы видеть письма здесь";
 "Unread" = "Есть непрочитанное";
+"Add a Cursor key in Settings → Models." = "Добавьте ключ Cursor в Настройках → Модели.";
+"Any provider you set up in Pi" = "Любой провайдер, которого вы подключили в Pi";
+"Get a Key" = "Получить ключ";
+"Your Cursor plan, with a key from cursor.com" = "Ваш тариф Cursor, по ключу с cursor.com";

@@ -1,17 +1,18 @@
 import Foundation
 
-/// Agent Client Protocol client: runs the ACP agent (`commandcode acp`, AgentChoice.mayRun)
+/// Agent Client Protocol client: runs the ACP agent (`commandcode acp` or `cursor-agent acp`, AgentChoice.mayRun)
 /// with Blue's browser tools as its MCP server. JSON-RPC 2.0, one message per line on stdio.
-/// The agent signs in with its own account; Blue never sees its credentials.
+/// Command Code signs in with its own account and Blue never sees it; Cursor gets the key the user gave Blue for it (Cursor.swift).
+/// Pi speaks a protocol of its own: PiAgent.
 @MainActor
-final class ACPAgent {
+class ACPAgent {
     let command: String
-    private weak var chat: ChatSession?
+    weak var chat: ChatSession?
     private let process = Process()
     private let stdin = Pipe()
     private var nextID = 0
     private var pending: [Int: CheckedContinuation<Data, Error>] = [:] // result as JSON: [String: Any] isn't Sendable
-    private var session: String?
+    var session: String?
     private(set) var alive = true
     var started: Bool { session != nil }
     private var starting: Task<Void, Error>?
@@ -37,11 +38,21 @@ final class ACPAgent {
         var errorDescription: String? { message }
     }
 
-    init(command: String, chat: ChatSession) {
+    static func of(_ command: String, chat: ChatSession) -> ACPAgent {
+        switch Sandbox.program(command) {
+        case "pi": PiAgent(command: command, chat: chat)
+        case Cursor.program: ACPAgent(command: command, chat: chat, environment: Cursor.environment())
+        default: ACPAgent(command: command, chat: chat)
+        }
+    }
+
+    /// `line`: how the program is started, when the command alone doesn't say it all.
+    init(command: String, chat: ChatSession, line: String? = nil, environment: [String: String] = [:]) {
         self.command = command
         self.chat = chat
         process.executableURL = URL(filePath: "/bin/zsh")
-        process.arguments = Sandbox.arguments(command)
+        process.arguments = Sandbox.arguments(line ?? command)
+        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
         process.currentDirectoryURL = ChatSession.workDir
         process.standardInput = stdin
         let stdout = Pipe()
@@ -69,21 +80,31 @@ final class ACPAgent {
         do { try await starting!.value } catch { starting = nil; throw error }
     }
 
-    private func connect() async throws {
+    /// Blue's own tools, as an MCP server the agent starts.
+    static func server(_ command: String, _ chat: ChatSession?) -> (program: String, args: [String], environment: [String: String]) {
+        (Bundle.main.executablePath ?? "blue", ["mcp"],
+         ["SAMESAME_INNER": "1", "SAMESAME_AGENT": command, "SAMESAME_SESSION": chat?.id.uuidString ?? "", "HOME": NSHomeDirectory()]) // Cursor's own HOME is another
+    }
+
+    func connect() async throws {
         guard alive else { throw Failure(message: L("Couldn't start `\(command)`.")) }
+        if isCursor, process.environment?[Cursor.variable] == nil { throw Failure(message: L("Add a Cursor key in Settings → Models.")) }
         _ = try await request("initialize", ["protocolVersion": 1,
                                              "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false]])
-        let exe = Bundle.main.executablePath ?? "blue"
+        let blue = Self.server(command, chat)
         let result = try await request("session/new", ["cwd": ChatSession.workDir.path,
-                                                       "mcpServers": [["name": "blue", "command": exe, "args": ["mcp"],
-                                                                        "env": [["name": "SAMESAME_INNER", "value": "1"], ["name": "SAMESAME_AGENT", "value": command],
-                                                                                ["name": "SAMESAME_SESSION", "value": chat?.id.uuidString ?? ""]]]]])
+                                                       "mcpServers": [["name": "blue", "command": blue.program, "args": blue.args,
+                                                                        "env": blue.environment.map { ["name": $0, "value": $1] }]]])
         session = result["sessionId"] as? String
         let offer = result["models"] as? [String: Any]
         let models = (offer?["availableModels"] as? [[String: Any]] ?? []).compactMap { m in
             (m["modelId"] as? String).map { Model(id: $0, name: m["name"] as? String ?? $0) }
         }
-        guard !models.isEmpty, let current = offer?["currentModelId"] as? String else { return }
+        try offers(models, now: offer?["currentModelId"] as? String)
+    }
+
+    func offers(_ models: [Model], now current: String?) throws {
+        guard !models.isEmpty, let current else { return }
         using = current
         Self.remember(try JSONEncoder().encode(models), command, "acpModels")
         Self.remember(current, command, "acpDefaultModel")
@@ -94,9 +115,13 @@ final class ACPAgent {
     /// Switches the session to the model the user picked; "" is the agent's own.
     func use(_ model: String) async throws {
         try await start()
-        guard let session, let want = model.isEmpty ? Self.standardModel(command) : model, want != using, Self.models(command).contains(where: { $0.id == want }) else { return }
-        try await request("session/set_model", ["sessionId": session, "modelId": want])
+        guard let want = model.isEmpty ? Self.standardModel(command) : model, want != using, Self.models(command).contains(where: { $0.id == want }) else { return }
+        try await select(want)
         using = want
+    }
+
+    func select(_ model: String) async throws {
+        try await request("session/set_model", ["sessionId": session ?? "", "modelId": model])
     }
 
     /// Sends the message and waits for the turn to end.
@@ -124,30 +149,39 @@ final class ACPAgent {
 
     @discardableResult
     private func request(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
+        try await ask { ["jsonrpc": "2.0", "id": $0, "method": method, "params": params] }
+    }
+
+    /// Sends what `message` makes of a new id, and waits for the answer to it.
+    @discardableResult
+    func ask(_ message: (Int) -> [String: Any]) async throws -> [String: Any] {
         nextID += 1
         let id = nextID
         let data = try await withCheckedThrowingContinuation { c in
             pending[id] = c
-            send(["jsonrpc": "2.0", "id": id, "method": method, "params": params])
+            send(message(id))
         }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
-    private func send(_ message: [String: Any]) {
+    /// The answer to `id` came: its result, or what went wrong.
+    func answered(_ id: Int, _ result: [String: Any]?, error: String?) {
+        guard let c = pending.removeValue(forKey: id) else { return }
+        if let error { c.resume(throwing: Failure(message: error)) } else {
+            c.resume(returning: (try? JSONSerialization.data(withJSONObject: result ?? [:])) ?? Data("{}".utf8))
+        }
+    }
+
+    func send(_ message: [String: Any]) {
         guard alive, var data = try? JSONSerialization.data(withJSONObject: message) else { return }
         data.append(10)
         try? stdin.fileHandleForWriting.write(contentsOf: data)
     }
 
-    private func handle(_ m: [String: Any]) {
+    func handle(_ m: [String: Any]) {
         let method = m["method"] as? String
-        if method == nil, let id = m["id"] as? Int, let c = pending.removeValue(forKey: id) {
-            if let error = m["error"] as? [String: Any] {
-                c.resume(throwing: Failure(message: error["message"] as? String ?? "agent error"))
-            } else {
-                c.resume(returning: (try? JSONSerialization.data(withJSONObject: m["result"] as? [String: Any] ?? [:])) ?? Data("{}".utf8))
-            }
-            return
+        if method == nil, let id = m["id"] as? Int {
+            return answered(id, m["result"] as? [String: Any], error: (m["error"] as? [String: Any]).map { $0["message"] as? String ?? "agent error" })
         }
         let params = m["params"] as? [String: Any] ?? [:]
         switch method {
@@ -157,7 +191,10 @@ final class ACPAgent {
             case "agent_message_chunk":
                 if let t = (u["content"] as? [String: Any])?["text"] as? String { chat?.acpText(t) }
             case "tool_call":
-                chat?.acpTool(u["title"] as? String ?? "tool", u["rawInput"] as? [String: Any] ?? [:])
+                let title = u["title"] as? String ?? "tool"
+                if !(isCursor && title == Cursor.unnamed) { chat?.acpTool(title, u["rawInput"] as? [String: Any] ?? [:]) }
+            case "tool_call_update" where isCursor:
+                if let (tool, args) = Cursor.call(u) { chat?.acpTool(tool, args) }
             default: break
             }
         case "session/request_permission":
@@ -179,15 +216,19 @@ final class ACPAgent {
         func option(_ kind: String) -> String? { options.first { $0["kind"] as? String == kind }?["optionId"] as? String }
         // Browser tools ask the user themselves when they need to (Agent.approvalNeeded).
         // The whole name: some agents title a shell command with its own words.
-        let allowed = title.hasPrefix("mcp__blue__") && CLI.innerTools.contains { $0.name == title.dropFirst("mcp__blue__".count) }
+        let allowed = CLI.innerTools.contains { title == "mcp__blue__" + $0.name || isCursor && title == Cursor.title($0.name) }
         let choice = allowed ? option("allow_once") : option("reject_once")
         let outcome: [String: Any] = choice.map { ["outcome": "selected", "optionId": $0] } ?? ["outcome": "cancelled"]
         send(["jsonrpc": "2.0", "id": id, "result": ["outcome": outcome]])
     }
 
-    private func ended() {
+    private var isCursor: Bool { Sandbox.program(command) == Cursor.program }
+
+    var stopped: Failure { Failure(message: L("`\(command)` stopped. Is it installed and signed in?")) }
+
+    func ended() {
         alive = false
-        for c in pending.values { c.resume(throwing: Failure(message: L("`\(command)` stopped. Is it installed and signed in?"))) }
+        for c in pending.values { c.resume(throwing: stopped) }
         pending = [:]
     }
 }
