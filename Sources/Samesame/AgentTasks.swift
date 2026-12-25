@@ -36,7 +36,7 @@ extension Browser {
         c.onEnd = { [unowned store, weak c] in
             guard let c else { return }
             if store.persist, !c.isPrivate { ChatHistory.save(c.saved) }
-            guard !store.windows.contains(where: { $0.chat === c && $0.chatShown }) else { return }
+            guard !store.windows.contains(where: { $0.chat === c && $0.chatShown || $0.chatPane?.chatID == c.id }) else { return }
             c.unseen = true
             if case .done = c.state(store.front) { store.front.show(L("Done: \(c.title)")) }
         }
@@ -61,6 +61,7 @@ extension Browser {
 
     /// An earlier chat; the live one when it's still here.
     func openChat(_ saved: ChatHistory.Chat) {
+        if let pane = tabs.first(where: { $0.chatID == saved.id }) { return selectedID = pane.id }
         if let live = tasks.first(where: { $0.id == saved.id }) { return switchChat(to: live) }
         guard saved.id != chat.id else { return }
         let c = adopt(ChatSession())
@@ -69,6 +70,7 @@ extension Browser {
     }
 
     func openTask(_ c: ChatSession) {
+        if let pane = tabs.first(where: { $0.chatID == c.id }) { c.unseen = false; return selectedID = pane.id }
         switchChat(to: c)
         c.unseen = false
         askLine = false
@@ -78,14 +80,78 @@ extension Browser {
     func removeTask(_ c: ChatSession) {
         if c.running { c.stop() }
         tasks.removeAll { $0 === c }
-        if !store.windows.contains(where: { $0.chat === c }) { c.rest() } // it stays in the chat history
+        if !store.chats.contains(where: { $0 === c }) { c.rest() } // it stays in the chat history
     }
 
     /// Every minute: agents that have been idle for ten give their memory back, tasks done two hours ago leave the list.
     func tidyTasks(now: Date = .now) {
-        for c in tasks + store.windows.map(\.chat) where !c.running && now.timeIntervalSince(c.usedAt) > 600 { c.rest() }
+        for c in tasks + store.chats where !c.running && now.timeIntervalSince(c.usedAt) > 600 { c.rest() }
         if tasks.contains(where: { !$0.running && now.timeIntervalSince($0.usedAt) > AgentVisit.keep }) {
             tasks.removeAll { !$0.running && now.timeIntervalSince($0.usedAt) > AgentVisit.keep }
+        }
+    }
+}
+
+// MARK: A chat in a tab, beside a page
+
+extension Store {
+    /// Those the user talks to; tasks are apart.
+    var chats: [ChatSession] { windows.map(\.chat) + paneChats.values }
+}
+
+extension Browser {
+    /// The chat in the split on screen: it stands in for the panel.
+    var chatPane: Tab? { selected.flatMap { shown($0).first { $0.chatID != nil } } }
+
+    /// The conversation of a chat's tab; after a restart it comes from the history.
+    @discardableResult
+    func wakeChat(_ tab: Tab) -> ChatSession? {
+        guard let id = tab.chatID else { return nil }
+        if let c = store.paneChats[id] { return c }
+        let live = tasks.first { $0.id == id }, c = live ?? adopt(ChatSession(id: id))
+        if live == nil, persist, let saved = ChatHistory.all().first(where: { $0.id == id }) { c.open(saved) }
+        tasks.removeAll { $0 === c }
+        store.paneChats[id] = c
+        return c
+    }
+
+    /// "Chat" of the "+": what is said in the panel moves over, else a new one.
+    func openChatPane(beside tab: Tab) {
+        guard AI.level != .off else { return show(AI.offText) }
+        if let there = panes(tab).first(where: { $0.chatID != nil }) { return selectedID = there.id }
+        var id = UUID()
+        if chatOpen {
+            if !chat.items.isEmpty { id = chat.id; store.paneChats[id] = chat; chat = adopt(ChatSession()) }
+            closeChat()
+        }
+        open(Tab.chatURL(id), L("Chat"), beside: tab)
+    }
+
+    /// Another conversation in the same tab.
+    func setChat(_ saved: ChatHistory.Chat? = nil, in tab: Tab) {
+        if let saved, let there = tabs.first(where: { $0.chatID == saved.id }) { return selectedID = there.id }
+        let old = tab.chatID
+        tab.url = Tab.chatURL(saved?.id ?? UUID())
+        tab.title = saved?.title ?? L("Chat")
+        wakeChat(tab)
+        if let old { leaveChat(old) }
+        save()
+    }
+
+    func leaveChat(_ id: UUID) {
+        guard !tabs.contains(where: { $0.chatID == id }), let c = store.paneChats.removeValue(forKey: id) else { return }
+        if c.running { addTask(c) } else { c.rest() }
+    }
+
+    /// Something to do for an agent, from a menu or the field: in the chat on screen, else in the panel.
+    func ask(_ text: String, about tab: Tab?) {
+        if let pane = chatPane {
+            if wakeChat(pane).map({ $0.running || !$0.items.isEmpty }) == true { setChat(in: pane) }
+            wakeChat(pane)?.send(text, tab: tab)
+        } else {
+            if chat.running || !chat.items.isEmpty { newChat() }
+            if !chatShown { toggleChat(floating: false) }
+            chat.send(text, tab: tab)
         }
     }
 }

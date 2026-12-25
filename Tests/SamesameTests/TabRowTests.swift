@@ -50,19 +50,24 @@ private final class Resting: NSWindow {
         #expect(b.selectedID == nil)
     }
 
-    /// Near an edge a tab goes between the rows, in the middle the two become one row; a third pushes nobody out.
+    /// Near an edge a tab goes between the rows, in the middle the two become one row; a third joins them, a fourth pushes nobody out.
     @Test func droppedOnATabOpensBeside() {
         #expect([0.1, 0.5, 0.9].map { DropOnTab.place($0, joins: true) } == [.before, .beside, .after])
         #expect([0.1, 0.45, 0.55].map { DropOnTab.place($0, joins: false) } == [.before, .before, .after])
         let t = (0..<5).map { Samesame.Tab(url: URL(string: "https://e\($0).example/")!, title: "\($0)", lazy: true) }
         for one in t.reversed() { b.add(one, select: false) }
-        func rows() -> [String] { b.todayRows.map { r in r.tab.title + (b.rowPartner(r.tab).map { "|" + $0.title } ?? "") } }
+        func rows() -> [String] { b.todayRows.map { r in b.row(r.tab).map(\.title).joined(separator: "|") } }
         #expect(rows() == ["0", "1", "2", "3", "4"])
         b.drop([t[0].id], .beside, t[3])
         #expect(rows() == ["1", "2", "3|0", "4"] && b.selectedID == t[3].id)
-        #expect(!b.canJoin(t[1].id, t[3]) && !b.canJoin(t[3].id, t[1]) && !b.canJoin(t[1].id, t[1]) && b.canJoin(t[1].id, t[2]))
-        b.drop([t[1].id], .beside, t[3]) // full: it goes under them
-        #expect(rows() == ["2", "3|0", "1", "4"])
+        #expect(b.canJoin(t[1].id, t[3]) && !b.canJoin(t[3].id, t[1]) && !b.canJoin(t[1].id, t[1]) && b.canJoin(t[1].id, t[2]))
+        b.drop([t[1].id], .beside, t[3])
+        #expect(rows() == ["2", "3|0|1", "4"] && !b.canJoin(t[2].id, t[3]))
+        b.drop([t[2].id], .beside, t[3]) // full: it goes under them
+        #expect(rows() == ["3|0|1", "2", "4"])
+        b.detach(t[1])
+        b.drop([t[1].id], .after, t[3])
+        #expect(rows() == ["3|0", "1", "2", "4"])
         b.drop([t[2].id], .after, t[4])
         b.drop([t[4].id], .before, t[3])
         #expect(rows() == ["4", "3|0", "1", "2"])
@@ -71,7 +76,7 @@ private final class Resting: NSWindow {
         // On a pinned tab it is pinned too; a favorite only takes it in.
         b.setKind(t[1], .pinned)
         b.drop([t[2].id], .beside, t[1])
-        #expect(t[2].kind == .pinned && b.rowPartner(t[1]) === t[2])
+        #expect(t[2].kind == .pinned && b.row(t[1]).last === t[2])
         b.setKind(t[4], .favorite)
         #expect(!b.canJoin(t[0].id, t[4]))
         let secret = Samesame.Tab(url: nil, lazy: true, isPrivate: true), pinned = Samesame.Tab(url: nil, lazy: true)
@@ -102,15 +107,15 @@ private final class Resting: NSWindow {
         try click(50, .option)
         #expect(try await until { b.partner(of: t)?.url?.host() == "one.example" })
         let right = try #require(b.partner(of: t))
-        #expect(b.splitPair(t)?.0 === t && b.rowPartner(t) === right && b.selectedID == t.id && t.url?.host() == "text.example")
+        #expect(b.row(t).map(\.id) == [t.id, right.id] && b.selectedID == t.id && t.url?.host() == "text.example")
         try click(150, .option)
         #expect(try await until { right.url?.host() == "two.example" })
         #expect(b.tabs.count == before + 1 && b.partner(of: t) === right)
-        // The user's own pair: theirs goes to a row of its own.
+        // The user's own pair: a third pane.
         right.besideOf = nil
         try click(50, .option)
-        #expect(try await until { b.partner(of: t)?.url?.host() == "one.example" })
-        #expect(b.tabs.count == before + 2 && b.tabs.contains { $0 === right } && b.partner(of: right) == nil)
+        #expect(try await until { b.panes(t).count == 3 })
+        #expect(b.panes(t).map { $0.url?.host() } == ["text.example", "one.example", "two.example"] && b.tabs.count == before + 2)
         // Switched off, or with ⌥ given to Peek, it is a link like any other.
         UserDefaults.standard.set("option", forKey: Prefs.peekKey)
         defer { UserDefaults.standard.removeObject(forKey: Prefs.peekKey); UserDefaults.standard.removeObject(forKey: Prefs.linksBeside) }

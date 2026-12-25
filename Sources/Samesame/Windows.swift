@@ -13,6 +13,10 @@ final class Store {
     let dir: URL?
     /// How the files in it were read.
     @ObservationIgnored var files: [String: Kept.State] = [:]
+    var splits: [Split] = []
+    /// Conversations in tabs of their own (samesame://chat/…).
+    var paneChats: [UUID: ChatSession] = [:]
+    @ObservationIgnored var notes: [UUID: Note] = [:]
     var tabs: [Tab] = [] { didSet { if sharesScreen { lookWhoShares() } } }
     /// Something private in the window is out of sight (Concealed.swift): the user's own switch, and a page that shares the screen.
     var hidesByHand = false
@@ -51,7 +55,7 @@ final class Store {
     @ObservationIgnored var unclaimed: [Tab.ID: Handoff] = [:]
     var agentAllowedHosts: Set<String> = [] { didSet { if persist { UserDefaults.standard.set(agentAllowedHosts.sorted(), forKey: "agentAlways") } } }
     var agentNever: Set<String> = [] { didSet { if persist { UserDefaults.standard.set(agentNever.sorted(), forKey: "agentNever") } } }
-    @ObservationIgnored var closed: [(url: URL, title: String, profile: Profile.ID?)] = []
+    @ObservationIgnored var closed: [(url: URL, title: String, profile: Profile.ID?, group: (UUID, Int)?)] = []
     @ObservationIgnored var network: NWPathMonitor?
     /// SwiftUI's way to open a window, handed over by the first one on screen; nil = the main window.
     @ObservationIgnored var openWindow: ((UUID?) -> Void)?
@@ -95,7 +99,7 @@ extension Browser {
     var isFront: Bool { store.front === self }
 
     /// On screen in some window.
-    func isShown(_ tab: Tab) -> Bool { store.windows.contains { $0.isActive(tab) } }
+    func isShown(_ tab: Tab) -> Bool { store.windows.contains { $0.isActive(tab) } && !isAway(tab) }
 
     /// The other window a tab has to be looked at in: it is on screen there, or is one of its own.
     func otherWindow(for tab: Tab) -> Browser? {
@@ -126,13 +130,12 @@ extension Browser {
 
     /// The tab becomes this window's; the one it was on screen in goes on to its next tab.
     func take(over tab: Tab) {
-        let partner = partner(of: tab)
         for w in store.windows where w !== self && w.isActive(tab) { w.leave(tab) }
-        for t in [tab, partner].compactMap(\.self) { t.windowID = id; t.browser = self }
+        for t in panes(tab) { t.windowID = id; t.browser = self }
     }
 
     private func leave(_ tab: Tab) {
-        let gone = Set([tab.id, partner(of: tab)?.id].compactMap(\.self))
+        let gone = Set(panes(tab).map(\.id))
         selectedID = next(after: tab).flatMap { gone.contains($0.id) ? nil : $0.id } ?? here.first { $0.isLoaded && !gone.contains($0.id) }?.id
     }
 
@@ -209,7 +212,7 @@ extension Browser {
         let own = tabs.filter { $0.windowID == id && $0.kind == .today && !$0.agent }
         let main = store.windows[0]
         main.unlessUnfinished(own, still: { t in !main.isShown(t) && main.today.contains { $0 === t } }, stays: { main.show(L("A page with unfinished text moved to this window")) }) { list in
-            main.store.closed += list.reversed().compactMap { t in t.isPrivate ? nil : t.url.map { ($0, t.title, t.profile) } }
+            main.store.closed += list.reversed().compactMap { t in t.isPrivate ? nil : t.url.map { ($0, t.title, t.profile, nil) } }
             main.archiveTabs(list)
             if list.contains(where: \.isPrivate), !main.tabs.contains(where: \.isPrivate) { Web.resetPrivate() }
         }

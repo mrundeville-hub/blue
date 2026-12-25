@@ -234,7 +234,7 @@ struct BrowserView: View {
                         .frame(minWidth: 0, maxWidth: .infinity) // squeezes instead of pushing the sidebar off-screen
                         .padding(margin)
                         .padding(sidebarRight ? .trailing : .leading, docked ? -margin : 0)
-                    if browser.chatOpen {
+                    if browser.chatOpen, browser.chatPane == nil {
                         ChatView()
                             .frame(width: chatWidth)
                             .background(.background, in: .rect(cornerRadius: look.corners)) // a card like the page's
@@ -361,13 +361,14 @@ struct Content: View {
 
     var body: some View {
         if let tab = browser.selected {
-            if let (left, right) = browser.splitPair(tab) {
-                HStack(spacing: max(2, look.margin)) {
-                    ForEach([left, right]) { Pane(tab: $0, split: true) } // changing places, each keeps its page
+            let panes = browser.shown(tab), split = browser.split(of: tab.id) != nil
+            HStack(spacing: max(2, look.margin)) {
+                ForEach(panes) { t in // changing places, each keeps its page
+                    Pane(tab: t, split: split)
+                        .frame(maxWidth: t.chatID != nil && panes.contains { $0.chatID == nil } ? 440 : .infinity) // a chat needs less than a page
                 }
-            } else {
-                Pane(tab: tab, split: false)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { browser.contentWidth = $0 }
         } else {
             Color(nsColor: .windowBackgroundColor)
                 .overlay { CommandBar(home: true) }
@@ -391,13 +392,14 @@ struct Pane: View {
         let active = tab.id == browser.selectedID
         let barSpace = browser.focusMode ? 0 : AddressBar.height
         VStack(spacing: 0) {
-            if !browser.focusMode { AddressBar(tab: tab, split: split).zIndex(1) } // its tooltips hang over the page
+            if !browser.focusMode { bar.zIndex(1) } // its tooltips hang over the page
             if bookmarksBar, !browser.focusMode, !split { BookmarksBar(tab: tab) }
             if tab.isInternal {
                 Group {
-                    if tab.url == Tab.historyURL { HistoryView() } else if tab.url == Tab.bookmarksURL { BookmarksView() } else if tab.url == Tab.journalURL { JournalView() } else { SettingsView() }
+                    if tab.chatID != nil { ChatPane(tab: tab) } else if let id = tab.noteID { NoteView(tab: tab, note: browser.store.note(id)) } else if tab.url == Tab.historyURL { HistoryView() } else if tab.url == Tab.bookmarksURL { BookmarksView() } else if tab.url == Tab.journalURL { JournalView() } else { SettingsView() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(.background)
+                .modifier(DropOnPane(browser: browser, tab: tab))
             } else {
                 WebViewHost(webView: tab.webView).id(tab.id)
                     .overlay { if let c = tab.cover { PageCover(image: c) } }
@@ -424,7 +426,7 @@ struct Pane: View {
             .overlay(alignment: .top) {
                 if browser.focusMode {
                     if revealBar {
-                        AddressBar(tab: tab, split: split)
+                        bar
                             .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
                             .onHover { if !$0, browser.keeping == nil { withAnimation(.snappy) { revealBar = false } } }
                             .onChange(of: browser.keeping) { if browser.keeping == nil { withAnimation(.snappy) { revealBar = false } } }
@@ -438,20 +440,24 @@ struct Pane: View {
             .clipShape(.rect(cornerRadius: corners))
             .overlay { RoundedRectangle(cornerRadius: corners).stroke(.black.opacity(0.1), lineWidth: 0.5) } // hairline edge
             .overlay {
-                if split, active { RoundedRectangle(cornerRadius: corners).stroke(Color.accentColor.opacity(0.6), lineWidth: 2) }
+                if active, browser.shown(tab).count > 1 { RoundedRectangle(cornerRadius: corners).stroke(Color.accentColor.opacity(0.6), lineWidth: 2) }
             }
             .overlay {
                 if let place = browser.dropBeside, place.tab == tab.id {
                     HStack(spacing: 0) {
                         if place.left == false { Color.clear }
                         RoundedRectangle(cornerRadius: corners).fill(Color.accentColor.opacity(0.18))
-                            .overlay { Text(place.left == nil ? "Swap Sides" : "Open Beside").font(.headline).fixedSize().padding(.horizontal, 16).padding(.vertical, 8).panel(.capsule) }
+                            .overlay { Text(place.left == nil ? "Swap Places" : "Open Beside").font(.headline).fixedSize().padding(.horizontal, 16).padding(.vertical, 8).panel(.capsule) }
                         if place.left == true { Color.clear }
                     }
                     .allowsHitTesting(false)
                 }
             }
             .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+    }
+
+    @ViewBuilder private var bar: some View {
+        if tab.chatID != nil { ChatBar(tab: tab) } else if let id = tab.noteID { NoteBar(tab: tab, note: browser.store.note(id)) } else { AddressBar(tab: tab, split: split) }
     }
 }
 
@@ -567,10 +573,8 @@ struct CommandBar: View {
         let splitting = !home && browser.commandBar == .split, resting = text.isEmpty && !acting
         let commands = !splitting && Prefs.on(Prefs.fieldCommands)
         let local = browser.hidesPrivate ? (splitting || text.isEmpty ? [] : Self.answers(browser, text) + Self.actions(browser, matching: text))
-            : splitting && text.isEmpty
-            ? browser.splitCandidates.compactMap { t in t.url.map { Suggestion(url: $0, title: t.displayTitle, tab: t) } }
-            : splitting ? [] : home && resting ? browser.newTabPrivate ? [] : browser.recentTabs() : browser.commandBar == .newTab && text.isEmpty ? browser.startSuggestions()
-            : Self.answers(browser, text) + Self.actions(browser, matching: text) + Self.with(servers, browser.suggestions(for: text))
+            : splitting ? Self.beside(browser, text) : home && resting ? browser.newTabPrivate ? [] : browser.recentTabs() : browser.commandBar == .newTab && text.isEmpty ? browser.startSuggestions()
+            : Self.answers(browser, text) + Self.actions(browser, matching: text) + Self.with(servers, browser.suggestions(for: text)) + (text.count > 1 ? Self.notes(browser, text.lowercased()) : [])
         let suggestions = acting ? Self.commands(browser, matching: text) : local + searches.prefix(max(3, 8 - local.count)).map {
             Suggestion(url: Prefs.engine.url($0), title: $0, isSearch: true)
         }
@@ -578,7 +582,7 @@ struct CommandBar: View {
         ZStack(alignment: .top) {
             if !home { Color.black.opacity(0.12).onTapGesture { browser.commandBar = nil } }
             VStack(spacing: 6) {
-                TextField("", text: $text, prompt: Text(acting ? "Find an action" : splitting ? "Open beside this page" : home && browser.newTabPrivate ? "Private tab: search or enter URL" : home && AI.level != .off ? "Search, enter URL or ask" : "Search or enter URL").foregroundStyle(Color.primary.opacity(0.3)))
+                TextField("", text: $text, prompt: Text(acting ? "Find an action" : splitting ? "Add to Split View" : home && browser.newTabPrivate ? "Private tab: search or enter URL" : home && AI.level != .off ? "Search, enter URL or ask" : "Search or enter URL").foregroundStyle(Color.primary.opacity(0.3)))
                     .textFieldStyle(.plain).font(.system(size: 20))
                     .accessibilityLabel(acting ? "Find an action" : "Search or enter URL")
                     .focused($focused)
@@ -602,7 +606,7 @@ struct CommandBar: View {
                         let first = Self.actions(browser, matching: text).first?.title.lowercased()
                         let typed = text.trimmingCharacters(in: .whitespaces).lowercased()
                         highlighted = !typed.isEmpty && first?.hasPrefix(typed) == true || !Self.answers(browser, text).isEmpty ? 1 : 0
-                        if splitting { highlighted = text.isEmpty ? 1 : 0 } // no commands here, only pages
+                        if splitting { highlighted = Self.firstBeside(browser, text) }
                         else if text.isEmpty { highlighted = atRest }
                     }
                     .padding(.trailing, commands ? 110 : 0)
@@ -670,7 +674,7 @@ struct CommandBar: View {
                 if new != nil { browser.commandBar = nil } else if old != nil { return } // asked for again: only the keyboard goes there
             }
             text = browser.commandBar == .edit ? browser.selected?.url?.absoluteString ?? "" : ""
-            highlighted = browser.commandBar == .split ? 1 : atRest
+            highlighted = browser.commandBar == .split ? Self.firstBeside(browser, "") : atRest
             focused = true
             // On the bar's first frame the field may not be in the window yet and the request is lost
             // (the page keeps the keyboard): ask again on the next pass.
@@ -699,15 +703,37 @@ struct CommandBar: View {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard home || browser.commandBar == .newTab, q.count > 1, !browser.newTabPrivate, AI.level != .off else { return nil }
         return Suggestion(url: URL(string: "samesame://ask")!, title: L("Ask “\(q)”"), action: { [browser] in
-            browser.newChat()
-            browser.chat.send(q, tab: nil)
-            if !browser.chatShown { browser.toggleChat(floating: false) }
+            browser.ask(q, about: nil)
         }, section: "Ask")
     }
 
     private func act(_ on: Bool) {
         (acting, text, searches, highlighted) = (on, "", [], on ? 1 : atRest)
         focused = true
+    }
+
+    /// What may open beside this page: a chat, a note, the other tabs last used first; typed words look through all of it and the history.
+    static func beside(_ b: Browser, _ text: String) -> [Suggestion] {
+        guard let tab = b.selected else { return [] }
+        let q = text.trimmingCharacters(in: .whitespaces).lowercased(), mine = b.panes(tab)
+        var out: [Suggestion] = []
+        func own(_ url: String, _ name: String, _ icon: String, _ open: @escaping @MainActor () -> Void) {
+            if q.isEmpty || name.lowercased().hasPrefix(q) { out.append(Suggestion(url: URL(string: url)!, title: name, action: open, section: icon)) }
+        }
+        if AI.level != .off, !mine.contains(where: { $0.chatID != nil }) { own("samesame://chat", L("Chat"), "Ask") { b.openChatPane(beside: tab) } }
+        own("samesame://note", L("New note"), "Note") { b.newNote(beside: tab) }
+        let open = q.isEmpty ? b.splitCandidates.compactMap { t in t.url.map { Suggestion(url: $0, title: t.displayTitle, tab: t) } }
+            : b.suggestions(for: text).filter { s in !mine.contains { $0 === s.tab } }
+        return out + open + notes(b, q).filter { n in !(mine.map(\.url) + open.map(\.url)).contains(n.url) }
+    }
+    /// The last used tab is one ↩ away; what is typed goes by its own words unless one of ours is meant.
+    static func firstBeside(_ b: Browser, _ text: String) -> Int {
+        let all = beside(b, text)
+        return text.isEmpty ? (all.firstIndex { $0.tab != nil } ?? 0) + 1 : all.first?.action != nil ? 1 : 0
+    }
+    /// Notes that aren't open too: their tab is the only other way to them.
+    static func notes(_ b: Browser, _ q: String) -> [Suggestion] {
+        b.hidesPrivate || q.count == 1 ? [] : b.store.recentNotes(q).filter { n in !b.tabs.contains { $0.noteID == n.id } }.map { Suggestion(url: Tab.noteURL($0.id), title: $0.title) }
     }
 
     static func answers(_ b: Browser, _ text: String) -> [Suggestion] {
@@ -742,6 +768,7 @@ struct CommandBar: View {
         let all: [(String, @MainActor () -> Void)] = [
             ("New Private Tab", { b.newTab(isPrivate: true) }),
             ("Start Page", { b.openStartPage() }),
+            ("New Note", { b.newNote() }),
             ("Reopen Closed Tab", { b.reopenClosed() }),
             ("Close Tab", { if let tab { b.close(tab) } }),
             ("Copy Link", { b.copyURL() }),
@@ -788,7 +815,8 @@ struct CommandBar: View {
             if home { act(false) } // the start page stays
             action()
         } else if let tab = s.tab {
-            if browser.commandBar == .split, let current = browser.selected { browser.split(current, with: tab) } else { browser.selectedID = tab.id }
+            if browser.commandBar == .split, let current = browser.selected { browser.split(current, with: tab, left: false) }
+            browser.selectedID = tab.id
             browser.commandBar = nil
         } else {
             browser.go(s.url)
@@ -832,7 +860,7 @@ struct CommandRow: View {
 
     @ViewBuilder private var icon: some View {
         let s = suggestion
-        if let glyph = s.glyph { Text(glyph) } else if s.section == "Ask" { AgentMark(size: 16).environment(\.colorScheme, chosen ? .dark : scheme) } else if s.action != nil { Icon("lightning-fill", size: 16) } else if s.section == "Server" { Icon("terminal-window-fill", size: 16).foregroundStyle(chosen ? Color.black : Color.secondary) } else if s.isSearch {
+        if let glyph = s.glyph { Text(glyph) } else if s.section == "Ask" { AgentMark(size: 16).environment(\.colorScheme, chosen ? .dark : scheme) } else if s.section == "Note" { Icon("note", size: 16).foregroundStyle(chosen ? Color.white : Color.secondary) } else if s.action != nil { Icon("lightning-fill", size: 16) } else if s.section == "Server" { Icon("terminal-window-fill", size: 16).foregroundStyle(chosen ? Color.black : Color.secondary) } else if s.isSearch {
             Icon("magnifying-glass", size: 16).foregroundStyle(.secondary)
         } else {
             Favicon(url: s.url.scheme == "samesame" ? s.url : s.url.host().flatMap { URL(string: "https://\($0)/favicon.ico") }, ephemeral: s.tab?.isPrivate == true, size: 18, live: s.tab?.shownIcon)
@@ -845,8 +873,9 @@ struct CommandRow: View {
         let s = suggestion
         if s.glyph != nil { return "Copy" }
         if s.section == "Now" { return "Read" }
+        if splitting { return chosen ? "Add" : nil }
         if s.section == "Ask", !chosen { return "⌘↩" }
-        if s.tab != nil { return splitting ? "Open in Split View" : chosen ? "Switch to Tab" : "Open Tab" }
+        if s.tab != nil { return chosen ? "Switch to Tab" : "Open Tab" }
         return nil
     }
 
@@ -907,10 +936,16 @@ struct BoostEditor: View {
 /// Tinted with the site's own color.
 struct AddressBar: View {
     static let height: CGFloat = 36
+    /// A pane under this width keeps only the buttons used most.
+    static let narrow: CGFloat = 560
+    /// The bars of the panes that don't have the keyboard.
+    static let resting = 0.45
     @Environment(Browser.self) private var browser
     let tab: Tab
     let split: Bool
     @State private var hoverURL = false
+    @State private var width: CGFloat = 0
+    private var narrow: Bool { split && width < Self.narrow }
     @Environment(\.colorScheme) private var scheme
     @AppStorage("sidebarRight") private var sidebarRight = false
     @AppStorage("tabsOnTop") private var onTop = false
@@ -939,7 +974,7 @@ struct AddressBar: View {
                     if dev {
                         Text(tab.url?.absoluteString ?? "").font(.system(size: 13, design: .monospaced)).foregroundStyle(fg.opacity(0.85)).lineLimit(1)
                     } else {
-                        Text("\(Text(sub).foregroundStyle(fg.opacity(0.45)))\(Text(site).foregroundStyle(fg.opacity(0.92)))")
+                        Text("\(Text(narrow ? "" : sub).foregroundStyle(fg.opacity(0.45)))\(Text(site).foregroundStyle(fg.opacity(0.92)))")
                             .font(.system(size: 14, weight: .semibold)).lineLimit(1)
                             .overlay { if split { HalfHandle(id: tab.id, name: sub + site) { browser.selectedID = tab.id; browser.commandBar = .edit } } }
                     }
@@ -962,7 +997,8 @@ struct AddressBar: View {
             .frame(height: 28)
             .background(fg.opacity(lit ? 0.06 : 0), in: .rect(cornerRadius: 8))
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hoverURL = h } }
-            .padding(.leading, 120).padding(.trailing, dev ? 220 : 120)
+            .padding(.leading, narrow ? (tab.canGoForward ? 94 : 60) : 120)
+            .padding(.trailing, (dev ? 220 : narrow ? 94 : 120) + (split ? CGFloat(PaneTools.count(browser.panes(tab).count, narrow: narrow) - (narrow ? 2 : 1)) * 34 : 0))
 
             HStack(spacing: 0) {
                 HStack(spacing: 4) {
@@ -970,9 +1006,11 @@ struct AddressBar: View {
                         .contextMenu { StepsMenu(tab: tab, back: true) }
                         .disabled(!tab.canGoBack)
                         .padding(.leading, sidebarRight && !onTop && browser.showSidebar ? 57 : -7) // room for the traffic lights
-                    Button { tab.webView.goForward() } label: { Icon("arrow-right", size: 17) }.accessibilityLabel("Forward").modifier(KeyTip(Shortcuts.shared.tip(.forward), leading: true))
-                        .contextMenu { StepsMenu(tab: tab, back: false) }
-                        .disabled(!tab.canGoForward)
+                    if !narrow || tab.canGoForward {
+                        Button { tab.webView.goForward() } label: { Icon("arrow-right", size: 17) }.accessibilityLabel("Forward").modifier(KeyTip(Shortcuts.shared.tip(.forward), leading: true))
+                            .contextMenu { StepsMenu(tab: tab, back: false) }
+                            .disabled(!tab.canGoForward)
+                    }
                     Button { if tab.isLoading { tab.webView.stopLoading() } else { tab.reload() } } label: {
                         Icon(tab.isLoading ? "x" : "arrow-clockwise", size: 17)
                     }
@@ -982,14 +1020,20 @@ struct AddressBar: View {
                 .buttonStyle(Lit(side: 30, fg: fg)) // only these: the panels below would take it on too
                 Spacer()
                 // Page tools act on a web page; Blue's own pages (Settings) have none.
-                if !tab.isInternal { HStack(spacing: 4) { pageTools(fg, dev: dev) }.padding(.trailing, -7) }
+                HStack(spacing: 4) {
+                    if !tab.isInternal { pageTools(fg, dev: dev) }
+                    if !tab.isInternal || split { PaneTools(tab: tab, fg: fg, narrow: narrow) }
+                }
+                .padding(.trailing, -7)
             }
         }
         .buttonStyle(.plain)
         .font(.system(size: 13))
         .foregroundStyle(fg.opacity(0.85))
+        .opacity(browser.selectedID != tab.id && browser.shown(tab).count > 1 ? Self.resting : 1)
         .padding(.horizontal, 14)
         .frame(height: Self.height)
+        .onGeometryChange(for: CGFloat.self) { split ? $0.size.width : 0 } action: { width = $0 }
         .background { if dev { Hatching() } }
         .background(color)
         .animation(.easeInOut(duration: 0.25), value: tab.themeColor)
@@ -1030,7 +1074,7 @@ struct AddressBar: View {
             BarButton(icon: "code", help: Shortcuts.shared.tip(.inspector, L("Developer Tools")), fg: fg) { browser.selectedID = tab.id; browser.showInspector() }
             BarButton(icon: "link", help: Shortcuts.shared.tip(.copyURL), fg: fg) { copyLink() }
         }
-        BarButton(icon: "camera", help: Shortcuts.shared.tip(.capture), fg: fg, active: browser.capture?.tab === tab) { browser.startCapture(tab) }
+        if !narrow { BarButton(icon: "camera", help: Shortcuts.shared.tip(.capture), fg: fg, active: browser.capture?.tab === tab) { browser.startCapture(tab) } }
         BarButton(icon: "site-controls", help: Shortcuts.shared.tip(.siteControls), fg: fg, active: browser.sitePanel == tab.id) {
             browser.selectedID = tab.id
             browser.sitePanel = browser.sitePanel == tab.id ? nil : tab.id
@@ -1040,10 +1084,6 @@ struct AddressBar: View {
                  arrowEdge: .bottom) { SitePanel(tab: tab) }
         .popover(isPresented: Binding(get: { browser.qrTab == tab.id }, set: { if !$0 { browser.qrTab = nil } }), arrowEdge: .bottom) {
             if let url = tab.url { QRCodeView(url: CleanLinks.shared(url)) }
-        }
-        BarButton(icon: split ? "arrow-square-out" : "square-split-horizontal", help: Shortcuts.shared.tip(.split, split ? L("Separate from Split View") : nil), fg: fg) { browser.toggleSplit(tab) }
-        if split {
-            BarButton(icon: "x-square", help: L("Close this pane"), fg: fg) { browser.close(tab) }
         }
     }
 

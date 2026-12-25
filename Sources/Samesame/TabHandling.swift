@@ -14,7 +14,7 @@ extension Browser {
             guard let selected, selected.kind == .today, !selected.agent, !tab.agent else { return 0 }
             // Links opened one after another keep their order.
             if let opened, opened.from == selected.id, let i = tabs.firstIndex(where: { $0.id == opened.last }) { return i + 1 }
-            return [selected, partner(of: selected)].compactMap { t in t?.kind == .today ? tabs.firstIndex { $0 === t } : nil }.max()! + 1
+            return panes(selected).compactMap { t in t.kind == .today ? tabs.firstIndex { $0 === t } : nil }.max()! + 1
         default: return 0
         }
     }
@@ -43,9 +43,9 @@ extension Browser {
     /// What the sidebar shows, top to bottom: nothing out of sight gets marked.
     private var rows: [Tab] { favorites + pinnedRows(closed: false) + todayRows.map(\.tab) }
 
-    /// Both sides of a split in one row go together.
+    /// The tabs of a split in one row go together.
     var markedTabs: [Tab] {
-        ordered.filter { t in marked.contains(t.id) || splitPair(t).map { $0.1 === t && rowPartner($0.0) === t && marked.contains($0.0.id) } == true }
+        ordered.filter { t in marked.contains(t.id) || row(t).contains { marked.contains($0.id) } }
     }
 
     func closeMarked(remove: Bool = true) {
@@ -148,7 +148,7 @@ struct DropOnTab: ViewModifier {
 
     private func place(_ at: CGPoint, _ dragged: String?) -> Place {
         let part = across ? at.x / max(size.width, 1) : at.y / max(size.height, 1)
-        return Self.place(part, joins: dragged.flatMap(UUID.init).map { browser.canJoin($0, tab) } ?? (tab.kind != .favorite && browser.partner(of: tab) == nil))
+        return Self.place(part, joins: dragged.flatMap(UUID.init).map { browser.canJoin($0, tab) } ?? (tab.kind != .favorite && browser.panes(tab).count < Split.most))
     }
 
     func body(content: Self.Content) -> some View {
@@ -189,11 +189,11 @@ struct DropOnTab: ViewModifier {
 }
 
 extension Browser {
-    /// Two tabs that aren't in a split yet: a third doesn't push one out. What is dropped on a favorite becomes one.
+    /// A tab without a split of its own, where there is a place left: nobody is pushed out. What is dropped on a favorite becomes one.
     func canJoin(_ id: Tab.ID, _ tab: Tab) -> Bool {
-        guard id != tab.id, tab.kind != .favorite, partner(of: tab) == nil, !marked.contains(id) || markedTabs.count < 2 else { return false }
+        guard id != tab.id, tab.kind != .favorite, panes(tab).count < Split.most, !marked.contains(id) || markedTabs.count < 2 else { return false }
         guard let other = tabs.first(where: { $0.id == id }) else { return true } // a link: its tab is yet to come
-        return partner(of: other) == nil && (!other.isPrivate || tab.kind == .today)
+        return split(of: other.id) == nil && (!other.isPrivate || tab.kind == .today)
     }
 
     func drop(_ ids: [Tab.ID], _ place: DropOnTab.Place, _ tab: Tab) {
@@ -203,11 +203,11 @@ extension Browser {
     }
 
     /// The dropped tab opens on the right and moves into the same row.
-    func join(_ id: Tab.ID, _ tab: Tab) {
-        move(id, before: rowAfter(tab)?.id, kind: tab.kind, folder: tab.folder)
+    func join(_ id: Tab.ID, _ tab: Tab, after: Tab? = nil) {
+        move(id, before: rowAfter(row(tab).first ?? tab)?.id, kind: tab.kind, folder: tab.folder)
         guard let other = tabs.first(where: { $0.id == id }) else { return }
         other.parent = tab.parent
-        split(tab, with: other, left: false)
+        split(after ?? row(tab).last!, with: other, left: false) // dropped on a row it comes last: the row stands for all of them
         selectedID = tab.id
     }
 

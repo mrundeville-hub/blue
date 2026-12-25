@@ -37,6 +37,7 @@ extension Agent {
         case "open", "navigate": (args["url"] as? String).map { L("Opening \(String($0.replacingOccurrences(of: #"^https?://(www\.)?"#, with: "", options: .regularExpression).prefix(40)))") } ?? L("Opening the page")
         case "sign_in": L("Signing in")
         case "memory": L("Reading its notes")
+        case "note": L("Writing in your note")
         case "every": L("Setting up a routine")
         case "routines": L("Looking at your routines")
         case "remember": L("Noting something")

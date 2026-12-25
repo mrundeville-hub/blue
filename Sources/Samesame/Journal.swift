@@ -120,7 +120,7 @@ enum Journal {
     /// Who is at work now; nil for a conversation that began on a private page.
     static var blank: AgentStep? {
         guard let browser = Agent.browser else { return nil }
-        let chat = (browser.tasks + browser.store.windows.map(\.chat)).first { $0.id.uuidString == Agent.session }
+        let chat = (browser.tasks + browser.store.chats).first { $0.id.uuidString == Agent.session }
         guard chat?.isPrivate != true else { return nil }
         return AgentStep(session: Agent.session, agent: Agent.displayName(Agent.caller), task: chat?.title ?? "")
     }

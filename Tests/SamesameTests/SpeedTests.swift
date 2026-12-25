@@ -15,8 +15,6 @@ import Testing
     #expect(t.map(b.isActive) == [true, false, true, false])
     b.unsplit(t[0])
     #expect(t.map(b.isActive) == [false, false, true, false])
-    t[3].splitWith = t[2].id // only one side linked
-    #expect(b.isActive(t[3]))
 }
 
 /// The kept answer goes as soon as the history changes: a deleted page isn't offered again.

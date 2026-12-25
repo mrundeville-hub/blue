@@ -173,7 +173,9 @@ enum Agent {
             Stage.hold(t)
             return t
         }
-        guard let t = browser.selected, !t.isPrivate else { throw AgentError("no active tab you can use; use open") }
+        var here = browser.selected
+        if let t = here, t.isInternal { here = browser.panes(t).first { !$0.isInternal && !$0.isPrivate } ?? t } // the page beside the chat
+        guard let t = here, !t.isPrivate else { throw AgentError("no active tab you can use; use open") }
         t.loadIfNeeded()
         Stage.hold(t)
         return t
@@ -313,7 +315,7 @@ enum Agent {
     /// The approval rule, then the tool.
     private static func pass(_ tool: String, _ args: [String: Any], _ receipt: Receipt?) async throws -> (String, Data?) {
         var args = args
-        let step = doing(tool, args), tab = ["open", "run", "tabs", "session_list", "session_stop", "every", "routines", "memory", "remember", "arrange"].contains(tool) ? nil : args["tab"] == nil ? browser?.selected : try? target(args)
+        let step = doing(tool, args), tab = ["open", "run", "tabs", "session_list", "session_stop", "every", "routines", "memory", "remember", "arrange", "note"].contains(tool) ? nil : try? target(args)
         try checkLevel(tool, on: tab)
         if tool == "eval", !scripts { throw AgentError("The user has turned agents' scripts off. Use snapshot, text, click and type.") }
         // A control named by its text becomes a ref first, so what the user approves is what gets clicked.
@@ -336,9 +338,11 @@ enum Agent {
             return (try await Routines.manage(s("id"), s("do"), when: s("when"), task: s("task")), nil)
         }
         if CLI.notes.contains(tool) { return (try await notes(tool, args), nil) }
-        if acts.contains(tool) || tool == "arrange", let browser, (browser.tasks + browser.store.windows.map(\.chat)).contains(where: { $0.readOnly && $0.id.uuidString == session }) {
+        if acts.contains(tool) || tool == "arrange" || tool == "note", let browser, (browser.tasks + browser.store.chats).contains(where: { $0.readOnly && $0.id.uuidString == session }) {
             throw AgentError("this task only reads: open pages by their address")
         }
+        if tool == "note" || tool == "text" && (try? target(args))?.noteID != nil { return (try await note(tool, args), nil) }
+        if tab?.chatID != nil { throw AgentError("that tab is a chat of the user's; name another") }
         if let url = args["url"] as? String, let host = URL(string: url.contains("://") ? url : "https://" + url)?.host() { try refuseClosed(host) }
         if let tab, tool != "close" || !tab.agent { try refuseClosed(place(tab), tab) }
         if let tab, acts.contains(tool) { try await refuseKeys(tab) }
@@ -441,10 +445,10 @@ enum Agent {
 
         switch tool {
         case "tabs":
-            let open = browser.tabs.filter { !$0.isPrivate && !isClosed($0.url?.host() ?? "") }
+            let open = browser.tabs.filter { !$0.isPrivate && $0.chatID == nil && !isClosed($0.url?.host() ?? "") }
             let lines = open.map { t in
                 let place = t.agent ? " [agent]" : t.kind == .favorite ? " [favorite]" : t.kind == .today ? "" : browser.folders.first { $0.id == t.folder }.map { " [in \(browser.path($0))]" } ?? " [pinned]"
-                return "\(t.num)\(browser.isShown(t) ? "*" : "")\(place) \(t.displayTitle) — \(shortAddress(t))"
+                return "\(t.num)\(browser.isShown(t) ? "*" : "")\(place) " + (t.noteID != nil ? "[note] \(t.displayTitle)" : "\(t.displayTitle) — \(shortAddress(t))")
             }
             // Titles name letters and papers: from here on it knows something of the user's.
             for t in open where !t.agent { if let h = t.url?.host() { carried[session, default: .init()].from.insert(registrable(h)) } }

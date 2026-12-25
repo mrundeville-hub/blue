@@ -166,7 +166,7 @@ struct AISettings: View {
                     Text("Off").tag(AI.Level.off)
                 }
                 .pickerStyle(.segmented)
-                .onChange(of: level) { if level == .off { browser.closeChat(); browser.askLine = false; browser.store.windows.map(\.chat).forEach { $0.stop() }; browser.tasks.forEach { $0.stop() } } }
+                .onChange(of: level) { if level == .off { browser.closeChat(); browser.askLine = false; browser.store.chats.forEach { $0.stop() }; browser.tasks.forEach { $0.stop() } } }
             } footer: {
                 Text(levelText).font(.caption).foregroundStyle(.secondary)
             }
@@ -251,7 +251,7 @@ private struct ChoiceRows: View {
         let _ = AgentModels.shared.version
         ChoicePickers(choice: Binding(get: { purpose == .chat ? .chat : AgentChoice.own(purpose) }, set: { c in
             AgentChoice.set(c, for: purpose)
-            if purpose == .chat { browser.store.windows.forEach { $0.chat.agentChanged() } }
+            if purpose == .chat { browser.store.chats.forEach { $0.agentChanged() } }
             AgentModels.shared.version += 1
         }), like: purpose == .chat ? nil : L("Like Chat"))
     }

@@ -16,9 +16,9 @@ Four letters, and the tab you lost an hour ago is back. The same field searches 
 
 ![The search field over the page: “hoku” finds the open tab about Hokusai](docs/search.webp)
 
-## Two pages, one tab
+## Up to three, one tab
 
-Drop one tab on another, or ⌥-click a link: read on the left, write on the right. The pair stays together as one row in the sidebar.
+Drop one tab on another, or ⌥-click a link: read on the left, write on the right. A chat or a note can stand beside the page too, and the agent in the chat writes in your note. They stay together as one row in the sidebar until you close it.
 
 ![Split view: Hokusai and Mount Fuji side by side, one row for both in the sidebar](docs/split.webp)
 

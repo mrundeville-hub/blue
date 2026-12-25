@@ -76,14 +76,14 @@ import SwiftUI
     b.add(a, select: false)
     b.add(c, select: true)
     b.split(c, with: a)
-    #expect(b.splitPair(a)?.0.id == c.id && b.splitPair(c)?.1.id == a.id)
+    #expect(b.panes(a).map(\.id) == [c.id, a.id])
     #expect(b.sidebarRows(b.today).map(\.id) == [c.id]) // pair shows as one row
 
     // Clicking into the other pane makes it active; closing it falls back to its partner.
     b.focus(a)
     #expect(b.selectedID == a.id)
     b.close(a)
-    #expect(b.selectedID == c.id && c.splitWith == nil)
+    #expect(b.selectedID == c.id && b.splits.isEmpty)
 
     b.openPeek(Tab(url: URL(string: "https://p.com")!))
     #expect(b.peek != nil && b.tabs.count == 1)
@@ -114,18 +114,6 @@ import SwiftUI
     #expect(s[0].0.contains(#""body { color: \"red\" }""#)) // CSS is JSON-escaped, not spliced raw
     #expect(Boost.scripts(host: "x.com", Boost()).isEmpty)
     #expect(Browser.boostHost(URL(string: "https://www.github.com/a")) == "github.com")
-}
-
-@MainActor @Test func halfBrokenSplitStillCloses() {
-    let b = Browser(persist: false)
-    let a = Tab(url: URL(string: "https://a.com")!, lazy: true)
-    let c = Tab(url: URL(string: "https://c.com")!, lazy: true)
-    b.add(a, select: false)
-    b.add(c, select: true)
-    c.splitWith = a.id // only one side linked
-    #expect(b.partner(of: a)?.id == c.id)
-    b.close(a)
-    #expect(c.splitWith == nil && b.partner(of: c) == nil)
 }
 
 @Test func addressBarParts() {

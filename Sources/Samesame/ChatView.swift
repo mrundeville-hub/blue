@@ -67,19 +67,29 @@ enum ChatBlock: Identifiable {
 struct ChatView: View {
     @Environment(Browser.self) private var browser
     var floating = false
+    /// The tab it stands in, and its conversation; nil: the panel.
+    var pane: Tab?
+    var own: ChatSession?
     @State private var input = ""
     @State private var attached: [Tab.ID] = []
-    @State private var withoutPage: Tab.ID? // the current tab, taken off this message with its ×
+    @State private var without: Set<Tab.ID> = [] // tabs on screen, taken off this message with their ×
     @State private var showHistory = false
     @State private var showModels = false
     @FocusState private var focused: Bool
 
-    private var page: Tab? { browser.selected.flatMap { $0.id == withoutPage || $0.isInternal ? nil : $0 } }
+    private var chat: ChatSession { own ?? browser.chat }
+    /// What stands on screen beside the chat, a split's notes too: the one with the keyboard first.
+    private var beside: [Tab] {
+        guard let tab = pane ?? browser.selected else { return [] }
+        let all = browser.panes(tab).filter { !$0.isInternal || $0.noteID != nil }
+        return all.filter { $0.id == browser.selectedID } + all.filter { $0.id != browser.selectedID }.sorted { !$0.isInternal && $1.isInternal }
+    }
+    private var seen: [Tab] { beside.filter { !without.contains($0.id) } }
+    private var page: Tab? { seen.first }
 
     var body: some View {
-        let chat = browser.chat
         VStack(spacing: 0) {
-            header(chat)
+            if pane == nil { header(chat) }
             if chat.items.isEmpty {
                 Spacer(minLength: 0)
                 suggestions
@@ -93,7 +103,9 @@ struct ChatView: View {
             browser.add(Tab(url: url), select: true)
             return .handled
         })
-        .onAppear { focused = true; AgentModels.shared.load(chat.choice) }
+        .onAppear { focused = pane == nil || pane?.id == browser.selectedID; AgentModels.shared.load(chat.choice) }
+        .onChange(of: focused) { if focused, let pane { browser.focus(pane) } }
+        .onChange(of: browser.selectedID) { if let pane, pane.id == browser.selectedID { focused = true } }
         .onChange(of: browser.chatDraft, initial: true) {
             if let draft = browser.chatDraft {
                 input = draft
@@ -129,11 +141,11 @@ struct ChatView: View {
                 .background(.primary.opacity(showModels ? 0.1 : 0.05), in: .capsule).contentShape(.capsule)
             }
             .buttonStyle(.plain).accessibilityLabel("Choose model")
-            .popover(isPresented: $showModels, arrowEdge: .bottom) { ModelPicker { showModels = false } }
+            .popover(isPresented: $showModels, arrowEdge: .bottom) { ModelPicker(chat: chat) { showModels = false } }
             Spacer(minLength: 4)
             Menu {
                 Button("New Chat") { browser.newChat(); focused = true }.disabled(chat.items.isEmpty)
-                Button("Copy Conversation") { copy(chat) }.disabled(chat.items.isEmpty)
+                Button("Copy Conversation") { chat.copy(browser) }.disabled(chat.items.isEmpty)
                 Divider()
                 Button(floating ? "Dock in Window" : "Open in Floating Window") { browser.toggleChat(floating: !floating) }
                 Button("AI Settings…") { browser.openSettings(.ai) }
@@ -148,13 +160,6 @@ struct ChatView: View {
         .padding(.horizontal, 6).frame(height: 40)
         .padding(.leading, floating ? 64 : 0) // floating panel: clear its traffic lights
         .zIndex(1)
-    }
-
-    private func copy(_ chat: ChatSession) {
-        let text = chat.items.filter { $0.role == .user || $0.role == .assistant }.map { ($0.role == .user ? "> " : "") + $0.text }.joined(separator: "\n\n")
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        browser.show(L("Copied"))
     }
 
     // MARK: Conversation
@@ -230,8 +235,7 @@ struct ChatView: View {
                 .padding(.horizontal, 4).padding(.top, 2)
             HStack(spacing: 6) {
                 Menu {
-                    let others = browser.ordered.filter { $0.id != browser.selectedID && !attached.contains($0.id) && !$0.isInternal && !$0.isPrivate && $0.url != nil }
-                    if withoutPage != nil, let t = browser.selected { Button("This Page: \(t.displayTitle)") { withoutPage = nil } }
+                    let others = browser.ordered.filter { t in !seen.contains { $0 === t } && !attached.contains(t.id) && (!t.isInternal || t.noteID != nil) && !t.isPrivate && t.url != nil }
                     ForEach(others.prefix(30)) { t in Button(String(t.displayTitle.prefix(60))) { attached.append(t.id) } }
                     if others.isEmpty { Text("No other tabs") }
                 } label: { Image(nsImage: Icon.sized("plus", 15)) }
@@ -240,7 +244,7 @@ struct ChatView: View {
                     .help("Add a tab").accessibilityLabel("Add a tab")
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
-                        if let page { TabChip(tab: page) { withoutPage = page.id } }
+                        ForEach(seen) { t in TabChip(tab: t) { without.insert(t.id) } }
                         ForEach(extra) { t in TabChip(tab: t) { attached.removeAll { $0 == t.id } } }
                     }
                 }
@@ -259,14 +263,71 @@ struct ChatView: View {
         .background(.primary.opacity(0.045), in: .rect(cornerRadius: 16))
         .overlay { RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(focused ? 0.16 : 0.08), lineWidth: 1) }
         .padding(8)
-        .onChange(of: browser.selectedID) { withoutPage = nil }
+        .onChange(of: beside.map(\.id).sorted { $0.uuidString < $1.uuidString }) { without = [] }
     }
 
     private func send(_ text: String) {
-        guard !browser.chat.running else { return }
-        browser.chat.send(text, tab: page, attached: attached.compactMap { id in browser.tabs.first { $0.id == id } })
+        guard !chat.running else { return }
+        chat.send(text, tab: page, attached: seen.dropFirst() + attached.compactMap { id in browser.tabs.first { $0.id == id } })
         input = ""
         attached = []
+    }
+}
+
+/// The same conversation in a tab of its own.
+struct ChatPane: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+
+    var body: some View {
+        let chat = tab.chatID.flatMap { browser.store.paneChats[$0] }
+        Group {
+            if let chat {
+                ChatView(pane: tab, own: chat).id(chat.id).frame(maxWidth: 760)
+                    .onChange(of: chat.items.isEmpty ? L("Chat") : chat.title, initial: true) { tab.title = $1 }
+                    .onAppear { chat.unseen = false }
+            } else { Color.clear }
+        }
+        .onChange(of: tab.chatID, initial: true) { browser.wakeChat(tab) }
+    }
+}
+
+/// Its bar: earlier chats, a new one and the menu; the name opens the choice of a model.
+struct ChatBar: View {
+    @Environment(Browser.self) private var browser
+    let tab: Tab
+    @State private var showHistory = false
+    @State private var showModels = false
+
+    var body: some View {
+        let chat = tab.chatID.flatMap { browser.store.paneChats[$0] }, empty = chat?.items.isEmpty != false
+        PaneBar(tab: tab) { browser.selectedID = tab.id; showModels.toggle() } tools: {
+            BarButton(icon: "clock-counter-clockwise", help: L("Earlier chats"), fg: .primary, active: showHistory) { showHistory.toggle() }
+                .popover(isPresented: $showHistory, arrowEdge: .bottom) { ChatHistoryList { browser.setChat($0, in: tab); showHistory = false } }
+            Menu {
+                Button("New Chat") { browser.setChat(in: tab) }.disabled(empty)
+                Button("Copy Conversation") { chat?.copy(browser) }.disabled(empty)
+                Divider()
+                Button("AI Settings…") { browser.openSettings(.ai) }
+            } label: { Image(nsImage: Icon.sized("dots-three", 17)) }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .frame(width: 30, height: 30).accessibilityLabel("Chat menu")
+        } name: {
+            HStack(spacing: 5) {
+                Text(empty || browser.hidesPrivate ? chat.map(ModelPicker.current) ?? L("Chat") : chat!.title).lineLimit(1)
+                Icon("caret-down", size: 10).foregroundStyle(.secondary)
+            }
+            .popover(isPresented: $showModels, arrowEdge: .bottom) { if let chat { ModelPicker(chat: chat) { showModels = false } } }
+        }
+    }
+}
+
+extension ChatSession {
+    func copy(_ browser: Browser) {
+        let text = items.filter { $0.role == .user || $0.role == .assistant }.map { ($0.role == .user ? "> " : "") + $0.text }.joined(separator: "\n\n")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        browser.show(L("Copied"))
     }
 }
 
@@ -496,7 +557,7 @@ private struct ChatHistoryList: View {
 
 /// Which agent answers and with which model.
 struct ModelPicker: View {
-    @Environment(Browser.self) private var browser
+    let chat: ChatSession
     let close: () -> Void
     @State private var query = ""
     @State private var hovered: String?
@@ -508,7 +569,7 @@ struct ModelPicker: View {
 
     var body: some View {
         let _ = AgentModels.shared.version
-        let chat = browser.chat, choice = chat.choice, offered = AgentModels.offered(choice), models = AgentModels.listed(choice)
+        let choice = chat.choice, offered = AgentModels.offered(choice), models = AgentModels.listed(choice)
         let now = choice.usedModel
         let shown = models.filter { query.isEmpty || ($0.name + $0.id).localizedCaseInsensitiveContains(query) }
         VStack(alignment: .leading, spacing: 4) {

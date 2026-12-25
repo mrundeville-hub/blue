@@ -17,11 +17,12 @@ enum PageMenu {
                 tab.nest(new)
                 browser.add(new, select: false)
             }]
-            if browser.tabs.contains(where: { $0 === tab }), browser.partner(of: tab) != nil || tab.webView.bounds.width >= 640 {
+            if browser.tabs.contains(where: { $0 === tab }), browser.hasRoom(tab) {
                 ways.append(item(L("Open Link in Split View"), "rectangle.split.2x1") {
                     let new = tab.linked(url)
-                    browser.add(new, select: true)
-                    browser.split(tab, with: new)
+                    browser.add(new, select: false)
+                    browser.put(new, beside: tab)
+                    browser.selectedID = new.id
                 })
             }
             if !tab.isPrivate {

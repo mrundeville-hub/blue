@@ -84,25 +84,27 @@ private struct TopTab: View {
     @State private var hover = false
 
     var body: some View {
-        let active = browser.isActive(tab), partner = browser.rowPartner(tab)
+        let active = browser.isActive(tab), row = browser.row(tab)
         HStack(spacing: 6) {
-            (width == nil ? Favicon(marked: tab, browser) : Favicon(tab: tab)).overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
-            if let partner { Favicon(tab: partner) }
+            if row.count > 1 { SplitNames(row: row, icons: (width ?? 0) < 70 * CGFloat(row.count), edge: .bottom) } else {
+                Group { if width == nil { Favicon(marked: tab, browser) } else { TabIcon(tab: tab) } }.overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
+            }
             if width != nil {
-                if tab.isPrivate { Icon("eye-slash", size: 12).foregroundStyle(.secondary) }
-                Title(tab.displayTitle).concealed(browser.hides(tab))
+                if row.count == 1 {
+                    if tab.isPrivate { Icon("eye-slash", size: 12).foregroundStyle(.secondary) }
+                    Title(tab.displayTitle).concealed(browser.hides(tab))
+                }
                 Spacer(minLength: 0)
-                RecordingMark(tab: tab, size: 13)
-                if let partner { RecordingMark(tab: partner, size: 13) }
+                ForEach(row) { RecordingMark(tab: $0, size: 13) }
                 if !tab.isRecording, tab.isPlaying || tab.pausedByUs {
                     Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 13) }
                         .foregroundStyle(.secondary).accessibilityLabel(tab.isPlaying ? "Pause" : "Resume")
                 }
                 HStack(spacing: 0) {
                     if hover, browser.partner(of: tab) != nil {
-                        Button { withAnimation(.snappy) { browser.unsplit(tab) } } label: { Icon("arrow-square-out", size: 13) }.tip(L("Separate from Split View"))
+                        Button { withAnimation(.snappy) { browser.unsplit(tab) } } label: { Icon("arrow-square-out", size: 13) }.tip(L("Separate"))
                     }
-                    if hover || active { Button { browser.close(tab, remove: true) } label: { Icon("x", size: 12) }.accessibilityLabel("Close tab") }
+                    if hover || active { Button { browser.closeRow(tab) } label: { Icon("x", size: 12) }.accessibilityLabel("Close tab") }
                 }
                 .buttonStyle(Lit(side: 20, inRow: true)).foregroundStyle(.secondary).padding(.trailing, -4)
             }
@@ -111,11 +113,11 @@ private struct TopTab: View {
         .padding(.horizontal, 8).frame(width: width, height: 28)
         .sidebarChip(active: active, idle: hover || width == nil ? 0.35 : 0)
         .modifier(TileMark(tab: tab, on: width == nil))
-        .overlay(alignment: .topLeading) { if width == nil { RecordingMark(tab: partner?.isRecording == true ? partner! : tab, size: 10).padding(2) } }
+        .overlay(alignment: .topLeading) { if width == nil { RecordingMark(tab: row.first(where: \.isRecording) ?? tab, size: 10).padding(2) } }
         .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
         .contentShape(.rect)
-        .onHover { hover = $0; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
-        .tabPreview(tab, edge: .bottom)
+        .onHover { hover = $0; if row.count > 1 { return }; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
+        .tabPreview(tab, edge: .bottom, on: row.count == 1)
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
         .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }

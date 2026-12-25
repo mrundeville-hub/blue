@@ -73,9 +73,7 @@ enum SiteSkills {
     static func run(_ a: SiteSkill.Action, on tab: Tab, _ browser: Browser) {
         guard AI.level != .off else { return browser.show(AI.offText) }
         browser.selectedID = tab.id
-        if browser.chat.running || !browser.chat.items.isEmpty { browser.newChat() }
-        if !browser.chatShown { browser.toggleChat(floating: false) }
-        browser.chat.send(a.prompt, tab: tab)
+        browser.ask(a.prompt, about: tab)
     }
 
     /// `blue skills [site]`
