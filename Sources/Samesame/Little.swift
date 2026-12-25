@@ -90,14 +90,11 @@ struct LittleView: View {
                     .focused($focused)
                     .onSubmit { if !text.isEmpty { tab.load(Browser.url(from: text)); focused = false } }
                 LittleProfile(tab: tab, move: move)
-                HStack(spacing: 6) {
-                    RoundButton(icon: "arrows-out-simple", help: L("Open in Blue"), side: 24) {
-                        browser.add(tab, select: true)
-                        close()
-                    }
-                    .disabled(tab.url == nil)
-                    RoundButton(icon: "x", help: L("Close"), side: 24) { browser.window?.performClose(nil) } // asks about unsaved text, as the red one does
+                RoundButton(icon: "arrows-out-simple", help: L("Open in Blue"), side: 24) { // no ✕: the red one closes
+                    browser.add(tab, select: true)
+                    close()
                 }
+                .disabled(tab.url == nil)
             }
             .padding(.leading, 78).padding(.trailing, 8)
             .frame(height: 32)
