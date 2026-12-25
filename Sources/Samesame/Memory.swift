@@ -42,10 +42,42 @@ enum Memory {
     }
     static func forget(_ subject: String, _ dir: URL = dir) { try? FileManager.default.trashItem(at: file(subject, dir), resultingItemURL: nil) }
 
+    /// The lines that have any of the words, or stand under a subject that has: more of the words first, and words few lines have before common ones.
+    static func find(_ query: String, in notes: [Note], limit: Int = 30) -> [Note] {
+        let wanted = Set(words(query))
+        let lines = notes.enumerated().flatMap { n, note in
+            let subject = words(note.subject)
+            return note.text.split(whereSeparator: \.isNewline).map { line in
+                let there = subject + words(line)
+                return (note: n, line: line, has: wanted.filter { w in there.contains { alike(w, $0) } })
+            }
+        }
+        let common = lines.reduce(into: [String: Double]()) { count, l in l.has.forEach { count[$0, default: 0] += 1 } }
+        func score(_ has: Set<String>) -> Double { has.reduce(0) { $0 + 1 / common[$1]! } }
+        let best = lines.enumerated().filter { !$1.has.isEmpty }.map { (at: $0, note: $1.note, line: $1.line, score: score($1.has)) }
+            .sorted { ($1.score, $0.at) < ($0.score, $1.at) }.prefix(limit)
+        var order: [Int] = []
+        for l in best where !order.contains(l.note) { order.append(l.note) }
+        return order.map { n in Note(subject: notes[n].subject, text: best.filter { $0.note == n }.map { String($0.line) }.joined(separator: "\n")) }
+    }
+    /// The notes under a subject, all of them without one; with no such subject, the lines that have its words.
+    static func read(_ subject: String, in notes: [Note]) -> [Note] {
+        let named = notes.filter { subject.isEmpty || $0.subject.localizedCaseInsensitiveContains(subject) }
+        return named.isEmpty ? find(subject, in: notes) : named
+    }
+    private static func words(_ text: some StringProtocol) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 1 }
+    }
+    /// The same word with another ending, in any language that puts endings on: “работа” and “работаю”, “flight” and “flights”.
+    private static func alike(_ a: String, _ b: String) -> Bool {
+        let same = zip(a, b).prefix { $0 == $1 }.count
+        return a == b || same >= 3 && same * 5 >= max(a.count, b.count) * 3
+    }
+
     /// What a conversation starts with.
     static var hint: String {
         let notes = on ? all().map(\.subject) : []
-        return notes.isEmpty ? "" : "[You have notes about the user on: \(notes.joined(separator: "; ").prefix(1500)). Read them with `memory` when they would help.]\n"
+        return notes.isEmpty ? "" : "[You have notes about the user on: \(notes.joined(separator: "; ").prefix(1500)). Read one with `memory`, or look through all of them with its query, when they would help.]\n"
     }
 
     static let gettingToKnow = """
@@ -54,10 +86,10 @@ enum Memory {
     what I do, who I often write to and about what, what I'm working on, what I like. No passwords, codes, card or document numbers, health or anything that would hurt me if seen. Finish with a short list of what you noted.
     """
 
-    /// `blue memory [subject]`
+    /// `blue memory [subject or words]`
     static func command(_ args: [String]) -> Never {
-        let notes = all(), wanted = args.joined(separator: " ").lowercased()
-        let shown = notes.filter { wanted.isEmpty || $0.subject.lowercased().contains(wanted) }
+        let notes = all(), wanted = args.joined(separator: " ")
+        let shown = read(wanted, in: notes)
         print(shown.isEmpty ? (notes.isEmpty ? "no notes yet; they live in \(dir.path)" : "nothing on “\(wanted)”") : shown.map { "# \($0.subject)\n\($0.text)" }.joined(separator: "\n\n"))
         exit(shown.isEmpty ? 1 : 0)
     }

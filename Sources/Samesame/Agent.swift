@@ -392,8 +392,13 @@ enum Agent {
         guard Memory.on, !session.hasPrefix("outside ") else { throw AgentError("no notes here") }
         let subject = Memory.clean(args["subject"] as? String ?? "")
         if tool == "memory" {
-            let shown = Memory.all().filter { subject.isEmpty || $0.subject.localizedCaseInsensitiveContains(subject) }
-            guard !shown.isEmpty else { return "nothing noted" }
+            let query = args["query"] as? String ?? "", notes = Memory.all()
+            var shown = Memory.read(subject, in: notes)
+            if !query.isEmpty {
+                shown = Memory.find(query, in: shown)
+                if shown.isEmpty { shown = Memory.find(query, in: notes) } // under another subject than it thought
+            }
+            guard !shown.isEmpty else { return notes.isEmpty ? "nothing noted" : "nothing with those words; there are notes on: \(notes.map(\.subject).joined(separator: "; ").prefix(1500))" }
             carried[session, default: .init()].add(.init(from: [L("your notes")], deep: [L("your notes")]))
             return String(shown.map { "# \($0.subject)\n\($0.text)" }.joined(separator: "\n\n").prefix(20_000))
         }

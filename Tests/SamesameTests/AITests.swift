@@ -103,6 +103,20 @@ extension AgentReachTests {
     #expect(throws: AgentError.self) { try Memory.write("..", "x", dir) }
 }
 
+@Test func notesAreFoundByTheirWords() {
+    let notes = [Memory.Note(subject: "Дом", text: "- Живу в Алматы\n- Кота зовут Барсик, корм берём в зоомагазине"),
+                 .init(subject: "People", text: "- Aigerim runs the studio's design\n- Tom is the brother, birthday 4 May"),
+                 .init(subject: "Работа", text: "- Делаю браузер по вечерам\n- Созвон с командой по средам")]
+    func found(_ query: String) -> [String] { Memory.find(query, in: notes).flatMap { n in n.text.split(separator: "\n").map { "\(n.subject): \($0.dropFirst(2))" } } }
+    #expect(found("кот") == ["Дом: Кота зовут Барсик, корм берём в зоомагазине"]) // under a subject that says nothing of it, with another ending
+    #expect(found("designer design") == ["People: Aigerim runs the studio's design"])
+    #expect(found("работы").count == 2) // the subject's words count for all it has
+    #expect(found("созвоны работа").first == "Работа: Созвон с командой по средам") // more of the words first
+    #expect(found("the birthday").first == "People: Tom is the brother, birthday 4 May") // a rare word before a common one
+    #expect(found("столица") == [] && found("") == [])
+    #expect(Memory.read("people", in: notes) == [notes[1]] && Memory.read("браузеры", in: notes).map(\.text) == ["- Делаю браузер по вечерам"] && Memory.read("", in: notes) == notes)
+}
+
 extension AgentReachTests {
     private func answer(_ a: ChatSession.Answer, _ work: @escaping @MainActor () async throws -> String) async -> (ChatSession.Approval?, String) {
         let r = Task { @MainActor in do { return try await work() } catch { return "\(error)" } }
@@ -122,6 +136,9 @@ extension AgentReachTests {
         #expect(no.0?.detail == "likes blue" && no.0?.canAlways == false && no.1.contains("doesn't want") && !Memory.all().contains { $0.subject == subject })
         #expect(await answer(.once) { try await Agent.gated("remember", ["subject": subject, "fact": "likes blue"]).0 }.1 == "noted")
         #expect(try await Agent.gated("memory", ["subject": subject]).0.contains("- likes blue"))
+        #expect(try await Agent.gated("memory", ["query": "what colour does the user like"]).0.contains("- likes blue"))
+        #expect(try await Agent.gated("memory", ["subject": "Home", "query": "blue"]).0.contains("- likes blue"))
+        #expect(try await Agent.gated("memory", ["query": "birthday"]).0.contains("there are notes on: \(subject)"))
         #expect(Agent.carried[""]?.deep == ["your notes"])
         await #expect(throws: AgentError.self) { try await Agent.$session.withValue("outside X") { try await Agent.gated("memory", [:]) } }
         }
