@@ -18,15 +18,6 @@ final class FrontWindow: NSWindow {
 }
 
 @MainActor extension AgentReachTests {
-    /// "Check for Updates…" answers in a dialog; without an update waiting its button restarts nothing.
-    @Test func updateCheckAnswers() async {
-        var seen: [String] = []
-        NSAlert.answer = { seen = [$0.messageText] + $0.buttons.map(\.title); return .alertFirstButtonReturn }
-        defer { NSAlert.answer = nil }
-        await Updates.shared.tell("This is the newest Blue")
-        #expect(seen == ["This is the newest Blue", "OK"])
-    }
-
     func asking(_ arguments: [String] = []) async throws -> (Process, String) {
         let p = Process(), out = Pipe()
         p.executableURL = URL(filePath: "/usr/bin/python3")

@@ -79,7 +79,7 @@ final class Updates {
         guard let new else {
             next = .now + Self.week
             UserDefaults.standard.set(next, forKey: Self.nextKey)
-            return L("This is the newest Blue")
+            return L("Blue \(Self.version) is the newest")
         }
         if ready == nil, let app = Self.installed { ready = await Self.fetch(new, for: app) }
         if ready != nil { Self.keep(new) }
@@ -87,13 +87,11 @@ final class Updates {
         return ready == nil ? (Self.replaces ? L("Couldn't download Blue \(new.version)") : L("Blue \(new.version) is out")) : L("Blue \(new.version) is ready: it takes over when you quit")
     }
 
-    /// The answer to the menu's command, in a dialog: a line at the bottom of a big window went unseen.
-    func tell(_ answer: String) async {
-        let alert = NSAlert(), waits = ready != nil
-        alert.messageText = answer
-        if new == nil { alert.informativeText = "Blue \(Self.version)" }
-        if waits { for t in [L("Restart"), L("Not Now")] { alert.addButton(withTitle: t) } }
-        if await alert.ask(in: NSApp.mainWindow) == .alertFirstButtonReturn, waits { restart() }
+    /// The menu's command: a line at the bottom of the window from the click on, and the answer stays long enough to be seen.
+    func check(in browser: Browser) async {
+        browser.raise()
+        browser.show(L("Checking…"), for: 600)
+        browser.show(await check(), for: 5)
     }
 
     /// This app, if it is one that may be replaced.
