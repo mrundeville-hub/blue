@@ -53,11 +53,41 @@ import Testing
         #expect(b.names([t[0], t[1], other]) == ["0", "S1", "Same site"] && b.names([t[0], t[1]]) == ["0", "1"])
     }
 
+    /// Said in the panel, then opened from a pane's history: one conversation, in one place.
+    @Test func chatStandsInOnePlace() {
+        let b = Browser(persist: false), page = tabs(b, 1)[0]
+        b.selectedID = page.id
+        b.chat.items = [.init(role: .user, text: "Hello")]
+        let said = b.chat
+        b.openChatPane(beside: page)
+        let pane = b.selected!
+        #expect(b.panes(page).last === pane && b.wakeChat(pane) !== said && b.chatPane === pane)
+        b.setChat(said.saved, in: pane)
+        #expect(b.wakeChat(pane) === said && b.chat !== said && b.store.chats.filter { $0.id == said.id }.count == 1)
+        b.toggleChat(floating: false)
+        #expect(!b.chatOpen && b.selectedID == pane.id) // the pane stands in for the panel
+        said.running = true
+        b.close(pane)
+        #expect(b.tasks.contains { $0 === said } && b.store.paneChats.isEmpty) // it goes on in the list
+        said.running = false
+    }
+
+    @Test func listsWriteThemselves() {
+        let b = Browser(persist: false), tab = Samesame.Tab(url: Samesame.Tab.noteURL(), lazy: true), v = NoteText.Editor(usingTextLayoutManager: true)
+        (v.note, v.tab, v.browser) = (b.store.note(tab.noteID!), tab, b)
+        v.delegate = v
+        func type(_ s: String) { for c in s { if c == "\n" { v.insertNewline(nil) } else { v.insertText(String(c), replacementRange: v.selectedRange()) } } }
+        type("Trip\n[] one\ntwo\n\n- three")
+        #expect(v.string == "Trip\n☐ one\n☐ two\n• three" && v.note?.text == v.string)
+    }
+}
+
+extension AgentReachTests { // one at a time: `Agent.browser` is everyone's
     @Test func noteIsKeptAndTheAgentWritesInIt() async throws {
-        let dir = FileManager.default.temporaryDirectory.appending(path: "notes-\(UUID())"), b = Browser(persist: false, dir: dir), page = tabs(b, 1)[0], was = Agent.browser
+        let dir = FileManager.default.temporaryDirectory.appending(path: "notes-\(UUID())"), b = Browser(persist: false, dir: dir), page = Samesame.Tab(url: URL(string: "https://s0.example/")!, title: "0", lazy: true), was = Agent.browser
         Agent.browser = b
         defer { Agent.browser = was; try? FileManager.default.removeItem(at: dir) }
-        b.selectedID = page.id
+        b.add(page, select: true)
         b.newNote(beside: page)
         let tab = try #require(b.selected), note = b.store.note(try #require(tab.noteID))
         #expect(b.panes(page).last === tab)
@@ -74,26 +104,26 @@ import Testing
         }
         DiskWriter.shared.flushNow()
         #expect(Browser(persist: false, dir: dir).store.recentNotes("tickets").map(\.title) == ["Kyoto"])
-        // Another's needs a yes.
-        NSAlert.answer = { _ in .alertSecondButtonReturn }
-        defer { NSAlert.answer = nil }
+        // Another conversation is asked, and a yes to reading isn't one to writing.
+        for (tool, answer) in [("text", ChatSession.Answer.once), ("note", .deny)] {
+            let call = Task { try await Agent.$session.withValue("outside x") { try await Agent.note(tool, ["tab": tab.num, "text": "gone", "replace": "Kyoto"]) } }
+            for _ in 0..<100 where b.agentApprovals.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(b.agentApprovals.first).answer(answer)
+            #expect((try? await call.value) == nil || tool == "text")
+        }
+        #expect(note.title == "Kyoto")
+        // ⌘L to another note: a tab of its own, and this one is as it was.
+        b.commandBar = .edit
+        b.go(Samesame.Tab.noteURL())
+        #expect(b.selectedID != tab.id && tab.title == "Kyoto")
+        b.close(b.selected!)
+        b.selectedID = tab.id
         note.text = " "
         b.close(tab)
         DiskWriter.shared.flushNow()
         #expect(b.store.recentNotes().isEmpty && b.splits.isEmpty) // an empty one leaves nothing
     }
 
-    @Test func listsWriteThemselves() {
-        let b = Browser(persist: false), tab = Samesame.Tab(url: Samesame.Tab.noteURL(), lazy: true), v = NoteText.Editor(usingTextLayoutManager: true)
-        (v.note, v.tab, v.browser) = (b.store.note(tab.noteID!), tab, b)
-        v.delegate = v
-        func type(_ s: String) { for c in s { if c == "\n" { v.insertNewline(nil) } else { v.insertText(String(c), replacementRange: v.selectedRange()) } } }
-        type("Trip\n[] one\ntwo\n\n- three")
-        #expect(v.string == "Trip\n☐ one\n☐ two\n• three" && v.note?.text == v.string)
-    }
-}
-
-extension AgentReachTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SNAP"] != nil)) func splitLook() async throws {
         func page(_ name: String, _ title: String, _ color: String) -> Samesame.Tab {
             let t = Samesame.Tab(url: URL(string: "https://\(name)/")!, title: title, lazy: true)
@@ -120,7 +150,9 @@ extension AgentReachTests {
         b.putAside(one)
         b.commandBar = .split
         try await snap("s6", CGSize(width: 1200, height: 560), dark: false, BrowserView())
-        b.commandBar = nil
-        b.split(three, with: Samesame.Tab(url: nil, lazy: true))
+        try await snap("s7", CGSize(width: 400, height: 90), dark: false, VStack(spacing: 0) {
+            CommandRow(suggestion: CommandBar.beside(b, "")[0], chosen: false, splitting: true)
+            CommandRow(suggestion: Suggestion(url: URL(string: "https://x.example")!, title: "Search", isSearch: true), chosen: false, splitting: true)
+        })
     }
 }

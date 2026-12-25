@@ -21,17 +21,18 @@ struct TopTabs: View {
             ForEach(folders) { TopFolder(folder: $0) }
             if !kept.isEmpty || !folders.isEmpty { Rectangle().fill(.primary.opacity(0.12)).frame(width: 1, height: 16).padding(.horizontal, 4) }
             GeometryReader { g in
-                let today = browser.sidebarRows(browser.today), width = held ?? Self.width(g.size.width, today.count)
+                let today = browser.sidebarRows(browser.today), wide = today.map { browser.row($0).count } // a split has the room of its tabs
+                let slots = wide.reduce(0, +), width = held ?? Self.width(g.size.width, slots)
                 HStack(spacing: 4) {
                     ScrollViewReader { scroll in
                         ScrollView(.horizontal) {
-                            HStack(spacing: 4) { ForEach(today) { TopTab(tab: $0, width: width) } }.frame(height: g.size.height)
+                            HStack(spacing: 4) { ForEach(Array(zip(today, wide)), id: \.0.id) { TopTab(tab: $0, width: CGFloat($1) * (width + 4) - 4) } }.frame(height: g.size.height)
                         }
                         .scrollIndicators(.never)
                         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                        .frame(width: max(0, min(g.size.width - 32, CGFloat(today.count) * (width + 4) - 4)))
+                        .frame(width: max(0, min(g.size.width - 32, CGFloat(slots) * (width + 4) - 4)))
                         .onHover { over = $0; if !$0 { withAnimation(.snappy) { held = nil } } }
-                        .onChange(of: today.count) { old, new in held = over && new < old ? held ?? Self.width(g.size.width, old) : nil }
+                        .onChange(of: slots) { old, new in held = over && new < old ? held ?? Self.width(g.size.width, old) : nil }
                         .onChange(of: browser.selectedID) { if let id = browser.selectedID { withAnimation(.snappy) { scroll.scrollTo(id) } } }
                     }
                     Button { browser.newTab() } label: { Icon("plus", size: 15) }

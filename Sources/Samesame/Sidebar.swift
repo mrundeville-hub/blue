@@ -239,7 +239,7 @@ private struct Row: View {
         let partner = browser.partner(of: tab)
         HStack(spacing: row.count > 1 ? 0 : 8) {
             if row.count > 1 {
-                SplitNames(row: row) // under the pointer the buttons lie over the end of it: the names keep their places
+                SplitNames(row: row).frame(maxWidth: .infinity, alignment: .leading) // under the pointer the buttons lie over the row's end: the names keep their places
                     .mask { HStack(spacing: 0) { Color.black; if hover { LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14); Color.clear.frame(width: 40) } } }
                     .overlay(alignment: .trailing) { HStack(spacing: 0) { buttons(split: true) }.buttonStyle(Lit(side: 22, inRow: true)).padding(.trailing, -5) }
             } else {

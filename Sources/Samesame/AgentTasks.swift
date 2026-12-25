@@ -35,7 +35,7 @@ extension Browser {
     func adopt(_ c: ChatSession) -> ChatSession {
         c.onEnd = { [unowned store, weak c] in
             guard let c else { return }
-            if store.persist, !c.isPrivate { ChatHistory.save(c.saved) }
+            if store.persist, !c.isPrivate { ChatHistory.save(c.saved, open: Set(store.tabs.compactMap(\.chatID))) }
             guard !store.windows.contains(where: { $0.chat === c && $0.chatShown || $0.chatPane?.chatID == c.id }) else { return }
             c.unseen = true
             if case .done = c.state(store.front) { store.front.show(L("Done: \(c.title)")) }
@@ -108,10 +108,11 @@ extension Browser {
     func wakeChat(_ tab: Tab) -> ChatSession? {
         guard let id = tab.chatID else { return nil }
         if let c = store.paneChats[id] { return c }
-        let live = tasks.first { $0.id == id }, c = live ?? adopt(ChatSession(id: id))
+        let panel = store.windows.first { $0.chat.id == id }, live = panel?.chat ?? tasks.first { $0.id == id }, c = live ?? adopt(ChatSession(id: id))
         if live == nil, persist, let saved = ChatHistory.all().first(where: { $0.id == id }) { c.open(saved) }
         tasks.removeAll { $0 === c }
         store.paneChats[id] = c
+        if let panel { panel.chat = panel.adopt(ChatSession()) } // it stands in one place
         return c
     }
 
@@ -132,6 +133,7 @@ extension Browser {
         if let saved, let there = tabs.first(where: { $0.chatID == saved.id }) { return selectedID = there.id }
         let old = tab.chatID
         tab.url = Tab.chatURL(saved?.id ?? UUID())
+        if tab.homeURL != nil { tab.homeURL = tab.url }
         tab.title = saved?.title ?? L("Chat")
         wakeChat(tab)
         if let old { leaveChat(old) }

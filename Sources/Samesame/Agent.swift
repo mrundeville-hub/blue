@@ -342,7 +342,7 @@ enum Agent {
             throw AgentError("this task only reads: open pages by their address")
         }
         if tool == "note" || tool == "text" && (try? target(args))?.noteID != nil { return (try await note(tool, args), nil) }
-        if tab?.chatID != nil { throw AgentError("that tab is a chat of the user's; name another") }
+        if let tab, tab.chatID != nil || tab.noteID != nil, !["show", "close"].contains(tool) { throw AgentError(tab.chatID != nil ? "that tab is a chat of the user's; name another" : "that tab is a note: `text` reads it, `note` writes in it") }
         if let url = args["url"] as? String, let host = URL(string: url.contains("://") ? url : "https://" + url)?.host() { try refuseClosed(host) }
         if let tab, tool != "close" || !tab.agent { try refuseClosed(place(tab), tab) }
         if let tab, acts.contains(tool) { try await refuseKeys(tab) }
@@ -448,7 +448,7 @@ enum Agent {
             let open = browser.tabs.filter { !$0.isPrivate && $0.chatID == nil && !isClosed($0.url?.host() ?? "") }
             let lines = open.map { t in
                 let place = t.agent ? " [agent]" : t.kind == .favorite ? " [favorite]" : t.kind == .today ? "" : browser.folders.first { $0.id == t.folder }.map { " [in \(browser.path($0))]" } ?? " [pinned]"
-                return "\(t.num)\(browser.isShown(t) ? "*" : "")\(place) " + (t.noteID != nil ? "[note] \(t.displayTitle)" : "\(t.displayTitle) — \(shortAddress(t))")
+                return "\(t.num)\(browser.isShown(t) ? "*" : "")\(place) " + (t.noteID != nil ? "[note]" + (t.lent[session] == nil ? "" : " " + t.displayTitle) : "\(t.displayTitle) — \(shortAddress(t))")
             }
             // Titles name letters and papers: from here on it knows something of the user's.
             for t in open where !t.agent { if let h = t.url?.host() { carried[session, default: .init()].from.insert(registrable(h)) } }

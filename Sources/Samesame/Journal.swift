@@ -54,7 +54,7 @@ enum Journal {
     /// 0: nothing is kept.
     static var days: Int { UserDefaults.standard.object(forKey: daysKey) as? Int ?? 90 }
     private static let reads: Set = ["snapshot", "text", "screenshot", "scroll"]
-    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download", "save", "drag", "arrange"]
+    private static let kept: Set = ["open", "navigate", "click", "type", "press", "fill", "sign_in", "handoff", "dialog", "eval", "boost", "upload", "download", "save", "drag", "arrange", "note"]
     /// The page a conversation read last: looking at it again isn't a new step.
     static var lastRead: [String: String] = [:]
 

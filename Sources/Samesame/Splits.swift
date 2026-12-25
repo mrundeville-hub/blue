@@ -155,7 +155,7 @@ extension Browser {
     func swap(_ a: Tab, _ b: Tab) {
         guard let i = splits.firstIndex(where: { $0.tabs.contains(a.id) }), let x = splits[i].tabs.firstIndex(of: a.id), let y = splits[i].tabs.firstIndex(of: b.id) else { return }
         splits[i].tabs.swapAt(x, y)
-        splits[i].away.remove(b.id)
+        for t in [a, b] where isAway(t) { bringBack(t) }
         save()
     }
 

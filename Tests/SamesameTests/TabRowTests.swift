@@ -50,6 +50,47 @@ private final class Resting: NSWindow {
         #expect(b.selectedID == nil)
     }
 
+    /// Every name in a split's row opens its own tab, and the ✕ over the last of them closes the row.
+    @Test(arguments: [false, true]) func splitRowIsClicked(top: Bool) async throws {
+        let (w, host) = show(top: top), t = b.ordered
+        defer { w.close() }
+        b.split(t[0], with: t[1], left: false)
+        b.split(t[1], with: t[2], left: false)
+        b.selectedID = t[5].id
+        try await Task.sleep(for: .milliseconds(300))
+        func event(_ type: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: type, location: w.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: 0)! }
+        func rest(_ x: CGFloat, _ y: CGFloat) async throws {
+            w.at = NSPoint(x: x, y: y)
+            for area in host.trackingAreas { host.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: w.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil)!) }
+            host.mouseMoved(with: event(.mouseMoved))
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        func click() { for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { w.sendEvent(event(type)) } }
+        var found: [Samesame.Tab.ID: NSPoint] = [:]
+        for y in top ? [18.0] : stride(from: 520.0, to: 440, by: -16).map(\.self) {
+            for x in stride(from: top ? 92.0 : 14, to: top ? 260 : 180, by: 12) where found.count < 3 {
+                try await rest(x, y)
+                if let p = b.pointed, t[0...2].contains(where: { $0.id == p }), found[p] == nil { found[p] = NSPoint(x: x + 4, y: y) }
+            }
+        }
+        if ProcessInfo.processInfo.environment["SNAP"] != nil { w.appearance = NSAppearance(named: .aqua); try await rest(top ? 200 : 100, top ? 18 : 488) }
+        if ProcessInfo.processInfo.environment["SNAP"] != nil, let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])!.write(to: URL(filePath: "/tmp/snap-hover-\(top).png"))
+        }
+        #expect(found.count == 3, "\(found.values)")
+        for one in t[0...2] {
+            let p = try #require(found[one.id])
+            try await rest(p.x, p.y)
+            click()
+            #expect(try await until { b.selectedID == one.id })
+        }
+        guard !top else { return }
+        try await rest(240 - 8 - 4 - 12, found[t[2].id]!.y)
+        click()
+        #expect(try await until { b.today.count == 3 }, "\(b.today.map(\.title))")
+    }
+
     /// Near an edge a tab goes between the rows, in the middle the two become one row; a third joins them, a fourth pushes nobody out.
     @Test func droppedOnATabOpensBeside() {
         #expect([0.1, 0.5, 0.9].map { DropOnTab.place($0, joins: true) } == [.before, .beside, .after])

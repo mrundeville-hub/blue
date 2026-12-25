@@ -399,7 +399,7 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
     private var browser: Browser? { Extensions.shared.browser }
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] {
-        (browser?.ordered ?? []).filter { !$0.isPrivate || context.hasAccessToPrivateData }
+        (browser?.ordered ?? []).filter { $0.chatID == nil && $0.noteID == nil }.filter { !$0.isPrivate || context.hasAccessToPrivateData }
     }
 
     func activeTab(for context: WKWebExtensionContext) -> (any WKWebExtensionTab)? { browser?.selected }
@@ -417,7 +417,7 @@ extension Tab: WKWebExtensionTab {
     func window(for context: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { Extensions.shared.window }
     func indexInWindow(for context: WKWebExtensionContext) -> Int { browser?.ordered.firstIndex { $0.id == id } ?? 0 }
     func webView(for context: WKWebExtensionContext) -> WKWebView? { isLoaded ? webView : nil }
-    func title(for context: WKWebExtensionContext) -> String? { displayTitle }
+    func title(for context: WKWebExtensionContext) -> String? { chatID ?? noteID == nil ? displayTitle : nil }
     func url(for context: WKWebExtensionContext) -> URL? { url }
     func isSelected(for context: WKWebExtensionContext) -> Bool { browser?.selectedID == id }
     func isPinned(for context: WKWebExtensionContext) -> Bool { kind != .today }

@@ -8,8 +8,10 @@ final class Note {
     let id: UUID
     var text: String { didSet { if text != oldValue { changed(self) } } }
     @ObservationIgnored fileprivate let changed: (Note) -> Void
+    /// Its file is there and couldn't be read: it is neither written over nor deleted.
+    @ObservationIgnored fileprivate let unread: Bool
 
-    fileprivate init(_ id: UUID, _ text: String, _ changed: @escaping (Note) -> Void) { (self.id, self.text, self.changed) = (id, text, changed) }
+    fileprivate init(_ id: UUID, _ text: String?, _ changed: @escaping (Note) -> Void) { (self.id, self.text, self.unread, self.changed) = (id, text ?? "", text == nil, changed) }
 
     var title: String { Self.title(text) }
     var isEmpty: Bool { text.allSatisfy(\.isWhitespace) }
@@ -25,22 +27,30 @@ extension Store {
     /// Read once; from then on it is this object everywhere.
     func note(_ id: UUID) -> Note {
         if let n = notes[id] { return n }
-        let n = Note(id, file(id).flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "") { [unowned self] n in
+        let f = file(id), there = f.map { FileManager.default.fileExists(atPath: $0.path) } == true
+        let n = Note(id, there ? f.flatMap { try? String(contentsOf: $0, encoding: .utf8) } : "") { [unowned self] n in
             for t in tabs where t.noteID == n.id { t.title = n.title }
-            if let f = file(n.id) { DiskWriter.shared.write(text: n.text, to: f) }
+            if let f = file(n.id), !n.unread { DiskWriter.shared.write(text: n.text, to: f) }
         }
         notes[id] = n
         return n
     }
 
-    /// `trash`: to the Mac's own Trash, under its name.
-    func forget(_ note: Note, trash: Bool) {
+    /// To the Mac's own Trash, under its name; an empty one just goes. False: it stays, for there would be no copy.
+    @discardableResult
+    func forget(_ note: Note) -> Bool {
+        guard !note.unread else { return false }
+        if let f = file(note.id) {
+            if !note.isEmpty {
+                var name = note.title.replacing("/", with: "-")
+                while name.utf8.count > 200 { name.removeLast() }
+                let named = FileManager.default.temporaryDirectory.appending(path: name + ".txt")
+                guard (try? Data(note.text.utf8).write(to: named)) != nil, (try? FileManager.default.trashItem(at: named, resultingItemURL: nil)) != nil else { return false }
+            }
+            DiskWriter.shared.forget(f)
+        }
         notes[note.id] = nil
-        guard let f = file(note.id) else { return }
-        DiskWriter.shared.forget(f)
-        guard trash, !note.isEmpty else { return }
-        let named = FileManager.default.temporaryDirectory.appending(path: note.title.replacing("/", with: "-").prefix(60) + ".txt")
-        if (try? Data(note.text.utf8).write(to: named)) != nil { try? FileManager.default.trashItem(at: named, resultingItemURL: nil) }
+        return true
     }
 
     /// Last changed first; `query` is looked for in all of the text.
@@ -57,14 +67,14 @@ extension Browser {
     func newNote(beside tab: Tab? = nil) { open(Tab.noteURL(), L("New note"), beside: tab) }
 
     func trash(_ note: Note) {
+        guard store.forget(note) else { return show(L("The note couldn't be moved to Trash")) }
         for t in tabs where t.noteID == note.id { shut(t, remove: true); store.closed.removeAll { $0.url == t.url } }
-        store.forget(note, trash: true)
         show(L("Moved to Trash"))
     }
 
     /// What a closed tab kept inside: a chat still working goes on in the agents' list, an empty note is forgotten.
     func leftInside(_ tab: Tab) {
-        if let id = tab.noteID, !tabs.contains(where: { $0.noteID == id }), let n = store.notes[id], n.isEmpty { store.forget(n, trash: false) }
+        if let id = tab.noteID, !tabs.contains(where: { $0.noteID == id }), let n = store.notes[id], n.isEmpty { store.forget(n) }
         if let id = tab.chatID { leaveChat(id) }
     }
 }
@@ -75,6 +85,7 @@ struct NoteView: View {
 
     var body: some View {
         NoteText(note: note, tab: tab, browser: browser, selected: browser.selectedID == tab.id)
+            .id(note.id) // another note in the same tab gets a text of its own
             .overlay { if browser.hidesPrivate { EmptyNote(icon: "eye-slash", title: "The note is hidden").frame(maxWidth: .infinity, maxHeight: .infinity).background(.background) } }
     }
 }
@@ -273,10 +284,10 @@ extension Agent {
         }
         guard let tab, let id = tab.noteID else { throw AgentError("that tab isn't a note; see tabs") }
         let note = browser.store.note(id), reading = tool == "text"
-        if tab.lent[session] != place(tab) {
+        if tab.lent[session] != "note \(id)", !reading || tab.lent[session] != "read \(id)" { // a yes to reading isn't one to writing, and that is for the words shown
             let what = reading ? L("read your note “\(note.title)”") : old.isEmpty ? L("add to your note “\(note.title)”") : L("change your note “\(note.title)”")
             guard await browser.askAgent(what, host: L("your notes"), always: false, detail: reading ? nil : (old.isEmpty ? "" : "− \(old)\n+ ") + text, kind: "note") else { throw AgentError("The user declined: \(what). Ask them what to do instead.") }
-            lend(tab, to: session)
+            tab.lent[session] = "read \(id)"
         }
         if reading {
             carried[session, default: .init()].add(.init(from: [L("your notes")], deep: [L("your notes")]))

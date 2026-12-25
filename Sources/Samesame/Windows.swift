@@ -212,7 +212,9 @@ extension Browser {
         let own = tabs.filter { $0.windowID == id && $0.kind == .today && !$0.agent }
         let main = store.windows[0]
         main.unlessUnfinished(own, still: { t in !main.isShown(t) && main.today.contains { $0 === t } }, stays: { main.show(L("A page with unfinished text moved to this window")) }) { list in
-            main.store.closed += list.reversed().compactMap { t in t.isPrivate ? nil : t.url.map { ($0, t.title, t.profile, nil) } }
+            // A split's tabs side by side, or ⇧⌘T wouldn't bring it back whole.
+            let rows = list.reduce(into: [Tab]()) { out, t in if !out.contains(where: { $0 === t }) { out += main.panes(t).filter { p in list.contains { $0 === p } } } }
+            main.store.closed += rows.reversed().compactMap { t in t.isPrivate ? nil : t.url.map { ($0, t.title, t.profile, main.split(of: t.id).map { s in (s.id, s.tabs.firstIndex(of: t.id) ?? 0) }) } }
             main.archiveTabs(list)
             if list.contains(where: \.isPrivate), !main.tabs.contains(where: \.isPrivate) { Web.resetPrivate() }
         }

@@ -845,7 +845,7 @@ final class Browser {
             guard !bouncing else { return }
             if let selected, selectedID != oldValue, let other = otherWindow(for: selected) {
                 (bouncing, selectedID, bouncing) = (true, oldValue, false)
-                if !other.isActive(selected) { other.selectedID = selected.id }
+                if !other.isActive(selected) || isAway(selected) { other.selectedID = selected.id }
                 other.commandBar = nil
                 return other.raise()
             }
@@ -1074,11 +1074,11 @@ final class Browser {
     func go(_ url: URL) {
         let current = selected
         switch commandBar {
-        case .edit? where current != nil:
+        case .edit? where current != nil && current!.chatID == nil && current!.noteID == nil && url.scheme != "samesame": // a chat and a note aren't pages to go on from
             current!.clicked = .now
             current!.load(url)
         case .split? where current != nil:
-            let tab = current!.sibling(url)
+            let tab = url.scheme == "samesame" ? Tab(url: url) : (panes(current!).first { !$0.isInternal } ?? current!).sibling(url)
             add(tab, select: false)
             put(tab, beside: current!)
             selectedID = tab.id

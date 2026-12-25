@@ -17,8 +17,9 @@ enum ChatHistory {
         Kept.open(file).0
     }
 
-    static func save(_ chat: Chat, to file: URL = file) {
-        change(file) { [chat] + fresh($0).filter { $0.id != chat.id }.prefix(keep - 1) }
+    /// `open`: those still in a tab stay however many come after them.
+    static func save(_ chat: Chat, open: Set<UUID> = [], to file: URL = file) {
+        change(file) { [chat] + fresh($0).filter { $0.id != chat.id }.enumerated().filter { $0.offset < keep - 1 || open.contains($0.element.id) }.map(\.element) }
     }
 
     /// Without the ones older than the user keeps.
@@ -284,7 +285,7 @@ struct ChatPane: View {
         Group {
             if let chat {
                 ChatView(pane: tab, own: chat).id(chat.id).frame(maxWidth: 760)
-                    .onChange(of: chat.items.isEmpty ? L("Chat") : chat.title, initial: true) { tab.title = $1 }
+                    .onChange(of: chat.items.isEmpty || chat.isPrivate ? L("Chat") : chat.title, initial: true) { tab.title = $1 }
                     .onAppear { chat.unseen = false }
             } else { Color.clear }
         }
