@@ -163,6 +163,7 @@ extension Browser {
 
     /// An agent needs an answer: a bounce, a sound, and a notification when Blue isn't in front.
     func callUser(_ text: String) {
+        Quiet.knock()
         NSApp?.requestUserAttention(.informationalRequest)
         guard Bundle.main.bundleIdentifier == "app.samesame.browser" else { return }
         if Prefs.on(Prefs.agentSound) { NSSound(named: "Glass")?.play() }
@@ -176,6 +177,7 @@ extension Browser {
     }
 
     private func notifyUser(_ h: Handoff) {
+        Quiet.knock()
         NSApp.requestUserAttention(.informationalRequest)
         guard !NSApp.isActive, Bundle.main.bundleIdentifier == "app.samesame.browser" else { return }
         Task {

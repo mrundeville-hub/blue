@@ -155,7 +155,7 @@ enum CLI {
             // not "any app with our bundle id": stale copies elsewhere (old builds) share it.
             let exe = URL(filePath: CommandLine.arguments[0]).resolvingSymlinksInPath()
             let app = exe.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            p.arguments = app.pathExtension == "app" ? ["-g", app.path] : ["-gb", "app.samesame.browser"]
+            p.arguments = (app.pathExtension == "app" ? ["-g", app.path] : ["-gb", "app.samesame.browser"]) + ["--args", Quiet.flag]
             try? p.run()
             p.waitUntilExit()
             for _ in 0..<50 where fd == nil {

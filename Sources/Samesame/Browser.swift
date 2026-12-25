@@ -864,7 +864,7 @@ final class Browser {
             }
             if let selected {
                 bringBack(selected)
-                for t in shown(selected) { t.browser = self; t.loadIfNeeded() }
+                for t in shown(selected) { t.browser = self; if !Quiet.on { t.loadIfNeeded() } }
             }
             archiveStale()
             save()
@@ -1022,6 +1022,12 @@ final class Browser {
         Task { await AdBlock.apply(UserDefaults.standard.object(forKey: "adblock") as? Bool ?? true) }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
+                if Quiet.on, let self {
+                    self.tidyAgents()
+                    self.tidyTasks()
+                    if Quiet.isDone(self) { NSApp.terminate(nil) }
+                    return
+                }
                 self?.sleepIdleTabs(keep: EnergySaver.active ? 0 : 4)
                 self?.archiveStale()
                 TabCopies.keep(after: 4 * 3600)
@@ -1049,6 +1055,7 @@ final class Browser {
         memoryPressure = pressure
         Task { // the first page comes first
             try? await Task.sleep(for: .seconds(3))
+            guard !Quiet.on else { return }
             wakeKept()
             Glance.shared.look(self)
         }
@@ -1751,7 +1758,7 @@ final class Browser {
             selectedID = tabs[i].id
             // Property observers don't run during init, so load the restored tab (and its split partner) here.
             bringBack(tabs[i])
-            shown(tabs[i]).forEach { $0.loadIfNeeded() }
+            if !Quiet.on { shown(tabs[i]).forEach { $0.loadIfNeeded() } }
         }
         let live = tabs
         for w in session.windows ?? [] where w.selected != nil || live.contains(where: { $0.windowID == w.id }) {

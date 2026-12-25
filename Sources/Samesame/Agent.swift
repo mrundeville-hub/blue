@@ -75,7 +75,7 @@ enum Sock {
         while let line = readLine(client, &buffer) {
             let box = Box(), done = DispatchSemaphore(value: 0)
             let call = Task { @MainActor in
-                box.value = await Agent.handle(line, from: peer) { Sock.writeLine(client, $0) } // progress lines (tasks)
+                box.value = await Quiet.call { await Agent.handle(line, from: peer) { Sock.writeLine(client, $0) } } // progress lines (tasks)
                 done.signal()
             }
             // Whoever asked may leave meanwhile: then nothing more is done for them, and no question stays open.
@@ -287,8 +287,8 @@ enum Agent {
 
     /// Every agent call goes through here: noted in the journal, whatever becomes of it.
     static func gated(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
-        if tool != "open" { await wake(args) }
-        let tab = ["open", "arrange"].contains(tool) ? nil : try? target(args), step = await Journal.step(tool, args, on: tab), receipt = Receipt(tool, for: step)
+        if !pageless.contains(tool) { await wake(args) }
+        let tab = pageless.contains(tool) ? nil : try? target(args), step = await Journal.step(tool, args, on: tab), receipt = Receipt(tool, for: step)
         // In the user's own tab too a file that comes of this is asked about.
         if let tab, !tab.agent, acts.contains(tool), tool != "download", tool != "save" { tab.saving = Saving(by: caller) }
         defer { if let tab, !tab.agent, let s = tab.saving, s.download == nil { (s.end, tab.saving) = ("it gave no file", nil) } }
@@ -301,6 +301,9 @@ enum Agent {
             throw error
         }
     }
+
+    /// Tools that aren't about one page: none is loaded for them.
+    private static let pageless: Set = ["open", "run", "tabs", "session_list", "session_stop", "every", "routines", "memory", "remember", "arrange"]
 
     /// A tab that went to sleep to save memory loads again first, so the agent doesn't meet an empty page.
     private static func wake(_ args: [String: Any]) async {
@@ -315,7 +318,7 @@ enum Agent {
     /// The approval rule, then the tool.
     private static func pass(_ tool: String, _ args: [String: Any], _ receipt: Receipt?) async throws -> (String, Data?) {
         var args = args
-        let step = doing(tool, args), tab = ["open", "run", "tabs", "session_list", "session_stop", "every", "routines", "memory", "remember", "arrange", "note"].contains(tool) ? nil : try? target(args)
+        let step = doing(tool, args), tab = pageless.contains(tool) || tool == "note" ? nil : try? target(args)
         try checkLevel(tool, on: tab)
         if tool == "eval", !scripts { throw AgentError("The user has turned agents' scripts off. Use snapshot, text, click and type.") }
         // A control named by its text becomes a ref first, so what the user approves is what gets clicked.

@@ -12,14 +12,18 @@ struct SamesameApp: App {
     private var own: Browser? { page.flatMap { $0.little == nil ? $0 : nil } }
     /// For commands that open something: the browser comes to the front for them.
     private var raised: Browser { if own == nil { browser.raise() }; return browser }
+    @Environment(\.openWindow) private var openWindow
     @AppStorage(Prefs.adblock) private var adblock = true
     @AppStorage(QuitGuard.key) private var warnQuit = true
 
     var body: some Scene {
+        let _ = Quiet.openMain = { [openWindow] in openWindow(id: "main") }
         Window("Blue", id: "main") {
             window(main)
         }
         .windowStyle(.hiddenTitleBar)
+        .defaultLaunchBehavior(Quiet.on ? .suppressed : .automatic)
+        .restorationBehavior(Quiet.on ? .disabled : .automatic)
 
         WindowGroup("Blue", id: "more", for: UUID.self) { $id in
             if let b = main.store.windows.first(where: { $0.id != nil && $0.id == id }) { window(b) }

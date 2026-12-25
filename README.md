@@ -87,6 +87,8 @@ Agents reach Blue over MCP or the `blue` command:
 
 Blue's own chat (⌘J) is answered by Command Code, Cursor, Grok, Pi with any provider you set up in it, or the Claude API with your key. Choose in the chat's title or in Settings → Models.
 
+With Blue closed, an agent's call starts it out of sight: no window, nothing in the Dock until it needs your answer. After half an hour with nothing to do it closes itself.
+
 `blue --help` lists the tools. What each program may do is in Settings → Agents. They can sort your tabs into folders once you have seen the plan, and give a site a file only after your yes to that very file. The journal also keeps, from the browser's own knowledge, what went to the sites. A repeated run takes the same steps, asks again before sending or deleting, and stops where a page has changed.
 
 ## Extensions

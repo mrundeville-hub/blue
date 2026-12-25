@@ -173,6 +173,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { if Quiet.on { NSApp.setActivationPolicy(.accessory) } }
+    }
+    func applicationDidBecomeActive(_ notification: Notification) { MainActor.assumeIsolated { Quiet.end(Agent.browser) } }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        MainActor.assumeIsolated { Quiet.end(Agent.browser) }
+        return true
+    }
+
     // SwiftUI may install its own GetURL handler during launch; installing ours after launch wins.
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated { Prefs.applyAppearance() }
