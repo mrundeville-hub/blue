@@ -12,6 +12,10 @@ final class ChatSession {
         var id = UUID()
         let role: Role
         var text: String
+        /// What the user attached; a saved conversation keeps the names.
+        var files: [ChatFile]?
+        /// The text, or what was sent without any.
+        var title: String { text.isEmpty ? (files ?? []).map(\.name).joined(separator: ", ") : text }
     }
 
     var items: [Item] = []
@@ -58,7 +62,7 @@ final class ChatSession {
     @ObservationIgnored private var acp: ACPAgent?
     static let backendKey = "agentBackend", acpCommandKey = "acpCommand"
 
-    var title: String { items.first { $0.role == .user }.map { String($0.text.prefix(80)) } ?? L("New chat") }
+    var title: String { items.first { $0.role == .user }.map { String($0.title.prefix(80)) } ?? L("New chat") }
 
     static var backend: String { UserDefaults.standard.string(forKey: backendKey) == "claude-api" ? "claude-api" : "acp" }
     static var acpCommand: String { UserDefaults.standard.string(forKey: acpCommandKey).flatMap { AgentChoice.mayRun($0) ? $0 : nil } ?? AgentChoice.commandCode }
@@ -100,9 +104,9 @@ final class ChatSession {
         case "claude-api": !messages.isEmpty
         default: acp?.command == c.command && acp?.started == true && acp?.alive == true
         }
-        let said = items.filter { ($0.role == .user || $0.role == .assistant) && !$0.text.isEmpty }
+        let said = items.filter { ($0.role == .user || $0.role == .assistant) && !$0.title.isEmpty }
         guard !live, !said.isEmpty else { return nil }
-        let text = said.map { ($0.role == .user ? "User: " : "Assistant: ") + $0.text }.joined(separator: "\n\n")
+        let text = said.map { ($0.role == .user ? "User: " : "Assistant: ") + $0.title }.joined(separator: "\n\n")
         return "[The conversation so far:\n\(text.suffix(12_000))\nIt continues with the message below.]\n\n"
     }
 
@@ -115,7 +119,8 @@ final class ChatSession {
 
     // MARK: Command Code, Cursor, Grok and Pi
 
-    private func runACP(_ text: String, _ choice: AgentChoice) {
+    /// `shown`: this message brings a picture itself; those of earlier ones an agent without eyes may do without.
+    private func runACP(_ text: String, _ pictures: [Data], shown: Bool, _ choice: AgentChoice) {
         let command = choice.command
         if acp?.alive != true || acp?.command != command { acp?.close(); acp = ACPAgent.of(command, chat: self) }
         running = true
@@ -124,7 +129,8 @@ final class ChatSession {
             defer { running = false; apiTask = nil }
             do {
                 try await agent.use(choice.model)
-                try await agent.prompt(text)
+                if shown, !agent.takesPictures { throw ACPAgent.blind }
+                try await agent.prompt(text, agent.takesPictures ? pictures : [])
             } catch {
                 items.append(Item(role: .error, text: error.localizedDescription))
                 if !agent.alive, acp === agent { acp = nil }
@@ -137,9 +143,9 @@ final class ChatSession {
     func acpText(_ t: String) { apply(.delta(t)) }
     func acpTool(_ title: String, _ input: [String: Any]) { apply(.tool(Self.describeTool(title, input))) }
 
-    func send(_ text: String, tab: Tab?, attached: [Tab] = []) {
+    func send(_ text: String, tab: Tab?, attached: [Tab] = [], files: [ChatFile] = []) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !running else { return }
+        guard !text.isEmpty || !files.isEmpty, !running else { return }
         guard AI.level != .off else { return items.append(Item(role: .error, text: AI.offText)) }
         agentChanged()
         let choice = choice
@@ -149,12 +155,14 @@ final class ChatSession {
         // What the user brings along, the agent may read. Private tabs stay out of its sight all the same.
         let hidden = tab?.isPrivate == true, tab = hidden ? nil : tab, attached = attached.filter { !$0.isPrivate }
         for t in [tab].compactMap(\.self) + attached { Agent.lend(t, to: id.uuidString) }
-        let earlier = transcript, starts = knowsUser && (items.isEmpty || earlier != nil)
-        let message = (starts ? Routines.about + Memory.hint : "") + (earlier ?? "") + (hidden ? "[The user is looking at a private tab, which agents can't see]\n" : "") + Self.about(tab, attached) + (knowsUser ? Routines.expanded(text) : text)
-        items.append(Item(role: .user, text: text))
-        guard choice.backend == "claude-api" else { return runACP(message, choice) }
+        // A new agent gets the files of the conversation so far as well.
+        let earlier = transcript, given = (earlier == nil ? [] : items.flatMap { $0.files ?? [] }.suffix(10)) + files, pictures = given.flatMap(\.pictures)
+        let starts = knowsUser && (items.isEmpty || earlier != nil)
+        let message = (starts ? Routines.about + Memory.hint : "") + (earlier ?? "") + (hidden ? "[The user is looking at a private tab, which agents can't see]\n" : "") + Self.about(tab, attached) + given.map(\.words).joined() + (knowsUser ? Routines.expanded(text) : text)
+        items.append(Item(role: .user, text: text, files: files.isEmpty ? nil : files))
+        guard choice.backend == "claude-api" else { return runACP(message, pictures, shown: files.contains { !$0.pictures.isEmpty }, choice) }
         guard let key = ClaudeAPI.key else { return items.append(Item(role: .error, text: L("Add a Claude API key in Settings → Models."))) }
-        runAPI(message, key: key, choice)
+        runAPI(message, pictures, key: key, choice)
     }
 
     /// Work Blue does by itself, shown like a task: no agent and no model.
@@ -201,9 +209,9 @@ final class ChatSession {
 
     // MARK: Claude API
 
-    private func runAPI(_ text: String, key: String, _ choice: AgentChoice) {
+    private func runAPI(_ text: String, _ pictures: [Data], key: String, _ choice: AgentChoice) {
         // The current tab rides in the user turn, so the system prompt stays identical and cached.
-        messages.append(["role": "user", "content": [["type": "text", "text": text]]])
+        messages.append(["role": "user", "content": pictures.map(Self.image) + [["type": "text", "text": text]]])
         running = true
         apiTask = Task {
             defer { running = false; apiTask = nil }
@@ -243,6 +251,10 @@ final class ChatSession {
         }
     }
 
+    private static func image(_ jpeg: Data) -> [String: Any] {
+        ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": jpeg.base64EncodedString()]]
+    }
+
     /// A stop mid-step leaves tool calls without results, which the API rejects on the next turn.
     private func closeOpenToolCalls() {
         guard messages.last?["role"] as? String == "assistant",
@@ -264,8 +276,7 @@ final class ChatSession {
         do {
             let (text, image) = try await Agent.$session.withValue(self.id.uuidString) { try await Agent.gated(name, input) }
             guard let image else { return result(text) }
-            return result([["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": image.base64EncodedString()]],
-                           ["type": "text", "text": text]])
+            return result([Self.image(image), ["type": "text", "text": text]])
         } catch {
             return result("\(error)", error: true)
         }

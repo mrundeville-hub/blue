@@ -4,7 +4,7 @@ import json, os, sys
 def send(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 def say(t): send({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": t}})
 def end(reason="stop", error=None): send({"type": "message_end", "message": {"role": "assistant", "stopReason": reason, "errorMessage": error}})
-models = [{"provider": "one", "id": "small", "name": "Small"}, {"provider": "two", "id": "lab/big", "name": "Big"}]
+models = [{"provider": "one", "id": "small", "name": "Small", "input": ["text", "image"]}, {"provider": "two", "id": "lab/big", "name": "Big", "input": ["text"]}]
 model = models[0]
 for line in sys.stdin:
     m = json.loads(line)
@@ -18,6 +18,7 @@ for line in sys.stdin:
         text = m["message"]
         if text.endswith("refuse"): send({"id": id, "type": "response", "command": kind, "success": False, "error": "no key"}); continue
         answer({"disposition": "started"})
+        if text.endswith("files"): say(json.dumps([[p["type"], p["mimeType"]] for p in m["images"]])); end(); send({"type": "agent_settled", "aborted": False}); continue
         if text.endswith("wait"): say("waiting"); continue
         if text.endswith("fail"): end("error", "overloaded")
         elif text.endswith("again"): end("error", "overloaded"); say("made it"); end()

@@ -10,6 +10,7 @@ class ACPAgent {
     weak var chat: ChatSession?
     private let process = Process()
     private let stdin = Pipe()
+    private let writing = DispatchQueue(label: "agent.stdin")
     private var nextID = 0
     private var pending: [Int: CheckedContinuation<Data, Error>] = [:] // result as JSON: [String: Any] isn't Sendable
     var session: String?
@@ -17,7 +18,11 @@ class ACPAgent {
     var started: Bool { session != nil }
     private var starting: Task<Void, Error>?
 
-    struct Model: Codable, Identifiable { let id: String, name: String }
+    struct Model: Codable, Identifiable {
+        let id: String, name: String
+        /// It takes no pictures, as far as the agent says.
+        var blind: Bool?
+    }
 
     // The agent's models and the user's pick, remembered per command.
     static func models(_ command: String) -> [Model] {
@@ -91,8 +96,9 @@ class ACPAgent {
         guard alive else { throw Failure(message: L("Couldn't start `\(command)`.")) }
         let account = AgentAccount.of(command)
         if let account, !account.signedIn, process.environment?[Cursor.variable] == nil { throw signedOut(account) }
-        _ = try await request("initialize", ["protocolVersion": 1,
+        let agent = try await request("initialize", ["protocolVersion": 1,
                                              "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false]])
+        seesPictures = ((agent["agentCapabilities"] as? [String: Any])?["promptCapabilities"] as? [String: Any])?["image"] as? Bool == true
         let blue = Self.server(command, chat)
         let result: [String: Any]
         do {
@@ -124,7 +130,13 @@ class ACPAgent {
         Self.remember(current, command, "acpDefaultModel")
     }
 
-    private var using: String?
+    private(set) var using: String?
+    private var seesPictures = false
+    /// Known once it has started.
+    var takesPictures: Bool { seesPictures }
+
+    static func image(_ jpeg: Data) -> [String: Any] { ["type": "image", "mimeType": "image/jpeg", "data": jpeg.base64EncodedString()] }
+    static var blind: Failure { Failure(message: L("This agent can't see pictures. Choose another one, or ask without the picture.")) }
 
     /// Switches the session to the model the user picked; "" is the agent's own.
     func use(_ model: String) async throws {
@@ -139,9 +151,9 @@ class ACPAgent {
     }
 
     /// Sends the message and waits for the turn to end.
-    func prompt(_ text: String) async throws {
+    func prompt(_ text: String, _ pictures: [Data] = []) async throws {
         try await start()
-        let result = try await request("session/prompt", ["sessionId": session ?? "", "prompt": [["type": "text", "text": ChatSession.acpPreamble + text]]])
+        let result = try await request("session/prompt", ["sessionId": session ?? "", "prompt": [["type": "text", "text": ChatSession.acpPreamble + text]] + pictures.map(Self.image)])
         switch result["stopReason"] as? String {
         case "refusal": throw Failure(message: L("The agent declined this request."))
         case "max_tokens": throw Failure(message: L("The reply was cut off."))
@@ -189,7 +201,8 @@ class ACPAgent {
     func send(_ message: [String: Any]) {
         guard alive, var data = try? JSONSerialization.data(withJSONObject: message) else { return }
         data.append(10)
-        try? stdin.fileHandleForWriting.write(contentsOf: data)
+        // Pictures are megabytes: the window doesn't wait until the agent has read them.
+        writing.async { [data, to = stdin.fileHandleForWriting] in try? to.write(contentsOf: data) }
     }
 
     func handle(_ m: [String: Any]) {

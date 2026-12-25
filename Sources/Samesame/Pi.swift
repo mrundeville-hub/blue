@@ -27,7 +27,8 @@ final class PiAgent: ACPAgent {
         let models = try await request("get_available_models")["models"] as? [[String: Any]] ?? []
         let several = Set(models.compactMap { $0["provider"] as? String }).count > 1
         try offers(models.compactMap { m in
-            Self.id(m).map { Model(id: $0, name: (m["name"] as? String ?? $0) + (several ? " · \(m["provider"] as? String ?? "")" : "")) }
+            Self.id(m).map { Model(id: $0, name: (m["name"] as? String ?? $0) + (several ? " · \(m["provider"] as? String ?? "")" : ""),
+                                          blind: (m["input"] as? [String]).map { !$0.contains("image") }) }
         }, now: (state["model"] as? [String: Any]).flatMap(Self.id))
         session = state["sessionId"] as? String ?? ""
     }
@@ -44,17 +45,20 @@ final class PiAgent: ACPAgent {
         _ = try await request("set_model", ["provider": parts[0], "modelId": parts[1]])
     }
 
+    /// Pi would leave them out without a word.
+    override var takesPictures: Bool { Self.models(command).first { $0.id == using }?.blind != true }
+
     /// The turn under way, and what went wrong in its last answer: Pi may still try again by itself.
     private var turn: CheckedContinuation<Void, Error>?
     private var trouble: String?
 
-    override func prompt(_ text: String) async throws {
+    override func prompt(_ text: String, _ pictures: [Data] = []) async throws {
         try await start()
         guard alive else { throw stopped }
         trouble = nil
         try await withCheckedThrowingContinuation { c in
             turn = c
-            send(["id": "prompt", "type": "prompt", "message": ChatSession.acpPreamble + text])
+            send(["id": "prompt", "type": "prompt", "message": ChatSession.acpPreamble + text, "images": pictures.map(Self.image)])
         }
     }
 

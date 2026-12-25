@@ -85,7 +85,8 @@
 "Add Profile" = "Добавить профиль";
 "Add a Claude API key in Settings → Models." = "Добавьте ключ Claude API в Настройках → Модели.";
 "Add a filter list" = "Добавить список фильтров";
-"Add a tab" = "Добавить вкладку";
+"Add files or tabs" = "Добавить файлы или вкладки";
+"Add Files…" = "Добавить файлы…";
 "Add to Calendar" = "Добавить в Календарь";
 "Add to Favorites" = "Добавить в избранное";
 "Add to Blue" = "Добавить в Blue";
@@ -134,7 +135,12 @@
 "Ask Agent in Floating Window" = "Спросить агента в отдельном окне";
 "Ask about this page, or give a task…" = "Спросите об этой странице или дайте задачу…";
 "Ask again" = "Спрашивать снова";
-"Ask anything, or give a task…" = "Спросите что угодно или дайте задачу…";
+"Ask anything, or give a task. @ adds a tab" = "Спросите или дайте задачу, @ добавит вкладку";
+"Blue can't read “%@”. Pictures, PDF, Word and text files work." = "Blue не может прочитать «%@». Подойдут картинки, PDF, Word и текст.";
+"“%@” is too big: up to 50 MB." = "«%@» слишком большой: можно до 50 МБ.";
+"“%@” is empty." = "«%@» пустой.";
+"Picture" = "Картинка";
+"This agent can't see pictures. Choose another one, or ask without the picture." = "Этот агент не видит картинки. Выберите другого или спросите без картинки.";
 "Ask for Touch ID first" = "Сначала Touch ID";
 "Ask the Agent" = "Спросить агента";
 "Ask when it comes again" = "Спросить, когда придёт снова";

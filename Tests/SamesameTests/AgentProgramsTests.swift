@@ -5,7 +5,7 @@ import Testing
 /// Pi, Cursor and Grok in the chat, played by scripts under their names. In the serialized suite: `Agent.browser` and the environment are shared.
 extension AgentReachTests {
     /// A chat with the script as its agent, in the home folder like the real programs: the sandbox can't read shared temporary files.
-    private func chat(_ script: String, as program: String, _ work: (ChatSession) async throws -> Void) async throws {
+    func chat(_ script: String, as program: String, _ work: (ChatSession) async throws -> Void) async throws {
         let dir = URL.cachesDirectory.appending(path: "blue-test-\(UUID())"), file = dir.appending(path: program)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: URL(filePath: #filePath).deletingLastPathComponent().appending(path: script), to: file)
@@ -24,8 +24,8 @@ extension AgentReachTests {
         try await work()
     }
 
-    private func said(_ c: ChatSession, _ text: String) async throws -> ChatSession.Item {
-        c.send(text, tab: nil)
+    func said(_ c: ChatSession, _ text: String, _ files: [ChatFile] = []) async throws -> ChatSession.Item {
+        c.send(text, tab: nil, files: files)
         for _ in 0..<200 where c.running { try await Task.sleep(for: .milliseconds(50)) }
         #expect(!c.running)
         return try #require(c.items.last)

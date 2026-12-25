@@ -10,7 +10,7 @@ enum ChatHistory {
         let id: UUID
         var date: Date
         var items: [ChatSession.Item]
-        var title: String { items.first { $0.role == .user }.map { String($0.text.prefix(80)) } ?? L("Chat") }
+        var title: String { items.first { $0.role == .user }.map { String($0.title.prefix(80)) } ?? L("Chat") }
     }
 
     static func all(_ file: URL = file) -> [Chat] {
@@ -58,7 +58,7 @@ enum ChatBlock: Identifiable {
 
     static func group(_ items: [ChatSession.Item]) -> [ChatBlock] {
         items.reduce(into: []) { out, item in
-            guard item.role == .tool else { if !item.text.isEmpty { out.append(.item(item)) }; return }
+            guard item.role == .tool else { if !item.title.isEmpty { out.append(.item(item)) }; return }
             if case .steps(let s)? = out.last { out[out.count - 1] = .steps(s + [item]) } else { out.append(.steps([item])) }
         }
     }
@@ -71,8 +71,7 @@ struct ChatView: View {
     /// The tab it stands in, and its conversation; nil: the panel.
     var pane: Tab?
     var own: ChatSession?
-    @State private var input = ""
-    @State private var attached: [Tab.ID] = []
+    @State private var draft = ChatDraft()
     @State private var without: Set<Tab.ID> = [] // tabs on screen, taken off this message with their ×
     @State private var showHistory = false
     @State private var showModels = false
@@ -97,6 +96,7 @@ struct ChatView: View {
             } else { conversation(chat) }
             composer(chat)
         }
+        .takesFiles(draft, browser)
         .overlay { if browser.hidesPrivate { EmptyNote(icon: "eye-slash", title: "The chat is hidden").frame(maxHeight: .infinity).background(.background, in: .rect(cornerRadius: Look().corners)) } } // over it: what is being typed stays
         .font(.system(size: 13.5))
         .environment(\.openURL, OpenURLAction { url in // links open here, not in the default browser
@@ -108,8 +108,8 @@ struct ChatView: View {
         .onChange(of: focused) { if focused, let pane { browser.focus(pane) } }
         .onChange(of: browser.selectedID) { if let pane, pane.id == browser.selectedID { focused = true } }
         .onChange(of: browser.chatDraft, initial: true) {
-            if let draft = browser.chatDraft {
-                input = draft
+            if let text = browser.chatDraft {
+                draft.text = text
                 browser.chatDraft = nil
                 focused = true
                 // Focusing selects everything; typing should continue the draft, not replace it.
@@ -216,10 +216,10 @@ struct ChatView: View {
     // MARK: Input
 
     private func composer(_ chat: ChatSession) -> some View {
-        let extra = attached.compactMap { id in browser.tabs.first { $0.id == id } }
+        let extra = draft.attached(browser).filter { t in !seen.contains { $0 === t } }
         return VStack(alignment: .leading, spacing: 8) {
-            ForEach(Routines.matching(input)) { s in
-                Button { input = "/\(s.name) "; focused = true } label: {
+            ForEach(Routines.matching(draft.text)) { s in
+                Button { draft.text = "/\(s.name) "; focused = true } label: {
                     HStack(spacing: 6) {
                         Text("/" + s.name).fontWeight(.medium)
                         Text(s.prompt).foregroundStyle(.secondary).lineLimit(1)
@@ -229,29 +229,31 @@ struct ChatView: View {
                 }
                 .buttonStyle(.plain)
             }
-            TextField("Ask anything, or give a task…", text: $input, axis: .vertical)
-                .textFieldStyle(.plain).lineLimit(1...8)
-                .focused($focused)
-                .onSubmit { send(input) }
+            ChatField(draft: draft, prompt: "Ask anything, or give a task. @ adds a tab", axis: .vertical, focused: $focused) { send() }
+                .lineLimit(1...8)
                 .padding(.horizontal, 4).padding(.top, 2)
             HStack(spacing: 6) {
                 Menu {
-                    let others = browser.ordered.filter { t in !seen.contains { $0 === t } && !attached.contains(t.id) && (!t.isInternal || t.noteID != nil) && !t.isPrivate && t.url != nil }
-                    ForEach(others.prefix(30)) { t in Button(String(t.displayTitle.prefix(60))) { attached.append(t.id) } }
+                    Button("Add Files…") { draft.choose(browser) }
+                    Divider()
+                    let others = ChatDraft.offered(browser).filter { t in !seen.contains { $0 === t } && !draft.tabs.contains(t.id) }
+                    ForEach(others.prefix(30)) { t in Button(String(t.displayTitle.prefix(60))) { draft.tabs.append(t.id) } }
                     if others.isEmpty { Text("No other tabs") }
                 } label: { Image(nsImage: Icon.sized("plus", 15)) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                     .frame(width: 26, height: 26).background(.primary.opacity(0.06), in: .circle)
-                    .help("Add a tab").accessibilityLabel("Add a tab")
+                    .help("Add files or tabs").accessibilityLabel("Add files or tabs")
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
                         ForEach(seen) { t in TabChip(tab: t) { without.insert(t.id) } }
-                        ForEach(extra) { t in TabChip(tab: t) { attached.removeAll { $0 == t.id } } }
+                        ForEach(extra) { t in TabChip(tab: t) { draft.tabs.removeAll { $0 == t.id } } }
+                        ForEach(draft.files) { f in FileChip(file: f) { draft.files.removeAll { $0.id == f.id } } }
+                        if draft.reading > 0 { ProgressView().controlSize(.small) }
                     }
                 }
                 .scrollIndicators(.never)
-                Button { if chat.running { chat.stop() } else { send(input) } } label: {
-                    let ready = chat.running || !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                Button { if chat.running { chat.stop() } else { send() } } label: {
+                    let ready = chat.running || draft.ready
                     Icon(chat.running ? "stop-fill" : "arrow-up", size: 14)
                         .foregroundStyle(ready ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                         .frame(width: 26, height: 26)
@@ -267,11 +269,11 @@ struct ChatView: View {
         .onChange(of: beside.map(\.id).sorted { $0.uuidString < $1.uuidString }) { without = [] }
     }
 
-    private func send(_ text: String) {
-        guard !chat.running else { return }
-        chat.send(text, tab: page, attached: seen.dropFirst() + attached.compactMap { id in browser.tabs.first { $0.id == id } })
-        input = ""
-        attached = []
+    /// `idea`: one of the suggestions instead of what is written.
+    private func send(_ idea: String? = nil) {
+        guard !chat.running, idea != nil || draft.ready else { return }
+        chat.send(idea ?? draft.text, tab: page, attached: seen.dropFirst() + draft.attached(browser), files: draft.files)
+        draft.clear()
     }
 }
 
@@ -325,7 +327,7 @@ struct ChatBar: View {
 
 extension ChatSession {
     func copy(_ browser: Browser) {
-        let text = items.filter { $0.role == .user || $0.role == .assistant }.map { ($0.role == .user ? "> " : "") + $0.text }.joined(separator: "\n\n")
+        let text = items.filter { $0.role == .user || $0.role == .assistant }.map { ($0.role == .user ? "> " : "") + $0.title }.joined(separator: "\n\n")
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         browser.show(L("Copied"))
@@ -398,11 +400,16 @@ struct ChatRow: View {
     var body: some View {
         switch item.role {
         case .user:
-            Text(item.text).textSelection(.enabled)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(.primary.opacity(0.07), in: .rect(cornerRadius: 14))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.leading, 36)
+            VStack(alignment: .trailing, spacing: 6) {
+                ForEach(item.files ?? []) { FileChip(file: $0) }
+                if !item.text.isEmpty {
+                    Text(item.text).textSelection(.enabled)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(.primary.opacity(0.07), in: .rect(cornerRadius: 14))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.leading, 36)
         case .assistant, .tool:
             ChatText(text: item.text).frame(maxWidth: .infinity, alignment: .leading)
         case .error:
@@ -622,7 +629,7 @@ struct ModelPicker: View {
 /// ⌘J's short form: a line under the page with the answer above it. The same keys open the whole chat.
 struct AskLine: View {
     @Environment(Browser.self) private var browser
-    @State private var input = ""
+    @State private var draft = ChatDraft()
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -632,7 +639,7 @@ struct AskLine: View {
             if !chat.items.isEmpty {
                 HStack(spacing: 8) {
                     AgentMark(working: chat.running)
-                    Text(chat.running && chat.items.last?.role != .assistant ? (chat.items.last?.role == .tool ? chat.items.last!.text : L("Thinking")) : chat.items.last { $0.role == .user }?.text ?? "").lineLimit(1).foregroundStyle(.secondary)
+                    Text(chat.running && chat.items.last?.role != .assistant ? (chat.items.last?.role == .tool ? chat.items.last!.text : L("Thinking")) : chat.items.last { $0.role == .user }?.title ?? "").lineLimit(1).foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     Button("Open Chat") { browser.toggleChat(floating: false) }.buttonStyle(.plain).foregroundStyle(.secondary)
                 }
@@ -642,18 +649,27 @@ struct AskLine: View {
                 }
                 Divider()
             }
-            HStack(spacing: 8) {
+            if !draft.tabs.isEmpty || !draft.files.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(draft.attached(browser)) { t in TabChip(tab: t) { draft.tabs.removeAll { $0 == t.id } } }
+                        ForEach(draft.files) { f in FileChip(file: f) { draft.files.removeAll { $0.id == f.id } } }
+                    }
+                }
+                .scrollIndicators(.never)
+            }
+            HStack(alignment: .bottom, spacing: 8) {
                 if chat.items.isEmpty { AgentMark() }
-                TextField("Ask about this page, or give a task…", text: $input).textFieldStyle(.plain).focused($focused)
-                    .onSubmit { send() }
+                ChatField(draft: draft, prompt: "Ask about this page, or give a task…", focused: $focused) { send() }
                     .onExitCommand { browser.askLine = false }
                 Button { chat.running ? chat.stop() : send() } label: { Icon(chat.running ? "stop-fill" : "arrow-up", size: 13) }
-                    .buttonStyle(.plain).foregroundStyle(input.isEmpty && !chat.running ? .tertiary : .primary).accessibilityLabel(chat.running ? "Stop" : "Send")
+                    .buttonStyle(.plain).foregroundStyle(!draft.ready && !chat.running ? .tertiary : .primary).accessibilityLabel(chat.running ? "Stop" : "Send")
             }
         }
         .font(.system(size: 13.5))
         .padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: 520)
         .panel(.rect(cornerRadius: 18))
+        .takesFiles(draft, browser)
         .padding(.bottom, 20)
         .onAppear { focused = true }
         .environment(\.openURL, OpenURLAction { url in
@@ -664,9 +680,9 @@ struct AskLine: View {
     }
 
     private func send() {
-        guard !browser.chat.running else { return }
-        browser.chat.send(input, tab: browser.selected.flatMap { $0.isInternal ? nil : $0 })
-        input = ""
+        guard !browser.chat.running, draft.ready else { return }
+        browser.chat.send(draft.text, tab: browser.selected.flatMap { $0.isInternal ? nil : $0 }, attached: draft.attached(browser), files: draft.files)
+        draft.clear()
     }
 }
 

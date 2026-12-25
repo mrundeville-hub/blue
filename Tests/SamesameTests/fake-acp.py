@@ -14,7 +14,7 @@ opts = [{"optionId": "yes", "kind": "allow_once"}, {"optionId": "no", "kind": "r
 model, heard, early = "small", "", False
 while True:
     m = recv()
-    if m.get("method") == "initialize": send({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": 1}})
+    if m.get("method") == "initialize": send({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": 1, "agentCapabilities": {"promptCapabilities": {"image": not sys.argv[0].endswith("blind")}}}})
     elif m.get("method") == "session/new" and (cursor or grok) and "CURSOR_API_KEY" not in os.environ and not os.path.exists(os.path.expanduser("~/signed-in")):
         send({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32000, "message": "Authentication required"}})
     elif m.get("method") == "session/new":
@@ -33,6 +33,10 @@ while True:
             rules = json.load(open(os.path.expanduser("~/.cursor/cli-config.json")))["permissions"]
             seen = {"home": os.environ["HOME"], "theirs": reads(real + "/.cursor/blue-test.json"), "deny": rules["deny"], "allow": rules["allow"], "key": os.environ.get("CURSOR_API_KEY"), "store": os.environ.get("AGENT_CLI_CREDENTIAL_STORE")}
             update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": json.dumps(seen)}})
+            send({"jsonrpc": "2.0", "id": m["id"], "result": {"stopReason": "end_turn"}}); continue
+        if text.endswith("files"):
+            got = {"kinds": [p.get("mimeType", p["type"]) for p in m["params"]["prompt"]], "sizes": [len(p["data"]) for p in m["params"]["prompt"][1:]], "text": text}
+            update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": json.dumps(got)}})
             send({"jsonrpc": "2.0", "id": m["id"], "result": {"stopReason": "end_turn"}}); continue
         if text.endswith("report"):
             # What the first message of this process carried, and whether the transcript came again.
