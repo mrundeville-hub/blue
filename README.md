@@ -82,7 +82,7 @@ Blue looks for a new version once a week and replaces itself when you quit; at o
 Agents reach Blue over MCP or the `blue` command:
 
 ```sh
-/Applications/Blue.app/Contents/MacOS/blue setup claude   # or: codex, command
+/Applications/Blue.app/Contents/MacOS/blue setup claude   # or: codex, cursor, command
 ```
 
 Blue's own chat (⌘J) is answered by Command Code, Cursor, Grok, Pi with any provider you set up in it, or the Claude API with your key. Choose in the chat's title or in Settings → Models.

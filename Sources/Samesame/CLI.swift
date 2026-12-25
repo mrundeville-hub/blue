@@ -4,7 +4,13 @@ import Foundation
 enum CLI {
     struct Tool: Sendable {
         let name: String, about: String, params: [String], required: [String]
+        /// What the client may think of a call before it asks its user.
+        var hints: [String: Bool] { ["readOnlyHint": reading.contains(name), "destructiveHint": !reading.contains(name) && !adding.contains(name)] }
     }
+
+    /// Tools that only look, and those that take nothing away; any other may change something for good.
+    private static let reading: Set = ["tabs", "snapshot", "text", "screenshot", "wait", "scroll", "memory"]
+    private static let adding: Set = ["open", "navigate", "back", "show", "arrange", "hover", "download", "save", "sign_in", "handoff", "boost", "note", "remember", "every"]
 
     static let tools: [Tool] = [
         Tool(name: "tabs", about: "List open tabs: number, * = on screen, [agent] = yours, [pinned], [favorite] or [in a folder], title, URL. Work in the user's tabs only when they ask you to; reading one asks them first. Private tabs aren't listed.", params: [], required: []),
@@ -112,7 +118,7 @@ enum CLI {
                blue routines [ID] [pause|resume|delete] [--when "daily 8"] [--task "…"]
                blue memory [subject] · blue skills [site]
                blue mcp — stdio MCP server
-               blue setup [claude|codex|command] · blue remove [claude|codex|command]
+               blue setup [claude|codex|cursor|command] · blue remove [claude|codex|cursor|command]
 
         tools:
         """)
@@ -248,7 +254,7 @@ enum CLI {
     private static func schema(_ t: Tool) -> [String: Any] {
         var props: [String: Any] = [:]
         for p in t.params { props[p] = property(p) }
-        return ["name": t.name, "description": t.about,
+        return ["name": t.name, "description": t.about, "annotations": t.hints,
                 "inputSchema": ["type": "object", "properties": props, "required": t.required]]
     }
 

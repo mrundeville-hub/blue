@@ -1,14 +1,14 @@
 import Foundation
 
-/// `blue setup [claude|codex|command]` / `blue remove …`: the command on PATH, plus the MCP server
-/// and a skill for Claude Code and Codex.
+/// `blue setup [claude|codex|cursor|command]` / `blue remove …`: the command on PATH, the MCP server
+/// and a skill for Claude Code and Codex, the MCP server for Cursor.
 enum Setup {
     static let exe = (Bundle.main.executableURL ?? URL(filePath: CommandLine.arguments[0])).resolvingSymlinksInPath().path // not argv: from PATH that is a bare "blue"
     static let home = FileManager.default.homeDirectoryForCurrentUser.path
 
     static func run(_ args: [String]) -> Never {
         let remove = args[0] == "remove"
-        let parts = args.count > 1 ? [args[1]] : ["command", "claude", "codex"]
+        let parts = args.count > 1 ? [args[1]] : ["command", "claude", "codex", "cursor"]
         for part in parts {
             switch part {
             case "command":
@@ -16,7 +16,8 @@ enum Setup {
                 remove ? print("command removed") : command()
             case "claude": remove ? removeClaude() : claude()
             case "codex": remove ? removeCodex() : codex()
-            default: print("unknown part \(part): command, claude or codex"); exit(2)
+            case "cursor": cursor(remove: remove)
+            default: print("unknown part \(part): command, claude, codex or cursor"); exit(2)
             }
         }
         exit(0)
@@ -88,6 +89,34 @@ enum Setup {
         }
         while out.last?.isEmpty == true { out.removeLast() }
         return out.joined(separator: "\n") + (out.isEmpty ? "" : "\n")
+    }
+
+    static let cursorPath = home + "/.cursor/mcp.json"
+
+    private static func cursor(remove: Bool) {
+        guard FileManager.default.fileExists(atPath: home + "/.cursor") else { return print("cursor: Cursor isn't installed, skipped") }
+        guard let config = cursorConfig(cursorPath, remove: remove) else { return print("cursor: couldn't read ~/.cursor/mcp.json, so nothing was changed. Is it yours, and is it JSON?") }
+        write(config, to: cursorPath)
+        print(remove ? "cursor: removed" : "cursor: MCP server blue in ~/.cursor/mcp.json")
+    }
+
+    /// Cursor's list of servers with ours in it, or without; nil when there is one that can't be read: it stays as it is.
+    static func cursorConfig(_ path: String, remove: Bool = false) -> String? {
+        var config: [String: Any] = [:]
+        do {
+            guard let old = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(filePath: path))) as? [String: Any] else { return nil }
+            config = old
+        } catch CocoaError.fileReadNoSuchFile {} catch { return nil }
+        guard var servers = (config["mcpServers"] ?? [String: Any]()) as? [String: Any] else { return nil }
+        servers["blue"] = remove ? nil : ["command": exe, "args": ["mcp"]] as [String: Any]
+        config["mcpServers"] = servers
+        guard let data = try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return nil }
+        return String(decoding: data, as: UTF8.self) + "\n"
+    }
+
+    static var inCursor: Bool {
+        let config = (try? Data(contentsOf: URL(filePath: cursorPath))).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        return (config?["mcpServers"] as? [String: Any])?["blue"] != nil
     }
 
     private static func write(_ text: String, to path: String) {

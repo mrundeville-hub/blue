@@ -101,3 +101,27 @@ extension AgentReachTests {
     try Data([0x6D, 0xFF, 0xFE]).write(to: URL(filePath: path))
     #expect(Setup.codexConfig(path) == nil)
 }
+
+@Test func cursorKeepsItsOtherServers() throws {
+    let path = NSTemporaryDirectory() + "cursor-\(UUID()).json"
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    func servers(_ text: String?) throws -> [String: [String: Any]] {
+        let all = try JSONSerialization.jsonObject(with: Data(#require(text).utf8)) as? [String: Any]
+        return try #require(all?["mcpServers"] as? [String: [String: Any]])
+    }
+    #expect(try servers(Setup.cursorConfig(path)).keys.sorted() == ["blue"]) // none yet
+    try #"{"mcpServers":{"other":{"url":"https://x.y/z","headers":{"A":"b"}}}}"#.write(toFile: path, atomically: true, encoding: .utf8)
+    let added = try servers(Setup.cursorConfig(path))
+    #expect(added["blue"]?["args"] as? [String] == ["mcp"] && added["other"]?["url"] as? String == "https://x.y/z" && added["other"]?["headers"] as? [String: String] == ["A": "b"])
+    try #require(Setup.cursorConfig(path)).write(toFile: path, atomically: true, encoding: .utf8)
+    #expect(try servers(Setup.cursorConfig(path, remove: true)).keys.sorted() == ["other"])
+    try "{ // mine\n".write(toFile: path, atomically: true, encoding: .utf8)
+    #expect(Setup.cursorConfig(path) == nil)
+}
+
+@Test func clientsKnowWhichToolsOnlyLook() {
+    func hints(_ name: String) -> [String: Bool]? { CLI.tools.first { $0.name == name }?.hints }
+    #expect(hints("text") == ["readOnlyHint": true, "destructiveHint": false])
+    #expect(hints("open") == ["readOnlyHint": false, "destructiveHint": false])
+    #expect(["click", "fill", "run", "eval", "routines", "close"].allSatisfy { hints($0) == ["readOnlyHint": false, "destructiveHint": true] })
+}

@@ -717,12 +717,14 @@ struct Integrations: View {
         var command = FileManager.default.fileExists(atPath: Setup.home + "/.local/bin/blue")
         var claude = FileManager.default.fileExists(atPath: Setup.home + "/.claude/skills/blue/SKILL.md")
         var codex = ((try? String(contentsOfFile: Setup.home + "/.codex/config.toml", encoding: .utf8)) ?? "").contains("[mcp_servers.blue]")
+        var cursor = Setup.inCursor
     }
 
     var body: some View {
         integration(L("Command line"), L("blue in ~/.local/bin"), installed: status.command, part: "command")
         integration("Claude Code", L("MCP server and skill"), installed: status.claude, part: "claude")
         integration("Codex", L("MCP server and skill"), installed: status.codex, part: "codex")
+        integration("Cursor", L("MCP server"), installed: status.cursor, part: "cursor")
     }
 
     private func integration(_ name: String, _ detail: String, installed: Bool, part: String) -> some View {
