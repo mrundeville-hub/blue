@@ -30,12 +30,11 @@ import Testing
         #expect(saved.map(\.title) == ["0", "1", "2"] && saved.map(\.away) == [true, nil, nil])
         b.selectedID = t[0].id
         #expect(b.shown(t[0]).count == 3)
-        // In a narrow window the one used longest ago steps aside.
+        // A narrow window shows all three too: nothing steps aside by itself.
         b.putAside(t[2])
-        (t[0].lastActive, t[1].lastActive) = (.now, .distantPast)
         b.contentWidth = 700
         b.selectedID = t[2].id
-        #expect(b.shown(t[2]).map(\.title) == ["0", "2"])
+        #expect(b.shown(t[2]).count == 3)
         // The row's ✕ closes all of it, ⇧⌘T brings all of it back.
         b.closeRow(t[1])
         for _ in 0..<100 where b.today.count > 1 { try await Task.sleep(for: .milliseconds(20)) } // the pages are asked first

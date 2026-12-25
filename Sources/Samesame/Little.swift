@@ -28,6 +28,7 @@ final class Little: NSObject, NSWindowDelegate {
         super.init()
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
+        hideLights()
         w.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: LittleView(tab: tab, move: { [weak self] in self?.move(to: $0) }) { [weak w] in w?.close() }.environment(browser).textContentType(.URL))
         host.sizingOptions = [] // keep our size; otherwise SwiftUI stretches the window to the web view's ideal height
@@ -52,7 +53,11 @@ final class Little: NSObject, NSWindowDelegate {
         }
     }
 
-    /// ⌘W and the red button: a page with unsaved text asks first, as in a tab.
+    /// Its own ✕ closes it; the red, yellow and green ones would say the same twice.
+    private func hideLights() { for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(b)?.isHidden = true } }
+    func windowDidExitFullScreen(_ notification: Notification) { hideLights() } // AppKit shows them again
+
+    /// ⌘W and ✕: a page with unsaved text asks first, as in a tab.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         tab.leave { [window] in if $0 { window.close() } }
         return false
@@ -89,6 +94,7 @@ struct LittleView: View {
                     .textFieldStyle(.plain)
                     .focused($focused)
                     .onSubmit { if !text.isEmpty { tab.load(Browser.url(from: text)); focused = false } }
+                    .overlay { if !focused { TitleHandle { focused = true } } }
                 LittleProfile(tab: tab, move: move)
                 HStack(spacing: 6) {
                     RoundButton(icon: "arrows-out-simple", help: L("Open in Blue"), side: 24) {
@@ -96,10 +102,10 @@ struct LittleView: View {
                         close()
                     }
                     .disabled(tab.url == nil)
-                    RoundButton(icon: "x", help: L("Close"), side: 24) { browser.window?.performClose(nil) } // asks about unsaved text, as the red one does
+                    RoundButton(icon: "x", help: L("Close"), side: 24) { browser.window?.performClose(nil) } // asks about unsaved text
                 }
             }
-            .padding(.leading, 78).padding(.trailing, 8)
+            .padding(.leading, 14).padding(.trailing, 8)
             .frame(height: 32)
             WebViewHost(webView: tab.webView)
                 .overlay { if let c = browser.capture { CaptureOverlay(capture: c) } }
@@ -112,12 +118,28 @@ struct LittleView: View {
                 .padding([.horizontal, .bottom], 6)
         }
         .background(.ultraThinMaterial)
-        .ignoresSafeArea(.container, edges: .top) // URL row sits beside the traffic lights
+        .ignoresSafeArea(.container, edges: .top) // the URL row is the title bar
         .onChange(of: browser.commandBar) { if browser.commandBar != nil { browser.commandBar = nil; focused = true } } // ⌘L
         .onAppear { if tab.url == nil { focused = true } }
         .onChange(of: tab.url, initial: true) { if !focused { text = shown } }
         .onChange(of: focused) { text = focused ? tab.url?.absoluteString ?? "" : shown }
     }
+}
+
+/// Over the address while it isn't being edited: dragged, it moves the window; a click edits the address.
+struct TitleHandle: NSViewRepresentable {
+    let click: () -> Void
+
+    final class Handle: NSView {
+        var click = {}
+        private var down: NSEvent?
+        override var mouseDownCanMoveWindow: Bool { false } // else macOS takes the click too
+        override func mouseDown(with event: NSEvent) { down = event }
+        override func mouseDragged(with event: NSEvent) { if let down { self.down = nil; window?.performDrag(with: down) } }
+        override func mouseUp(with event: NSEvent) { if down != nil { down = nil; click() } }
+    }
+    func makeNSView(context: Context) -> Handle { Handle() }
+    func updateNSView(_ view: Handle, context: Context) { view.click = click }
 }
 
 /// Links from other apps (once Blue is the default browser) open in a Little window, those with a rule in their profile (LinkRules.swift).

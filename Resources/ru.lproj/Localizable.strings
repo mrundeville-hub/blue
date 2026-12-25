@@ -994,7 +994,7 @@
 "Thinking" = "Думает";
 "This Page: %@" = "Эта страница: %@";
 "This address works only over HTTPS here." = "Этот адрес здесь работает только по HTTPS.";
-"This is the newest Blue" = "Это самая новая версия Blue";
+"Blue %@ is the newest" = "Blue %@: новее нет";
 "This number has a typo in it." = "В этом номере опечатка.";
 "This page opens by itself when you're back online." = "Страница откроется сама, когда интернет вернётся.";
 "This script will run on every visit to %@. Add only scripts you trust." = "Скрипт будет запускаться при каждом открытии %@. Добавляйте только те, которым доверяете.";

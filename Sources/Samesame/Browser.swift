@@ -898,6 +898,7 @@ final class Browser {
     struct Landing: Equatable { let tab: Tab.ID, left: Bool? }
     var dropBeside: Landing?
     var toast: String?
+    @ObservationIgnored private var toastEnds: Task<Void, Never>?
     var peek: Tab? { didSet { store.lookWhoShares() } }
     /// Where the next command-bar tab goes: set when the bar opens (⌘T inherits the current tab's).
     @ObservationIgnored var newTabProfile: Profile.ID?
@@ -1493,10 +1494,11 @@ final class Browser {
         show("\(Int((z * 100).rounded()))%")
     }
 
-    func show(_ message: String) {
+    func show(_ message: String, for seconds: Double = 1.5) {
         toast = message
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
+        toastEnds?.cancel()
+        toastEnds = Task {
+            guard (try? await Task.sleep(for: .seconds(seconds))) != nil else { return }
             if toast == message { toast = nil }
         }
     }
