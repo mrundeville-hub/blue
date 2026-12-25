@@ -93,7 +93,7 @@ extension Browser {
         return tab.isLoaded && tab.webView.bounds.width > 0 ? tab.webView.bounds.width * CGFloat(shown(tab).count) : .infinity
     }
 
-    /// Whether one more fits beside this tab.
+    /// Whether one more may be offered beside this tab. What the user puts there by hand is shown at any width.
     func hasRoom(_ tab: Tab) -> Bool { panes(tab).count < Split.most && room(tab) >= Split.least * 2 }
 
     /// `b` comes to the right of `a`, or to the left; nil: as the two stand in the sidebar.
@@ -109,7 +109,6 @@ extension Browser {
             let order = ordered, first = left ?? ((order.firstIndex { $0 === b } ?? 0) < (order.firstIndex { $0 === a } ?? 0))
             splits.append(Split(tabs: first ? [b.id, a.id] : [a.id, b.id]))
         }
-        makeRoom(for: [a, b])
         b.loadIfNeeded()
         save()
     }
@@ -128,17 +127,8 @@ extension Browser {
         selectedID = new.id
     }
 
-    /// In a window too narrow for all of them the ones used longest ago step aside.
-    private func makeRoom(for keep: [Tab]) {
-        let width = room(keep[0])
-        while case let on = shown(keep[0]), on.count > 2, CGFloat(on.count) * Split.least > width,
-              let old = on.filter({ t in !keep.contains { $0 === t } }).min(by: { $0.lastActive < $1.lastActive }),
-              let i = splits.firstIndex(where: { $0.tabs.contains(old.id) }) { splits[i].away.insert(old.id) }
-    }
-
     func bringBack(_ tab: Tab) {
         guard let i = splits.firstIndex(where: { $0.tabs.contains(tab.id) }), splits[i].away.remove(tab.id) != nil else { return }
-        makeRoom(for: [tab])
         tab.loadIfNeeded()
         save()
     }
