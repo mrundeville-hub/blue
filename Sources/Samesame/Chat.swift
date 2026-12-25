@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-/// Page chat. Command Code, Cursor or Pi answers, or the Claude API with the user's own key (Settings → Models). Blue runs no agent on
+/// Page chat. Command Code, Cursor, Grok or Pi answers, or the Claude API with the user's own key (Settings → Models). Blue runs no agent on
 /// the user's Claude plan: Anthropic doesn't let other apps route requests through it. Claude Code and Codex come in by MCP and the CLI.
 /// One conversation at a time; earlier ones are kept (ChatHistory). Each message carries the tab the user is looking at.
 @Observable @MainActor
@@ -113,11 +113,11 @@ final class ChatSession {
             + attached.filter { $0.id != tab?.id }.map { "[The user attached Blue \(line($0))]\n" }.joined()
     }
 
-    // MARK: Command Code, Cursor and Pi
+    // MARK: Command Code, Cursor, Grok and Pi
 
     private func runACP(_ text: String, _ choice: AgentChoice) {
         let command = choice.command
-        if acp == nil || acp?.command != command { acp?.close(); acp = ACPAgent.of(command, chat: self) }
+        if acp?.alive != true || acp?.command != command { acp?.close(); acp = ACPAgent.of(command, chat: self) }
         running = true
         let agent = acp!
         apiTask = Task {
@@ -172,6 +172,14 @@ final class ChatSession {
         apiTask?.cancel()
         acp?.cancel()
         Agent.browser?.dropQuestions(from: id.uuidString)
+    }
+
+    /// The sign-in or the key it runs on is gone.
+    func leaveAgent(_ program: String) {
+        guard let acp, Sandbox.program(acp.command) == program else { return }
+        stop()
+        acp.close()
+        self.acp = nil
     }
 
     /// Ends the agent's idle process (tens of megabytes); the next message starts it again and brings the conversation along.

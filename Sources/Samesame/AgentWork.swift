@@ -22,7 +22,7 @@ extension Agent {
 
     /// "claude-code" → "Claude"; clients nobody has heard of keep the name they gave.
     nonisolated static func displayName(_ client: String) -> String {
-        let known = [("claude", "Claude"), ("codex", "Codex"), ("command", "Command Code"), ("gemini", "Gemini"), ("cursor", "Cursor")]
+        let known = [("claude", "Claude"), ("codex", "Codex"), ("command", "Command Code"), ("gemini", "Gemini"), ("cursor", "Cursor"), ("grok", "Grok")]
         let s = client.lowercased()
         if s == "pi" || s.hasSuffix("/pi") { return "Pi" }
         return known.first { s.contains($0.0) }?.1 ?? (client.isEmpty ? "Agent" : String(client.prefix(24)))

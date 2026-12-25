@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Samesame
 
-/// Pi and Cursor in the chat, played by scripts under their names. In the serialized suite: `Agent.browser` and the environment are shared.
+/// Pi, Cursor and Grok in the chat, played by scripts under their names. In the serialized suite: `Agent.browser` and the environment are shared.
 extension AgentReachTests {
     /// A chat with the script as its agent, in the home folder like the real programs: the sandbox can't read shared temporary files.
     private func chat(_ script: String, as program: String, _ work: (ChatSession) async throws -> Void) async throws {
@@ -14,6 +14,14 @@ extension AgentReachTests {
         let c = ChatSession(.task, choice: AgentChoice(command: "'\(file.path)'"))
         try await work(c)
         c.reset()
+    }
+
+    /// The accounts' folder is a new one, so the user's own sign-ins aren't touched.
+    private func accounts(_ work: () async throws -> Void) async throws {
+        let before = AgentAccount.folder, dir = URL.cachesDirectory.appending(path: "blue-test-\(UUID())")
+        AgentAccount.folder = dir
+        defer { AgentAccount.all.forEach { $0.signOut() }; AgentAccount.folder = before; try? FileManager.default.removeItem(at: dir) }
+        try await work()
     }
 
     private func said(_ c: ChatSession, _ text: String) async throws -> ChatSession.Item {
@@ -64,22 +72,84 @@ extension AgentReachTests {
         defer { try? FileManager.default.removeItem(at: had ? probe : theirs) }
         setenv(Cursor.variable, "k", 1)
         defer { unsetenv(Cursor.variable) }
-        try await chat("fake-acp.py", as: Cursor.program) { c in
+        try await accounts { try await chat("fake-acp.py", as: Cursor.program) { c in
             // Only Blue's own tools pass, under the names Cursor gives them; a command that is called like one doesn't.
             #expect(try await said(c, "hello").text == "yes yes no no no")
             #expect(c.items.filter { $0.role == .tool }.map(\.text) == ["Looking at the open tabs", "Clicking", "`blue-tabs: tabs`", "other-tabs: tabs", "Clicking"])
             // The user's own Cursor settings, servers and hooks don't reach it.
             let seen = try #require(JSONSerialization.jsonObject(with: Data(try await said(c, "reach").text.utf8)) as? [String: Any])
-            #expect(seen["home"] as? String == Cursor.home.path && seen["theirs"] as? String == "PermissionError" && seen["key"] as? String == "k")
+            #expect(seen["home"] as? String == Cursor.account.home.path && seen["theirs"] as? String == "PermissionError" && seen["key"] as? String == "k")
             #expect(seen["allow"] as? [String] == [] && (seen["deny"] as? [String])?.contains("Shell(*)") == true)
+        } }
+    }
+
+    /// The sign-in is made in the agent's own folder, holds without a key, and is asked for when it isn't there or no longer good.
+    @Test func signsIn() async throws {
+        try await accounts {
+            for (program, account, needed) in [(Cursor.program, Cursor.account, "Sign in to Cursor in Settings → Models."), (Grok.program, Grok.account, "Sign in to Grok in Settings → Models.")] where program == Grok.program || Cursor.key.value == nil {
+                try await chat("fake-acp.py", as: program) { c in
+                    let without = try await said(c, "hello")
+                    #expect(without.role == .error && without.text == needed)
+
+                    var opened: [URL] = []
+                    let ok = await withCheckedContinuation { done in account.signIn(c.choice.command) { opened.append($0) } done: { done.resume(returning: $0) } }
+                    #expect(ok && account.signedIn && !account.signingIn)
+                    #expect(opened.map(\.absoluteString) == ["https://auth.\(program == Grok.program ? "x.ai" : "cursor.com")/login?x=1"]) // its maker's page and no other
+                    let file = account.home.appending(path: "signed-in")
+                    #expect(try String(contentsOf: file, encoding: .utf8) == (program == Grok.program ? "" : "file"))
+                    #expect(try FileManager.default.attributesOfItem(atPath: account.home.path)[.posixPermissions] as? Int == 0o700)
+                    #expect(try await said(c, "hello").text.hasPrefix("yes")) // the same chat goes on
+
+                    try FileManager.default.removeItem(at: file)
+                    c.reset()
+                    #expect(try await said(c, "hello").text == needed)
+                    #expect(!account.signedIn)
+                    account.signIn("/bin/sleep 30;") { _ in } done: { _ in Issue.record("cancelled, not failed") }
+                    #expect(account.signingIn)
+                    account.signOut()
+                    for _ in 0..<100 where account.signingIn { try await Task.sleep(for: .milliseconds(50)) }
+                    #expect(!account.signingIn && !account.signedIn)
+                    #expect(!FileManager.default.fileExists(atPath: account.home.path))
+                }
+            }
         }
     }
 
-    @Test func cursorWithoutAKey() async throws {
-        guard Cursor.key.value == nil else { return }
-        try await chat("fake-acp.py", as: Cursor.program) { c in
-            let last = try await said(c, "hello")
-            #expect(last.role == .error && last.text == "Add a Cursor key in Settings → Models.")
+    @Test func grokInTheChat() async throws {
+        try await accounts {
+            try await chat("fake-acp.py", as: Grok.program) { c in
+                _ = await withCheckedContinuation { done in Grok.account.signIn(c.choice.command) { _ in } done: { done.resume(returning: $0) } }
+                // It waits for Blue's tools, and only they pass; a command that is called like one doesn't.
+                c.choose(AgentChoice(command: c.choice.command + " agent stdio"))
+                let last = try await said(c, "hello")
+                #expect(last.text == "yes no no agent --no-leader --agent-profile")
+                #expect(c.items.filter { $0.role == .tool }.map(\.text) == ["Looking at the open tabs"])
+            }
         }
+    }
+
+    /// Without the sign-in or the key its agent leaves the chat; the next one gets the conversation as text.
+    @Test func leavesTheAgent() async throws {
+        try await chat("fake-acp.py", as: "commandcode") { c in
+            _ = try await said(c, "hello")
+            c.leaveAgent("grok")
+            var last = try await said(c, "report")
+            #expect(!last.text.hasSuffix("twice"))
+            c.leaveAgent("commandcode")
+            last = try await said(c, "report")
+            #expect(last.text.hasSuffix("twice"))
+        }
+    }
+
+    /// One agent's sign-in is closed to the others.
+    @Test func signInsAreApart() throws {
+        for a in AgentAccount.all {
+            for command in ["commandcode acp", "pi", Cursor.program + " acp", Grok.program + " agent stdio"] {
+                #expect(Sandbox.profile(command).contains(a.home.path) == (Sandbox.program(command) == a.program), "\(command)")
+            }
+        }
+        #expect(AgentAccount.address("\u{1B}[1mhttps://accounts.x.ai/a?b=c\u{1B}[0m", "x.ai")?.absoluteString == "https://accounts.x.ai/a?b=c")
+        #expect(["Matching code: AB12", "  R384-Z6GF", "Confirm this code in your browser:", "Waiting"].map(AgentAccount.code) == ["AB12", "R384-Z6GF", nil, nil])
+        #expect(AgentAccount.address("https://evilx.ai/", "x.ai") == nil && AgentAccount.address("http://x.ai/", "x.ai") == nil)
     }
 }

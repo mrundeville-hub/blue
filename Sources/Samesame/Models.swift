@@ -27,7 +27,7 @@ enum Purpose: String, CaseIterable, Identifiable {
 }
 
 struct AgentChoice: Codable, Hashable {
-    var backend = "acp" // "acp" (Command Code, Cursor, Pi) | "claude-api"
+    var backend = "acp" // "acp" (Command Code, Cursor, Grok, Pi) | "claude-api"
     /// How the ACP agent is started.
     var command = commandCode
     /// "" = the agent's own.
@@ -35,7 +35,7 @@ struct AgentChoice: Codable, Hashable {
 
     static let commandCode = "commandcode acp"
     /// The agents Blue starts itself: their makers offer them to other programs. Claude Code isn't one: see ChatSession.
-    static func mayRun(_ command: String) -> Bool { ["commandcode", Cursor.program, "pi"].contains(Sandbox.program(command)) }
+    static func mayRun(_ command: String) -> Bool { ["commandcode", Cursor.program, Grok.program, "pi"].contains(Sandbox.program(command)) }
     /// What was saved before that rule becomes Command Code.
     var allowed: AgentChoice { backend == "claude-api" || Self.mayRun(command) ? self : AgentChoice() }
 
@@ -99,17 +99,21 @@ final class AgentModels {
         let name: String, choice: AgentChoice, program: String, about: String
         /// The key it needs, how one begins, and where to get it.
         var key: APIKey?, sample = "", keyPage: URL?
+        /// The user can sign in instead.
+        var account: AgentAccount?
         var id: String { name }
     }
     static let known = [
         Known(name: "Command Code", choice: AgentChoice(), program: "commandcode", about: L("Its own plan, many models")),
-        Known(name: "Cursor", choice: AgentChoice(command: Cursor.program + " acp"), program: Cursor.program, about: L("Your Cursor plan, with a key from cursor.com"), key: Cursor.key, keyPage: Cursor.keyPage),
+        Known(name: "Cursor", choice: AgentChoice(command: Cursor.program + " acp"), program: Cursor.program, about: L("Your Cursor plan"), key: Cursor.key, keyPage: Cursor.keyPage, account: Cursor.account),
+        Known(name: "Grok", choice: AgentChoice(command: Grok.program + " agent stdio"), program: Grok.program, about: L("Your Grok plan"), account: Grok.account),
         Known(name: "Pi", choice: AgentChoice(command: "pi"), program: "pi", about: L("Any provider you set up in Pi")),
         Known(name: "Claude API", choice: AgentChoice(backend: "claude-api"), program: "", about: L("Billed to your own key"), key: ClaudeAPI.secret, sample: "sk-ant-…"),
     ]
-    private static let places = ["\(NSHomeDirectory())/.local/bin/", "/opt/homebrew/bin/", "/usr/local/bin/", "\(NSHomeDirectory())/.bun/bin/", "\(NSHomeDirectory())/.npm-global/bin/"]
+    /// Where they are installed; a shell without the user's .zshrc may not know (Sandbox.arguments).
+    static let places = ["\(NSHomeDirectory())/.local/bin/", "/opt/homebrew/bin/", "/usr/local/bin/", "\(NSHomeDirectory())/.bun/bin/", "\(NSHomeDirectory())/.npm-global/bin/", "\(NSHomeDirectory())/.grok/bin/"]
     static func installed(_ k: Known) -> Bool { k.program.isEmpty || places.contains { FileManager.default.isExecutableFile(atPath: $0 + k.program) } }
-    static func has(_ k: Known) -> Bool { installed(k) && (k.key == nil || k.key?.value != nil) }
+    static func has(_ k: Known) -> Bool { installed(k) && (k.key == nil && k.account == nil || k.account?.signedIn == true || k.key?.value != nil) }
 
     /// The ones to choose from: found here, and whatever is chosen already.
     static func offered(_ now: AgentChoice) -> [AgentChoice] {
@@ -218,10 +222,22 @@ struct ModelsSettings: View {
                         Named(k.name, k.about)
                         Spacer()
                         if !AgentModels.installed(k) { Text("Not on this Mac").foregroundStyle(.tertiary) }
+                        else if let a = k.account, a.signedIn {
+                            Text("Signed In").foregroundStyle(.secondary)
+                            Button("Sign Out") { leave(k); a.signOut(); models.version += 1 }
+                        }
+                        else if let a = k.account, a.signingIn {
+                            Text(a.code.isEmpty ? L("Waiting for you on the site…") : L("The site shows \(a.code)?")).foregroundStyle(.secondary)
+                            Button("Cancel") { a.cancel() }
+                        }
+                        else if let a = k.account, k.key?.value == nil {
+                            Button("Sign In") { signIn(a, k) }
+                            if k.key != nil { Button(addingKey == k.id ? "Cancel" : "Use a Key") { (key, addingKey) = ("", addingKey == k.id ? nil : k.id) } }
+                        }
                         else if let secret = k.key {
                             if secret.value != nil {
                                 Text("Key in the Keychain").foregroundStyle(.secondary)
-                                Button("Remove") { secret.set(nil); models.version += 1 }
+                                Button("Remove") { leave(k); secret.set(nil); models.version += 1 }
                             } else { Button(addingKey == k.id ? "Cancel" : "Add Key") { (key, addingKey) = ("", addingKey == k.id ? nil : k.id) } }
                         } else { Text("Found").foregroundStyle(.secondary) }
                     }
@@ -247,6 +263,23 @@ struct ModelsSettings: View {
             ModelLists()
         }
         .formStyle(.grouped)
+    }
+
+    /// Nothing goes on answering on what the user took back.
+    private func leave(_ k: AgentModels.Known) {
+        guard !k.program.isEmpty else { return }
+        (browser.store.chats + browser.tasks).forEach { $0.leaveAgent(k.program) }
+    }
+
+    /// Its maker's site opens in a tab; once the user is done there, the agent tells its models.
+    private func signIn(_ account: AgentAccount, _ k: AgentModels.Known) {
+        addingKey = nil
+        account.signIn { browser.add(Tab(url: $0), select: true) } done: { ok in
+            guard ok else { return browser.show(L("Couldn't sign in to \(account.name)")) }
+            models.version += 1
+            models.load(k.choice, again: true)
+            browser.show(L("Signed in to \(account.name)"))
+        }
     }
 }
 

@@ -333,7 +333,7 @@ struct SettingsView: View {
             case .tabs: "new tab position top bottom next nested tree backup copies restore archive sleep picture in picture pip tidy titles energy saver battery awake peek beside split link agent close media player"
             case .shortcuts: "keyboard keys hotkey"
             case .ai: "ai off on chat line ask artificial intelligence"
-            case .models: "models claude api key command code cursor pi openrouter codex mcp effort provider subscription"
+            case .models: "models claude api key command code cursor grok pi openrouter codex mcp effort provider subscription"
             case .routines: "schedule daily every day automatic tasks agent watch page changes monitor notify"
             case .browse: "tidy tabs titles folders names downloads rename instant links preview summary hover shift"
             case .agents: "permissions approve allow ask auto actions programs mcp sound notifications sites never"

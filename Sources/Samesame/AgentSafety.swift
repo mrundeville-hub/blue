@@ -156,10 +156,10 @@ enum Sandbox {
 
     /// The agent's program → the names its folders and variables go by.
     static func names(_ command: String) -> [String] {
+        guard AgentAccount.of(command) == nil else { return [] } // it lives in a home of its own
         let program = program(command)
         let known = [("command", ["commandcode", "command-code", "command_code"]), ("codex", ["codex", "openai"]), ("gemini", ["gemini", "google"]),
-                     ("claude", ["claude", "anthropic"]), ("opencode", ["opencode"]), ("goose", ["goose"]),
-                     ("cursor", [])] // it lives in a home of its own: Cursor.home
+                     ("claude", ["claude", "anthropic"]), ("opencode", ["opencode"]), ("goose", ["goose"])]
         return known.first { program.hasPrefix($0.0) }?.1 ?? (program.isEmpty ? [] : [program])
     }
 
@@ -173,10 +173,11 @@ enum Sandbox {
     static func profile(_ command: String, home: String = NSHomeDirectory(), app: String = Bundle.main.bundlePath, socket: String = Sock.path) -> String {
         func q(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
         func real(_ s: String) -> String { URL(filePath: s).resolvingSymlinksInPath().path }
-        let own = [temp] + names(command).flatMap { n in [".\(n)", ".config/\(n)", ".cache/\(n)", ".local/share/\(n)", ".local/state/\(n)", "Library/Application Support/\(n)", "Library/Caches/\(n)"] }
+        let account = AgentAccount.of(command).map { [$0.home.path] } ?? []
+        let own = [temp] + account + names(command).flatMap { n in [".\(n)", ".config/\(n)", ".cache/\(n)", ".local/share/\(n)", ".local/state/\(n)", "Library/Application Support/\(n)", "Library/Caches/\(n)"] }
             .map { home + "/" + $0 } + [ChatSession.workDir.path]
         // Where programs live, and a script the command names.
-        let programs = [".local/bin", ".local/lib", ".local/share/cursor-agent", ".nvm", ".bun", ".npm", ".npm-global", ".volta", ".deno", ".cargo/bin"].map { home + "/" + $0 }
+        let programs = [".local/bin", ".local/lib", ".local/share/cursor-agent", ".grok/bin", ".grok/downloads", ".nvm", ".bun", ".npm", ".npm-global", ".volta", ".deno", ".cargo/bin"].map { home + "/" + $0 }
             + words(command).filter { $0.hasPrefix("/") }.map { ($0 as NSString).deletingLastPathComponent }.filter { $0.hasPrefix(home + "/") }
             + [app, real(app), real((Bundle.main.executablePath ?? app) as String)]
         let paths = { (l: [String]) in l.map { "(subpath \(q($0)))" }.joined(separator: " ") }
@@ -202,13 +203,13 @@ enum Sandbox {
     /// the agent has no use for, the user's other keys above all, and becomes the agent in the sandbox.
     static func arguments(_ command: String) -> [String] {
         let own = names(command).map { $0.uppercased().replacingOccurrences(of: "-", with: "_").filter { $0.isLetter || $0.isNumber || $0 == "_" } + "_*" }
-            + (program(command) == "pi" ? piKeys : program(command) == Cursor.program ? [Cursor.variable] : [])
-        let home = program(command) == Cursor.program ? Cursor.home.path : NSHomeDirectory()
+            + (program(command) == "pi" ? piKeys : program(command) == Cursor.program && !Cursor.account.signedIn ? [Cursor.variable] : [])
+        let account = AgentAccount.of(command), home = account?.home.path ?? NSHomeDirectory()
         let keep = (["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_*", "TMPDIR", "TERM", "TZ", "PWD", "SHLVL", "_", "__CF*", "XDG_*", "NODE_EXTRA_CA_CERTS",
-                     "SSL_CERT_*", "NVM_DIR", "NVM_BIN", "BUN_INSTALL", "VOLTA_HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"] + own).joined(separator: "|")
+                     "SSL_CERT_*", "NVM_DIR", "NVM_BIN", "BUN_INSTALL", "VOLTA_HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"] + own + (account?.environment.keys.sorted() ?? [])).joined(separator: "|")
         try? FileManager.default.createDirectory(atPath: temp, withIntermediateDirectories: true)
-        return ["-lc", "for v in ${(k)parameters[(R)*export*]}; do case $v in (\(keep)) ;; (*) unset \"$v\" 2>/dev/null ;; esac; done; export TMPDIR=\"$2\" HOME=\"$3\"; exec /usr/bin/sandbox-exec -p \"$1\" " + command,
-                "blue", profile(command), temp, home]
+        return ["-lc", "for v in ${(k)parameters[(R)*export*]}; do case $v in (\(keep)) ;; (*) unset \"$v\" 2>/dev/null ;; esac; done; export TMPDIR=\"$2\" HOME=\"$3\" PATH=\"$PATH:$4\"; exec /usr/bin/sandbox-exec -p \"$1\" " + command,
+                "blue", profile(command), temp, home, AgentModels.places.joined(separator: ":")]
     }
 
     /// Pi works with the keys of whatever providers the user has. API keys only: tokens of a plan (ANTHROPIC_OAUTH_TOKEN) stay out.

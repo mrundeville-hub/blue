@@ -1,8 +1,8 @@
 import Foundation
 
-/// Agent Client Protocol client: runs the ACP agent (`commandcode acp` or `cursor-agent acp`, AgentChoice.mayRun)
+/// Agent Client Protocol client: runs the ACP agent (`commandcode acp`, `cursor-agent acp` or `grok agent stdio`, AgentChoice.mayRun)
 /// with Blue's browser tools as its MCP server. JSON-RPC 2.0, one message per line on stdio.
-/// Command Code signs in with its own account and Blue never sees it; Cursor gets the key the user gave Blue for it (Cursor.swift).
+/// Command Code signs in with its own account and Blue never sees it; Cursor and Grok have a sign-in made for Blue (AgentAccount).
 /// Pi speaks a protocol of its own: PiAgent.
 @MainActor
 class ACPAgent {
@@ -41,7 +41,8 @@ class ACPAgent {
     static func of(_ command: String, chat: ChatSession) -> ACPAgent {
         switch Sandbox.program(command) {
         case "pi": PiAgent(command: command, chat: chat)
-        case Cursor.program: ACPAgent(command: command, chat: chat, environment: Cursor.environment())
+        case Cursor.program: CursorAgent(command: command, chat: chat)
+        case Grok.program: GrokAgent(command: command, chat: chat)
         default: ACPAgent(command: command, chat: chat)
         }
     }
@@ -83,24 +84,37 @@ class ACPAgent {
     /// Blue's own tools, as an MCP server the agent starts.
     static func server(_ command: String, _ chat: ChatSession?) -> (program: String, args: [String], environment: [String: String]) {
         (Bundle.main.executablePath ?? "blue", ["mcp"],
-         ["SAMESAME_INNER": "1", "SAMESAME_AGENT": command, "SAMESAME_SESSION": chat?.id.uuidString ?? "", "HOME": NSHomeDirectory()]) // Cursor's own HOME is another
+         ["SAMESAME_INNER": "1", "SAMESAME_AGENT": command, "SAMESAME_SESSION": chat?.id.uuidString ?? "", "HOME": NSHomeDirectory()]) // that of Cursor and Grok is another
     }
 
     func connect() async throws {
         guard alive else { throw Failure(message: L("Couldn't start `\(command)`.")) }
-        if isCursor, process.environment?[Cursor.variable] == nil { throw Failure(message: L("Add a Cursor key in Settings → Models.")) }
+        let account = AgentAccount.of(command)
+        if let account, !account.signedIn, process.environment?[Cursor.variable] == nil { throw signedOut(account) }
         _ = try await request("initialize", ["protocolVersion": 1,
                                              "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false]])
         let blue = Self.server(command, chat)
-        let result = try await request("session/new", ["cwd": ChatSession.workDir.path,
+        let result: [String: Any]
+        do {
+            result = try await request("session/new", ["cwd": ChatSession.workDir.path,
                                                        "mcpServers": [["name": "blue", "command": blue.program, "args": blue.args,
                                                                         "env": blue.environment.map { ["name": $0, "value": $1] }]]])
+        } catch let e as Failure where account != nil && e.message.hasPrefix("Authentication required") {
+            account!.expired()
+            throw signedOut(account!)
+        }
         session = result["sessionId"] as? String
         let offer = result["models"] as? [String: Any]
         let models = (offer?["availableModels"] as? [[String: Any]] ?? []).compactMap { m in
             (m["modelId"] as? String).map { Model(id: $0, name: m["name"] as? String ?? $0) }
         }
         try offers(models, now: offer?["currentModelId"] as? String)
+    }
+
+    /// It learns of a sign-in only as it starts, so this one is of no more use.
+    private func signedOut(_ account: AgentAccount) -> Failure {
+        close()
+        return Failure(message: L("Sign in to \(account.name) in Settings → Models."))
     }
 
     func offers(_ models: [Model], now current: String?) throws {
@@ -190,11 +204,8 @@ class ACPAgent {
             switch u["sessionUpdate"] as? String {
             case "agent_message_chunk":
                 if let t = (u["content"] as? [String: Any])?["text"] as? String { chat?.acpText(t) }
-            case "tool_call":
-                let title = u["title"] as? String ?? "tool"
-                if !(isCursor && title == Cursor.unnamed) { chat?.acpTool(title, u["rawInput"] as? [String: Any] ?? [:]) }
-            case "tool_call_update" where isCursor:
-                if let (tool, args) = Cursor.call(u) { chat?.acpTool(tool, args) }
+            case "tool_call", "tool_call_update":
+                if let (tool, args) = called(u) { chat?.acpTool(tool, args) }
             default: break
             }
         case "session/request_permission":
@@ -207,22 +218,26 @@ class ACPAgent {
         }
     }
 
+    /// The tool a call is of, once it is known.
+    func called(_ update: [String: Any]) -> (String, [String: Any])? {
+        update["sessionUpdate"] as? String == "tool_call" ? (update["title"] as? String ?? "tool", update["rawInput"] as? [String: Any] ?? [:]) : nil
+    }
+
+    /// Whether the call it asks about is of this tool of Blue's. The whole name: some agents title a shell command with its own words.
+    func names(_ call: [String: Any], _ tool: String) -> Bool { call["title"] as? String == "mcp__blue__" + tool }
+
     /// Blue's tools go through (they ask the user themselves); the agent's own tools (shell, files)
     /// are refused — page text must not reach the user's Mac.
     private func answerPermission(_ id: Any, _ params: [String: Any]) async {
         let call = params["toolCall"] as? [String: Any] ?? [:]
-        let title = call["title"] as? String ?? ""
         let options = params["options"] as? [[String: Any]] ?? []
         func option(_ kind: String) -> String? { options.first { $0["kind"] as? String == kind }?["optionId"] as? String }
         // Browser tools ask the user themselves when they need to (Agent.approvalNeeded).
-        // The whole name: some agents title a shell command with its own words.
-        let allowed = CLI.innerTools.contains { title == "mcp__blue__" + $0.name || isCursor && title == Cursor.title($0.name) }
+        let allowed = CLI.innerTools.contains { names(call, $0.name) }
         let choice = allowed ? option("allow_once") : option("reject_once")
         let outcome: [String: Any] = choice.map { ["outcome": "selected", "optionId": $0] } ?? ["outcome": "cancelled"]
         send(["jsonrpc": "2.0", "id": id, "result": ["outcome": outcome]])
     }
-
-    private var isCursor: Bool { Sandbox.program(command) == Cursor.program }
 
     var stopped: Failure { Failure(message: L("`\(command)` stopped. Is it installed and signed in?")) }
 

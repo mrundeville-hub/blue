@@ -69,7 +69,7 @@ extension AgentReachTests {
         }
         d.set(Data(#"{"backend":"claude-code","command":"","model":"opus","effort":""}"#.utf8), forKey: "agentFor.task")
         #expect(AgentChoice.of(.task) == AgentChoice())
-        for c in ["/opt/homebrew/bin/commandcode acp", "cursor-agent acp", "pi"] { #expect(AgentChoice.mayRun(c), "\(c)") }
+        for c in ["/opt/homebrew/bin/commandcode acp", "cursor-agent acp", "grok agent stdio", "pi"] { #expect(AgentChoice.mayRun(c), "\(c)") }
         #expect(["pi", "/x/bin/pi", "cursor-agent acp", "commandcode acp", "api client"].map(Agent.displayName) == ["Pi", "Pi", "Cursor", "Command Code", "api client"])
     }
 

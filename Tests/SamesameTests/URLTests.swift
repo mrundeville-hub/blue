@@ -131,9 +131,14 @@ import SwiftUI
     #expect(AddressBar.parts(URL(string: "https://xn--80ak6aa92e.com/")) == ("", "xn--80ak6aa92e.com")) // all Cyrillic, looks Latin
 }
 
-@Test func iconsDecode() {
+@Test func iconsDecode() throws {
     #expect(Icon.svg.count >= 34)
     for (name, svg) in Icon.svg { #expect(NSImage(data: Data(svg.utf8)) != nil, "icon \(name)") }
+    // An icon that isn't there ends Blue.
+    let code = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/Samesame")
+    for file in try FileManager.default.contentsOfDirectory(at: code, includingPropertiesForKeys: nil) where file.pathExtension == "swift" {
+        for m in try String(contentsOf: file, encoding: .utf8).matches(of: /\bIcon(?:\.sized|\.image)?\("([a-z0-9-]+)"[,)]/) { #expect(Icon.svg[String(m.1)] != nil, "icon \(m.1) in \(file.lastPathComponent)") }
+    }
 }
 
 @MainActor @Test func nothingSelectedHighlightsNothing() {
