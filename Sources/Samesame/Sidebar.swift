@@ -6,12 +6,14 @@ struct SidebarChip: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     let active: Bool
     let idle: Double
+    /// The open tab's chip in dark mode: any whiter, and its white name fades on it.
+    static let dark = 0.2
 
     func body(content: Self.Content) -> some View {
         let dark = scheme == .dark
         content.background {
             RoundedRectangle(cornerRadius: 8)
-                .fill(.white.opacity(active ? (dark ? 0.3 : 0.92) : (dark ? idle * 0.4 : idle)))
+                .fill(.white.opacity(active ? (dark ? Self.dark : 0.92) : (dark ? idle * 0.4 : idle)))
                 .shadow(color: .black.opacity(active && !dark ? 0.08 : 0), radius: 2, y: 1)
                 // On a white window a white chip has only its edge.
                 .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(dark || active || idle > 0 ? (dark ? 0 : 0.07) : 0), lineWidth: 0.5) }
@@ -53,7 +55,7 @@ struct Sidebar: View {
             NavRow()
 
             ScrollViewReader { scroll in ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
                     FavoritesGrid()
                     ForEach(browser.subfolders(of: nil)) { FolderRow(folder: $0) }
                     ForEach(browser.sidebarRows(browser.pinned(in: nil))) { TabRow(tab: $0) }
@@ -64,7 +66,7 @@ struct Sidebar: View {
                     // Drop below the last Today tab.
                     Color.clear.frame(height: 40).dropTabs { browser.move($0, before: nil, kind: .today) }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabsEnd = $0 + 48 - 44 } // NavRow above, the drop zone below
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabsEnd = $0 + 48 - 42 } // NavRow above, the drop zone below
                 .padding([.top, .trailing], TileMark.over)
             }
             .padding([.top, .trailing], -TileMark.over) // room for the marks that stand out of the tiles: a list cuts at its edges
@@ -96,7 +98,7 @@ struct Sidebar: View {
                 }
                 Button { browser.newTab() } label: { Icon("plus") }.buttonStyle(Lit()).tip(L("New tab"))
             }
-            .buttonStyle(.plain).foregroundStyle(.secondary)
+            .buttonStyle(.plain).foregroundStyle(.muted)
             .padding(.bottom, 6)
         }
         .font(.system(size: look.text))
@@ -106,7 +108,7 @@ struct Sidebar: View {
     }
 }
 
-extension EnvironmentValues { @Entry var rowHeight: CGFloat = 28 }
+extension EnvironmentValues { @Entry var rowHeight: CGFloat = 26 }
 
 // Views of their own, so that the whole sidebar isn't drawn again for them when another tab opens.
 
@@ -122,7 +124,7 @@ private struct NewTabRow: View {
                 .padding(.horizontal, 8).frame(height: rowHeight)
                 .hoverChip(active: browser.commandBar == .newTab || browser.selectedID == nil)
         }
-        .buttonStyle(.plain).foregroundStyle(.secondary)
+        .buttonStyle(.plain).foregroundStyle(.muted)
     }
 }
 
@@ -191,14 +193,14 @@ struct TodayDivider: View {
     var body: some View {
         HStack(spacing: 6) {
             Rectangle().fill(.primary.opacity(0.1)).frame(height: 1)
-            if browser.tidying { Text("Tidying…").font(.caption).foregroundStyle(.secondary) }
-            else if hover, let undo = browser.undoTidy { Button("Undo", action: undo).buttonStyle(.plain).font(.caption).foregroundStyle(.secondary).tip(L("Put the tidied tabs back")) }
+            if browser.tidying { Text("Tidying…").font(.caption).foregroundStyle(.muted) }
+            else if hover, let undo = browser.undoTidy { Button("Undo", action: undo).buttonStyle(.plain).font(.caption).foregroundStyle(.muted).tip(L("Put the tidied tabs back")) }
             else if hover, browser.today.count >= 4, Prefs.on(Browse.tabs), AI.level != .off {
-                Button("Tidy") { Task { await browser.tidyTabs() } }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary).tip(L("Into folders by subject"))
+                Button("Tidy") { Task { await browser.tidyTabs() } }.buttonStyle(.plain).font(.caption).foregroundStyle(.muted).tip(L("Into folders by subject"))
             }
             if hover, !browser.today.isEmpty {
                 Button("Clear") { withAnimation { browser.clearToday() } }
-                    .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                    .buttonStyle(.plain).font(.caption).foregroundStyle(.muted)
             }
         }
         .frame(height: 14)
@@ -270,7 +272,6 @@ private struct Row: View {
         .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
         .contentShape(.rect)
         .onHover { hover = $0; if row.count > 1 { return }; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
-        .tabPreview(tab, on: row.count == 1)
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
         .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
@@ -319,10 +320,9 @@ struct SplitNames: View {
     @Environment(Browser.self) private var browser
     let row: [Tab]
     var icons = false
-    var edge = Edge.trailing
     private let look = Look()
 
-    init(row: [Tab], icons: Bool = false, edge: Edge = .trailing) { (self.row, self.icons, self.edge) = (row, icons, edge) }
+    init(row: [Tab], icons: Bool = false) { (self.row, self.icons) = (row, icons) }
 
     var body: some View {
         let names = browser.names(row), crowded = row.count > 2, gap: CGFloat = crowded ? 5 : 7
@@ -338,7 +338,6 @@ struct SplitNames: View {
                 .padding(.leading, i > 0 ? gap : 0).padding(.trailing, i < row.count - 1 ? gap : 0)
                 .frame(maxHeight: .infinity).contentShape(.rect)
                 .onHover { browser.pointing(at: t, $0); if $0 { browser.pointed = t.id } else if browser.pointed == t.id { browser.pointed = nil } }
-                .tabPreview(t, edge: edge)
                 .onTapGesture { browser.click(t) }
                 .contextMenu { TabMenu(tab: t) }
             }
@@ -529,7 +528,7 @@ struct FolderRow: View {
                 Spacer(minLength: 0)
                 if let n = folder.items?.filter({ !$0.read }).count, n > 0 { Text("\(n)").font(.caption).monospacedDigit() }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.muted)
             .padding(.horizontal, 8).frame(height: look.rowHeight)
             .hoverChip()
             // Single tap only (a double-tap handler would delay every click); rename is in the context menu.
@@ -593,6 +592,8 @@ struct FolderRow: View {
 
 struct DownloadList: View {
     @Environment(Browser.self) private var browser
+    @State private var pointed: DownloadItem.ID?
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -603,10 +604,24 @@ struct DownloadList: View {
             }
             .frame(height: 24)
             if browser.downloads.isEmpty { EmptyNote(icon: "download-simple", title: "No downloads") }
-            ForEach(browser.downloads) { DownloadRow(item: $0) }
+            VStack(spacing: 0) {
+                ForEach(browser.downloads) { item in
+                    DownloadRow(item: item).padding(6).hoverRow()
+                        .onHover { if $0 { pointed = item.id } else if pointed == item.id { pointed = nil } }
+                }
+            }
+            .padding(.horizontal, -6)
         }
         .padding(12)
         .frame(width: 320)
+        // Space, as in Finder: a look at the file under the pointer, or at the newest.
+        .focusable().focusEffectDisabled().focused($focused)
+        .onAppear { focused = true }
+        .onKeyPress(.space) {
+            guard let item = browser.downloads.first(where: { $0.id == pointed }) ?? browser.downloads.first(where: \.done), item.done else { return .ignored }
+            browser.look(at: item)
+            return .handled
+        }
     }
 }
 
@@ -625,21 +640,19 @@ struct DownloadsIcon: View {
     }
 }
 
-/// Hover card: rest the pointer on a tab and its title and site show beside it.
-struct TabPreview: ViewModifier {
+/// A favorite that has something to say (Glance.swift) says it in a card when the pointer rests on it.
+struct GlancePreview: ViewModifier {
     @Environment(Browser.self) private var browser
-    let tab: Tab
-    var edge = Edge.trailing
-    var on = true
+    let tab: Tab, kind: Glance.Kind
     @State private var shown = false
     @State private var overTab = false
     @State private var overCard = false
     @State private var pending: Task<Void, Never>?
 
-    /// Opens after a rest on the tab; stays while the pointer travels into the card (its Play/Pause is clickable).
+    /// Opens after a rest on the tab; stays while the pointer travels into the card, where there is something to click.
     private func update() {
         pending?.cancel()
-        let want = on && (overTab || overCard) && !browser.hides(tab)
+        let want = (overTab || overCard) && !browser.hides(tab)
         guard want != shown else { return }
         pending = Task {
             try? await Task.sleep(for: .milliseconds(want ? 650 : 250))
@@ -650,61 +663,18 @@ struct TabPreview: ViewModifier {
     func body(content: Self.Content) -> some View { // Self.: `Content` alone is our page view
         content
             .onHover { overTab = $0; update() }
-            .popover(isPresented: $shown, arrowEdge: edge) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let kind = Glance.kind(tab) { GlanceCard(tab: tab, kind: kind) } else {
-                        Text(tab.displayTitle).font(.system(size: 14, weight: .medium)).lineLimit(2)
-                        HStack(spacing: 6) {
-                            Favicon(tab: tab)
-                            Text(tab.url.map { AddressBar.parts($0) }.map { $0.0 + $0.1 } ?? "")
-                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    if tab.hasMedia || tab.isPlaying || tab.pausedByUs { MediaRow(tab: tab) }
-                }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .frame(maxWidth: 320, alignment: .leading)
-                // Lies over the painted sidebar, where words on glass are lost; larger than the card, for the arrow too.
-                .background { if Glance.kind(tab) != nil { Color(nsColor: .windowBackgroundColor).padding(-40) } }
-                .onHover { overCard = $0; update() }
-                .onDisappear { overCard = false }
-                .appScheme()
+            .popover(isPresented: $shown, arrowEdge: .bottom) {
+                GlanceCard(tab: tab, kind: kind)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    // Lies over the painted sidebar, where words on glass are lost; larger than the card, for the arrow too.
+                    .background { Color(nsColor: .windowBackgroundColor).padding(-40) }
+                    .onHover { overCard = $0; update() }
+                    .onDisappear { overCard = false }
+                    .appScheme()
             }
-    }
-}
-
-/// "Paused · 3m left" + Play/Pause, read from the page when the card opens.
-private struct MediaRow: View {
-    let tab: Tab
-    @State private var state: (playing: Bool, left: Double)?
-
-    var body: some View {
-        HStack {
-            if let state {
-                Text(state.playing ? "Playing" : "Paused") + Text(Self.left(state.left).map { " · \($0)" } ?? "")
-            }
-            Spacer(minLength: 16)
-            Button(state?.playing == true ? "Pause" : "Play") {
-                tab.playPause()
-                Task { try? await Task.sleep(for: .milliseconds(250)); state = await tab.mediaState() }
-            }
-            .buttonStyle(.bordered).controlSize(.large)
-        }
-        .font(.callout).foregroundStyle(.secondary)
-        .padding(.top, 8)
-        .task { state = await tab.mediaState() }
-    }
-
-    static func left(_ s: Double) -> String? {
-        guard s >= 0 else { return nil }
-        let m = Int(s / 60)
-        return m >= 60 ? L("\(m / 60)h \(m % 60)m left") : m > 0 ? L("\(m)m left") : L("\(Int(s))s left")
     }
 }
 
 extension View {
-    func tabPreview(_ tab: Tab, edge: Edge = .trailing, on: Bool = true) -> some View { modifier(TabPreview(tab: tab, edge: edge, on: on)) }
-
-    /// Of the favorites only those that have something to say get a card.
-    @ViewBuilder func glances(_ tab: Tab) -> some View { if Glance.kind(tab) == nil { self } else { tabPreview(tab, edge: .bottom) } }
+    @ViewBuilder func glances(_ tab: Tab) -> some View { if let kind = Glance.kind(tab) { modifier(GlancePreview(tab: tab, kind: kind)) } else { self } }
 }

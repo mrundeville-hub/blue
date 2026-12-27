@@ -36,7 +36,7 @@ struct TopTabs: View {
                         .onChange(of: browser.selectedID) { if let id = browser.selectedID { withAnimation(.snappy) { scroll.scrollTo(id) } } }
                     }
                     Button { browser.newTab() } label: { Icon("plus", size: 15) }
-                        .buttonStyle(Lit()).foregroundStyle(.secondary).tip(L("New tab"))
+                        .buttonStyle(Lit()).foregroundStyle(.muted).tip(L("New tab"))
                         .dropTabs(.before) { browser.move($0, before: nil, kind: .today) }
                 }
                 .frame(height: g.size.height)
@@ -55,7 +55,7 @@ struct TopTabs: View {
                 DownloadsIcon()
             }
             .buttonStyle(Lit())
-            .foregroundStyle(.secondary).tip(L("Downloads"))
+            .foregroundStyle(.muted).tip(L("Downloads"))
             .popover(isPresented: $showDownloads, arrowEdge: .bottom) { DownloadList().appScheme() }
         }
         .buttonStyle(.plain)
@@ -87,7 +87,7 @@ private struct TopTab: View {
     var body: some View {
         let active = browser.isActive(tab), row = browser.row(tab)
         HStack(spacing: 6) {
-            if row.count > 1 { SplitNames(row: row, icons: (width ?? 0) < 70 * CGFloat(row.count), edge: .bottom) } else {
+            if row.count > 1 { SplitNames(row: row, icons: (width ?? 0) < 70 * CGFloat(row.count)) } else {
                 Group { if width == nil { Favicon(marked: tab, browser) } else { TabIcon(tab: tab) } }.overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
             }
             if width != nil {
@@ -118,7 +118,6 @@ private struct TopTab: View {
         .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
         .contentShape(.rect)
         .onHover { hover = $0; if row.count > 1 { return }; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
-        .tabPreview(tab, edge: .bottom, on: row.count == 1)
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
         .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
@@ -141,7 +140,7 @@ private struct TopFolder: View {
     var body: some View {
         Button(action: show) {
             HStack(spacing: 6) { Icon(folder.icon ?? "folder-fill"); Text(folder.name).lineLimit(1).frame(maxWidth: 90).fixedSize().concealed(browser.hidesPrivate) }
-                .foregroundStyle(.secondary).padding(.horizontal, 8).frame(height: 28)
+                .foregroundStyle(.muted).padding(.horizontal, 8).frame(height: 28)
                 .sidebarChip(active: browser.folder(folder.id, holds: browser.selectedID), idle: 0.35).contentShape(.rect)
         }
         .dropTabs(.into) { browser.move($0, before: nil, kind: .pinned, folder: folder.id) }

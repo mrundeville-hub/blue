@@ -21,7 +21,7 @@ struct Lit: ButtonStyle {
             let shade = !enabled ? 0 : configuration.isPressed ? 0.18 : style.active || hover ? 0.1 : 0
             configuration.label.frame(width: style.side, height: style.side)
                 .background(style.fg.opacity(shade), in: .rect(cornerRadius: style.inRow ? 6 : 8))
-                .padding(style.inRow ? EdgeInsets(top: 3, leading: 1, bottom: 3, trailing: 1) : EdgeInsets()).contentShape(.rect)
+                .padding(style.inRow ? EdgeInsets(top: (26 - style.side) / 2, leading: 1, bottom: (26 - style.side) / 2, trailing: 1) : EdgeInsets()).contentShape(.rect)
                 .opacity(enabled ? 1 : 0.4)
                 .onHover { hover = $0 }
         }
@@ -43,6 +43,15 @@ struct Title: View {
         .layoutPriority(1) // before the empty space beside it
     }
 }
+
+/// The sidebar's lesser words. The system's `.secondary` is made for a plain window: on a painted light one it fades to 3.4:1.
+/// Not for a view with `.primary` ones inside: they would take this as theirs.
+struct Muted: ShapeStyle {
+    static let share = 0.65
+    func resolve(in environment: EnvironmentValues) -> Color { (environment.colorScheme == .dark ? Color.white : .black).opacity(Self.share) }
+}
+
+extension ShapeStyle where Self == Muted { static var muted: Muted { Muted() } }
 
 /// A sidebar row that isn't a tab lights up like one.
 private struct HoverChip: ViewModifier {

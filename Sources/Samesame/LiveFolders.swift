@@ -171,14 +171,15 @@ struct FeedRow: View {
     @Environment(Browser.self) private var browser
     let item: FeedItem
     let folder: Folder.ID
+    @Environment(\.rowHeight) private var rowHeight
 
     var body: some View {
         HStack(spacing: 8) {
             AgentMark(size: 7).opacity(item.read ? 0 : 1).frame(width: 16)
-            Title(item.title).foregroundStyle(item.read ? .secondary : .primary).concealed(browser.hidesPrivate)
+            Title(item.title).foregroundStyle(item.read ? AnyShapeStyle(.muted) : AnyShapeStyle(.primary)).concealed(browser.hidesPrivate)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8).frame(height: 28)
+        .padding(.horizontal, 8).frame(height: rowHeight)
         .contentShape(.rect)
         .onTapGesture { browser.open(item, in: folder) }
         .help(browser.hidesPrivate ? "" : item.title)

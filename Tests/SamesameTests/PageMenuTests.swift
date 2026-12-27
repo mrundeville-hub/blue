@@ -69,4 +69,22 @@ extension AgentReachTests { @MainActor @Suite(.serialized) struct PageMenuTests 
         // Hide Elements…, which picks many, shares the script.
         #expect(try await v.evaluateJavaScript(ElementHider.js + "; window.__ssHide", in: nil, contentWorld: .defaultClient) as? Bool == true)
     }
+
+    /// A picture with these lines, on white; none for an empty one.
+    static func picture(_ lines: [String], size: CGFloat = 28) -> CGImage {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 700, pixelsHigh: 240, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: 700, height: 240).fill()
+        for (n, line) in lines.enumerated() { (line as NSString).draw(at: NSPoint(x: 30, y: 180 - CGFloat(n) * 50), withAttributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.black]) }
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.cgImage!
+    }
+
+    @Test func wordsOfAPicture() async throws {
+        let lines = ["Выставка Хокусая", "12 января, 19:00", "Rijksmuseum, Amsterdam"]
+        #expect(try await PictureText.read(Self.picture(lines)) == lines.joined(separator: "\n"))
+        #expect(try await PictureText.read(Self.picture([])) == "")
+    }
 } }

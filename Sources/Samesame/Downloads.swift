@@ -112,6 +112,12 @@ extension Browser {
         item.host = view
     }
 
+    /// Quick Look, as Space does in Finder. The panel belongs to the window, so it outlives the list.
+    func look(at item: DownloadItem) {
+        guard FileManager.default.fileExists(atPath: item.file.path) else { return show(L("The file is no longer there")) }
+        looking = item.file
+    }
+
     /// Out of the list; what isn't finished leaves the disk too.
     func remove(_ item: DownloadItem) {
         downloads.removeAll { $0 === item }
@@ -180,6 +186,17 @@ struct DownloadRow: View {
         .buttonStyle(Lit(side: 24))
         .contentShape(.rect)
         .onTapGesture { if item.done { NSWorkspace.shared.open(item.file) } }
+        .modifier(DragsFile(file: item.done ? item.file : nil))
+    }
+}
+
+/// Dragged out, the row is its file: into Finder, a letter, another app or a page.
+private struct DragsFile: ViewModifier {
+    let file: URL?
+    func body(content: Self.Content) -> some View {
+        if let file {
+            content.onDrag { NSItemProvider(object: file as NSURL) } preview: { Image(nsImage: NSWorkspace.shared.icon(forFile: file.path)).resizable().frame(width: 48, height: 48) }
+        } else { content }
     }
 }
 

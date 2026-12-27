@@ -28,6 +28,25 @@ import WebKit
     #expect(found("flour").isEmpty)
 }
 
+/// A page found by its words that is open already is that tab, not a second copy; in another profile, privately or as an agent's it isn't.
+@MainActor @Test func foundWordsLeadToTheOpenTab() throws {
+    let b = Browser(persist: false), page = URL(string: "https://example.org/wave")!
+    b.historyStore.record(page, title: "Kanagawa")
+    b.historyStore.keep("the use of Prussian blue revolutionised prints", of: page)
+    func found() throws -> Suggestion { try #require(b.suggestions(for: "prussian").first { $0.url == page }) }
+    #expect(try found().tab == nil)
+    for t in [Tab(url: page, lazy: true, isPrivate: true), Tab(url: page, lazy: true)] { b.add(t, select: false); if !t.isPrivate { t.agent = true } }
+    #expect(try found().tab == nil)
+    let open = Tab(url: page, lazy: true)
+    b.add(open, select: false)
+    #expect(try found().tab === open && found().place?.contains("Prussian") == true)
+    b.commandBar = .edit // an address typed over this page's goes here
+    #expect(try found().tab == nil)
+    b.commandBar = nil
+    b.newTabProfile = UUID()
+    #expect(try found().tab == nil)
+}
+
 @Test func deletedWordsLeaveTheFile() async throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

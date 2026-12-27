@@ -1,5 +1,6 @@
 import Foundation
 @testable import Samesame
+import SwiftUI
 import Testing
 import WebKit
 
@@ -8,6 +9,32 @@ import WebKit
     let place: (WKDownload) -> URL
     init(_ place: @escaping (WKDownload) -> URL) { self.place = place }
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? { place(download) }
+}
+
+/// Space in the list looks at a file without opening it: the newest while the pointer is on none; one that is gone is said to be gone.
+@MainActor @Test func spaceLooksAtADownload() async throws {
+    _ = NSApplication.shared
+    let b = Browser(persist: false), dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    b.downloads = ["coming.zip", "new.txt", "old.txt"].map { DownloadItem(file: dir.appending(path: $0), source: nil, profile: nil) }
+    for d in b.downloads.dropFirst() { d.done = true; try Data("x".utf8).write(to: d.file) }
+    let w = NSWindow(contentRect: CGRect(x: -5000, y: 0, width: 320, height: 200), styleMask: .titled, backing: .buffered, defer: false)
+    w.isReleasedWhenClosed = false
+    defer { w.close() }
+    w.contentView = NSHostingView(rootView: DownloadList().environment(b))
+    w.orderFrontRegardless()
+    func space() async throws {
+        try await Task.sleep(for: .milliseconds(400))
+        for t in [NSEvent.EventType.keyDown, .keyUp] { w.sendEvent(try #require(NSEvent.keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))) }
+        try await Task.sleep(for: .milliseconds(200))
+    }
+    try await space()
+    #expect(b.looking == b.downloads[1].file)
+    b.looking = nil
+    try FileManager.default.removeItem(at: b.downloads[1].file)
+    try await space()
+    #expect(b.looking == nil && b.toast != nil)
 }
 
 extension AgentReachTests {

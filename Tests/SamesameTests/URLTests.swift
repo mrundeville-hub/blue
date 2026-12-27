@@ -577,6 +577,28 @@ extension AgentReachTests {
     #expect(ChatText.parts("```\nstill streaming") == [.code("still streaming")])
 }
 
+/// The sidebar's words read on every look, top to bottom: 4.5:1, the least for small text.
+@MainActor @Test func sidebarWordsRead() {
+    typealias RGB = Paint.RGB
+    func lay(_ ink: RGB, _ share: Double, on ground: RGB) -> RGB { ink * share + ground * (1 - share) }
+    func light(_ c: RGB) -> Double {
+        func part(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * part(c.x) + 0.7152 * part(c.y) + 0.0722 * part(c.z)
+    }
+    func contrast(_ a: RGB, _ b: RGB) -> Double { (max(light(a), light(b)) + 0.05) / (min(light(a), light(b)) + 0.05) }
+    let white = RGB(1, 1, 1), system = 0.85 // of white or black, in `.primary`
+    for app in [ColorScheme.light, .dark] {
+        for p in Paint.presets where !p.paint.isGlass {
+            let dark = p.paint.scheme(app) == .dark, ink = dark ? white : RGB(0, 0, 0)
+            for ground in p.paint.shown(dark: app == .dark) {
+                let chip = lay(white, dark ? SidebarChip.dark : 0.92, on: ground)
+                #expect(contrast(lay(ink, Muted.share, on: ground), ground) >= 4.5, "\(p.name), \(app): a folder")
+                #expect(contrast(lay(ink, system, on: chip), chip) >= 4.5, "\(p.name), \(app): the open tab")
+            }
+        }
+    }
+}
+
 @Test func windowPaint() {
     // Blue at full strength is the color itself, #002FA7, and gets white text even in the light theme.
     let blue = Paint.presets.first { $0.name == "Blue" }!.paint

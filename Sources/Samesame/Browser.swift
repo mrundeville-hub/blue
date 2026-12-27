@@ -718,6 +718,7 @@ final class FocusWebView: WKWebView {
         var own: [NSMenuItem] = []
         func add(_ title: String, _ sub: NSMenu) { own.append(NSMenuItem(title: title, action: nil, keyEquivalent: "")); own.last!.submenu = sub }
         CleanLinks.replaceCopy(in: menu)
+        PictureText.extend(menu, browser)
         if has("WKMenuItemIdentifierCopy") { add(L("Text Commands"), TextCommands.menu(tab, browser)) }
         if has("WKMenuItemIdentifierPaste"), !Snippets.all.isEmpty { add(L("Snippets"), Snippets.menu(tab, browser)) }
         if !own.isEmpty { menu.items = own + [.separator()] + menu.items }
@@ -889,6 +890,8 @@ final class Browser {
     /// The answer to a command for selected text.
     var textResult: TextResult?
     var linkPreview: LinkPreview?
+    /// The download Quick Look shows.
+    var looking: URL?
     var tidying = false
     /// Puts back what "Tidy" moved.
     var undoTidy: (() -> Void)?
@@ -1643,7 +1646,13 @@ final class Browser {
         // Last and few: words said on a page, unless an address is being typed.
         let said = !Prefs.on(PageText.key) || q.count < 4 || q.contains(".") || q.contains("/") ? [] : historyStore.find(q, limit: 5).filter { !seen.contains($0.visit.url) }
             .prefix(2).map { Suggestion(url: $0.visit.url, title: $0.visit.title, place: $0.place) }
-        return Array((open + marked + past.prefix(8 - said.count) + said).prefix(8))
+        // One of them may be open under another title, or found only by its words: to its tab then, not to a second copy.
+        return (open + marked + past.prefix(8 - said.count) + said).prefix(8).map { s in
+            guard s.tab == nil, commandBar != .edit, Prefs.on(Prefs.fieldTabs) else { return s }
+            var s = s
+            s.tab = tabs.first { $0.url == s.url && $0.id != selectedID && !$0.agent && $0.profile == newTabProfile && $0.isPrivate == newTabPrivate }
+            return s
+        }
     }
 
     var frequentHosts: [String] { historyStore.frequent().compactMap { $0.url.host() } }

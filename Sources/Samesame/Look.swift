@@ -34,7 +34,7 @@ struct Look: DynamicProperty {
 
     var paint: Paint { Paint(color: color, second: second, strength: strength, glass: glass, clear: clear, frost: frost, grain: grain) }
     /// Rows grow with the text.
-    var rowHeight: CGFloat { (density == "comfortable" ? 34 : 28) + max(0, text - 14) }
+    var rowHeight: CGFloat { (density == "comfortable" ? 34 : 26) + max(0, text - 14) }
     static let keys = [Prefs.theme, "theme2", Prefs.paintStrength, "glass", "glassClear", "glassFrost", "grain", "art", "artLight", "artMoves", "artOwn", "artPicture", "siteTint", "pageCorners", "pageMargin",
                        "sidebarRight", "tabsOnTop", "sidebarWidth", Prefs.density, "sidebarText", "favoriteColumns", Prefs.appearance, Prefs.tabIcons, Prefs.bookmarksBar]
 
@@ -98,7 +98,7 @@ struct Paint: Equatable {
         Preset(name: "Graphite", paint: Paint(color: "34373D", strength: 1)),
         Preset(name: "Sand", paint: Paint(color: "E4CFAE", second: "D9B892", strength: 1)),
         Preset(name: "Forest", paint: Paint(color: "1E4636", second: "12302A", strength: 1)),
-        Preset(name: "Sea", paint: Paint(color: "002FA7", second: "1C93B8", strength: 1)),
+        Preset(name: "Sea", paint: Paint(color: "002FA7", second: "0A4A64", strength: 1)),
         Preset(name: "Dusk", paint: Paint(color: "F6B8A0", second: "C98FC4", strength: 1)),
         Preset(name: "Rose", paint: Paint(color: "F3D3DC", strength: 1)),
         Preset(name: "Night", paint: Paint(color: "161A3A", second: "3A1F54", strength: 1)),
@@ -372,7 +372,7 @@ private struct BrowserPreview: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 4).frame(height: row)
-                .background { if i == 0 { RoundedRectangle(cornerRadius: 3).fill(.white.opacity(paint.scheme(scheme) == .dark ? 0.3 : 0.92)) } }
+                .background { if i == 0 { RoundedRectangle(cornerRadius: 3).fill(.white.opacity(paint.scheme(scheme) == .dark ? SidebarChip.dark : 0.92)) } }
             }
             Spacer(minLength: 0)
         }
@@ -385,7 +385,7 @@ private struct BrowserPreview: View {
             ForEach(Array(["Blue", "Yves Klein", "Monochrome"].enumerated()), id: \.offset) { i, name in
                 HStack(spacing: 4) { AgentMark(size: 6).opacity(1 - Double(i) * 0.22); Text(name).font(.system(size: look.text * k * 1.15)).lineLimit(1); Spacer(minLength: 0) }
                     .padding(.horizontal, 4).frame(width: 76, height: 12)
-                    .background { if i == 0 { RoundedRectangle(cornerRadius: 3).fill(.white.opacity(paint.scheme(scheme) == .dark ? 0.3 : 0.92)) } }
+                    .background { if i == 0 { RoundedRectangle(cornerRadius: 3).fill(.white.opacity(paint.scheme(scheme) == .dark ? SidebarChip.dark : 0.92)) } }
             }
             Spacer(minLength: 0)
         }

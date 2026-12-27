@@ -33,9 +33,6 @@
 "%lld saved" = "Сохранено: %lld";
 "%lld sign-in cookies" = "cookies для входа: %lld";
 "%lld to change." = "Стоит сменить: %lld.";
-"%lldh %lldm left" = "осталось %lld ч %lld мин";
-"%lldm left" = "осталось %lld мин";
-"%llds left" = "осталось %lld с";
 "(rate of %@)" = "(курс на %@)";
 "1 hour" = "1 час";
 "10 minutes" = "10 минут";
@@ -986,6 +983,11 @@
 "The site wants a pause. It's tried again later." = "Сайт просит паузу. Попробуем позже.";
 "The site's" = "Как у сайта";
 "The six digits sites ask for after the password. Blue puts them in when you click the field." = "Шесть цифр, которые сайты просят после пароля. Blue вставит их, когда вы щёлкнете в поле.";
+"The file is no longer there" = "Этого файла там уже нет";
+"Copy Text from Image" = "Копировать текст с картинки";
+"Text copied" = "Текст скопирован";
+"No text in this image" = "На картинке нет текста";
+"Couldn't read this image" = "Не удалось прочитать картинку";
 "The text isn't there any more. Copy the answer instead." = "Этого текста там больше нет. Скопируйте ответ.";
 "Theme" = "Тема";
 "They answer in the chat, for tasks and for text commands. Each has its own sign-in and billing, gets Blue's browser tools and nothing else: its shell and files are closed to it." = "Они отвечают в чате, на задачи и на текстовые команды. У каждого свой вход и своя оплата; он получает инструменты браузера Blue и больше ничего: командная строка и файлы ему закрыты.";

@@ -35,7 +35,7 @@ private final class Resting: NSWindow {
         func event(_ t: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: t, location: w.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: t == .mouseMoved ? 0 : 1, pressure: 0)! }
         try await Task.sleep(for: .milliseconds(300))
         let first = TopTabs.width(760 - 86 - 10 - 32, 6) // the row without the lights' place and Downloads
-        w.at = top ? NSPoint(x: 86 + 2 * (first + 4) - 4 - 14, y: 18) : NSPoint(x: 240 - 8 - 4 - 12, y: 444)
+        w.at = top ? NSPoint(x: 86 + 2 * (first + 4) - 4 - 14, y: 18) : NSPoint(x: 240 - 8 - 4 - 12, y: 457)
         w.at.x += off
         w.at.y += off
         for area in host.trackingAreas { host.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: w.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil)!) }

@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 import WebKit
 
@@ -223,6 +224,7 @@ struct BrowserView: View {
     }
 
     var body: some View {
+        @Bindable var browser = browser
         let sidebarRight = look.sidebarRight, margin = look.margin, top = look.onTop
         let docked = browser.showSidebar && !top
         GeometryReader { g in
@@ -252,6 +254,7 @@ struct BrowserView: View {
                 }
             }
         }
+        .quickLookPreview($browser.looking)
         // Hidden sidebar appears, at once, when the pointer touches its window edge.
         .overlay(alignment: top ? .top : sidebarRight ? .trailing : .leading) {
             if !browser.showSidebar {
