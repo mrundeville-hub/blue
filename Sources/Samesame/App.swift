@@ -933,7 +933,7 @@ struct BoostEditor: View {
     }
 }
 
-/// The bar on top of each page: nav buttons, the site name, page tools on the right.
+/// The bar on top of each page: nav buttons, the site name in the middle, page tools on the right.
 /// Tinted with the site's own color.
 struct AddressBar: View {
     static let height: CGFloat = 40
@@ -965,9 +965,17 @@ struct AddressBar: View {
         let (sub, site) = tab.isInternal ? ("", tab.displayTitle) : Self.parts(tab.url)
         let _ = browser.siteVersion
         let dev = !tab.isInternal && SiteControls.has(.developer, tab.url), keeping = browser.keeping == tab.id, lit = hoverURL || keeping // the star's panel hangs on it
+        // What the buttons take on each side. The name stands in the middle of the whole bar, or of what is left when the pane is too small for that.
+        let forward = tab.canGoForward || !split || width > 420 // three pages side by side leave no room for what can't be pressed
+        let left: CGFloat = (trafficLights ? 124 : 60) + (forward ? 34 : 0)
+        let right = (dev ? 220 : narrow ? 94 : 120) + (split ? CGFloat(PaneTools.count(browser.panes(tab).count, narrow: narrow) - (narrow ? 2 : 1)) * 34 : 0)
+        let side = max(left, right), centered = !split || width - 2 * side > 180
         ZStack {
-            // The site's name after the buttons. Hover reveals a pill with copy-link and bookmark buttons.
+            // The site's name in the middle. Hover reveals a pill: copy the link on its left, bookmark on its right.
             HStack(spacing: 2) {
+                if lit {
+                    HoverIcon(symbol: "link", fg: fg, help: L("Copy link")) { copyLink() }
+                }
                 HStack(spacing: 4) {
                     if tab.isPrivate { Icon("eye-slash", size: 14).tip(L("Private tab: nothing is saved")) }
                     if tab.url?.scheme == "http" { Icon("warning-fill", size: 14).tip(L("Not secure")) }
@@ -986,7 +994,6 @@ struct AddressBar: View {
                     browser.commandBar = .edit
                 }
                 if lit {
-                    HoverIcon(symbol: "link", fg: fg, help: L("Copy link")) { copyLink() }
                     HoverIcon(symbol: browser.bookmarked(tab) != nil ? "star-fill" : "star", fg: fg, help: L("Bookmark")) { browser.keeping = keeping ? nil : tab.id }
                         .popover(isPresented: Binding(get: { keeping }, set: { if !$0, keeping { browser.keeping = nil } }), arrowEdge: .bottom) {
                             BookmarkPanel(tab: tab) { browser.keeping = nil }.appScheme()
@@ -998,9 +1005,7 @@ struct AddressBar: View {
             .frame(height: 28)
             .background(fg.opacity(lit ? 0.06 : 0), in: .rect(cornerRadius: 8))
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hoverURL = h } }
-            .padding(.leading, trafficLights ? 158 : 94)
-            .padding(.trailing, (dev ? 220 : narrow ? 94 : 120) + (split ? CGFloat(PaneTools.count(browser.panes(tab).count, narrow: narrow) - (narrow ? 2 : 1)) * 34 : 0))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, centered ? side : left).padding(.trailing, centered ? side : right)
 
             HStack(spacing: 0) {
                 HStack(spacing: 4) {
@@ -1008,9 +1013,11 @@ struct AddressBar: View {
                         .contextMenu { StepsMenu(tab: tab, back: true) }
                         .disabled(!tab.canGoBack)
                         .padding(.leading, trafficLights ? 57 : -7)
-                    Button { tab.webView.goForward() } label: { Icon("arrow-right", size: 17) }.accessibilityLabel("Forward").modifier(KeyTip(Shortcuts.shared.tip(.forward), leading: true))
-                        .contextMenu { StepsMenu(tab: tab, back: false) }
-                        .disabled(!tab.canGoForward)
+                    if forward {
+                        Button { tab.webView.goForward() } label: { Icon("arrow-right", size: 17) }.accessibilityLabel("Forward").modifier(KeyTip(Shortcuts.shared.tip(.forward), leading: true))
+                            .contextMenu { StepsMenu(tab: tab, back: false) }
+                            .disabled(!tab.canGoForward)
+                    }
                     Button { if tab.isLoading { tab.webView.stopLoading() } else { tab.reload() } } label: {
                         Icon(tab.isLoading ? "x" : "arrow-clockwise", size: tab.isLoading ? 17 : 15) // a whole circle looks larger than an arrow
                     }
