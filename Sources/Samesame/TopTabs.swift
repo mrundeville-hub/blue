@@ -45,8 +45,7 @@ struct TopTabs: View {
             AgentPill(top: true).frame(maxWidth: 160).fixedSize(horizontal: true, vertical: false)
             if let r = Updates.shared.new, !Updates.replaces || Updates.shared.ready != nil {
                 Button { if Updates.replaces { Updates.shared.restart() } else { browser.add(Tab(url: r.page), select: true) } } label: {
-                    Text(Updates.replaces ? L("Restart") : "Blue \(r.version)").font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
-                        .padding(.horizontal, 8).frame(height: 20).background(AgentMark.blue, in: .capsule)
+                    Text(Updates.replaces ? L("Restart") : "Blue \(r.version)").font(.system(size: 11)).padding(.horizontal, 8).frame(height: 20).modifier(UpdatePill())
                 }
                 .tip(Updates.replaces ? L("Blue \(r.version) is ready") : L("A new version is out"))
             }

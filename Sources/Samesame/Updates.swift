@@ -183,6 +183,15 @@ final class Updates {
     }
 }
 
+/// "Restart" and the like in the sidebar: dark on a light theme, light on a dark one, so it goes with any colour.
+struct UpdatePill: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Self.Content) -> some View {
+        content.fontWeight(.medium).foregroundStyle(scheme == .dark ? Color.black.opacity(0.85) : .white)
+            .background(scheme == .dark ? Color.white.opacity(0.9) : .black.opacity(0.75), in: .capsule).contentShape(.capsule)
+    }
+}
+
 /// A new version: on its way, here and waiting for a restart, or not to be had just now.
 struct UpdateBar: View {
     enum Stage { case coming, ready, failed }
@@ -197,18 +206,19 @@ struct UpdateBar: View {
     }
     var body: some View {
         HStack(spacing: 8) {
-            Text(words).lineLimit(1)
+            ViewThatFits(in: .horizontal) { Text(words).lineLimit(1); Text(stage == .failed ? words : "Blue \(version)").lineLimit(1) }
             Spacer(minLength: 0)
-            if stage == .coming { ProgressView().controlSize(.small).environment(\.colorScheme, .dark).padding(.trailing, 6) } else {
+            if stage == .coming { ProgressView().controlSize(.small).padding(.trailing, 4) } else {
                 Button { if stage == .ready { Updates.shared.restart() } else { Task { await Updates.shared.check() } } } label: {
-                    Text(stage == .ready ? L("Restart") : L("Retry")).foregroundStyle(AgentMark.blue).padding(.horizontal, 10).frame(height: 22).background(.white, in: .capsule).contentShape(.capsule)
+                    Text(stage == .ready ? L("Restart") : L("Retry")).padding(.horizontal, 9).frame(height: 20).modifier(UpdatePill())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-        .padding(.leading, 12).padding(.trailing, 6).frame(height: 34)
-        .background(AgentMark.blue, in: .rect(cornerRadius: 10))
+        .font(.system(size: 12))
+        .padding(.leading, 8).padding(.trailing, 5).frame(height: 30)
+        .sidebarChip(active: false, idle: 0.35)
+        .background(.ultraThinMaterial, in: .rect(cornerRadius: 8)) // its words stand over the sidebar's picture
         .help(stage == .ready ? L("Restarts into the new version; your tabs stay. Or it takes over when you quit") : "")
     }
 }

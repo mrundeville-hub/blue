@@ -59,6 +59,8 @@
 "A quick look, without a place among your tabs. Off: they open as tabs." = "Быстрый просмотр, без места среди вкладок. Выключено: открываются вкладками.";
 "A site, its feed, or github.com/owner/repo/pulls" = "Сайт, его лента или github.com/owner/repo/pulls";
 "A task is done" = "Задача готова";
+"A file flies to Downloads, a peek grows into a tab, a tab gives way under a click." = "Файл летит в «Загрузки», окошко вырастает во вкладку, вкладка проседает под щелчком.";
+"Animations" = "Анимации";
 "A thin row under the address bar." = "Тонкий ряд под адресной строкой.";
 "AI" = "ИИ";
 "AI Settings…" = "Настройки ИИ…";
@@ -1152,7 +1154,7 @@
 "close your tab “%@”" = "закрыть вашу вкладку «%@»";
 "cookies history cache camera microphone location certificates sign-ins fraud phishing safe browsing clean links tracking utm text search pages words" = "cookies куки история кэш камера микрофон мошенники фишинг безопасность геопозиция сертификаты вход чистые ссылки слежка метки поиск по тексту страниц слова";
 "css js custom site" = "свой сайт стили скрипт";
-"dark light theme color tint gradient glass liquid frost transparency blur matte clear pattern ascii art letters grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons" = "тёмная светлая тема цвет стекло зерно панель справа слева сверху горизонтальные ширина плотность размер текста углы поля избранное закладки буквы значки обои жидкое матовость прозрачность размытие узор символы аски рисунок лицо";
+"dark light theme color tint gradient glass liquid frost transparency blur matte clear pattern ascii art letters grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons animations motion" = "тёмная светлая тема цвет стекло зерно панель справа слева сверху горизонтальные ширина плотность размер текста углы поля избранное закладки буквы значки обои жидкое матовость прозрачность размытие узор символы аски рисунок лицо анимации движение";
 "default browser downloads folder login startup awake sleep quit warn hotkey show hide" = "основной по умолчанию загрузки папка вход запуск сон выход предупреждать клавиши показать скрыть язык русский английский";
 "deleting" = "удаление";
 "everything" = "всё";

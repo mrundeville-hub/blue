@@ -2,14 +2,9 @@ import SwiftUI
 import WebKit
 
 // Small movements that say what happened: a file flies to the downloads, a peek grows into a tab, a tab gives way under
-// the finger, and the page itself goes along when its tab is dragged.
+// the finger. Off until switched on in Settings → Appearance. And the page itself goes along when its tab is dragged.
 
-@MainActor enum Motion {
-    /// Set by tests.
-    static var asked: Bool?
-    /// "Reduce motion" in the system's settings: nothing flies and nothing grows.
-    static var reduced: Bool { asked ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-}
+private var moves: Bool { UserDefaults.standard.bool(forKey: Prefs.animations) }
 
 // MARK: A download flies to its button
 
@@ -22,7 +17,7 @@ struct Flight: Identifiable {
 extension Browser {
     /// From where the pointer is on the page, or else its middle. Only a page on the user's screen: an agent's download flies nowhere.
     func fly(from tab: Tab) {
-        guard !Motion.reduced, tab.isLoaded, !tab.agent, let window, window.isVisible, tab.webView.window === window, let content = window.contentView else { return }
+        guard moves, tab.isLoaded, !tab.agent, let window, window.isVisible, tab.webView.window === window, let content = window.contentView else { return }
         let page = tab.webView.convert(tab.webView.bounds, to: nil), mouse = window.mouseLocationOutsideOfEventStream
         let at = page.contains(mouse) ? mouse : CGPoint(x: page.midX, y: page.midY)
         let flight = Flight(from: CGPoint(x: at.x, y: content.bounds.height - at.y))
@@ -77,6 +72,11 @@ struct FlyingFile: View {
 }
 
 // MARK: A peek grows into a tab
+
+extension Browser {
+    /// Whether "Open as Tab" shows the card on its way.
+    func grows(from card: CGRect) -> Bool { moves && !card.isEmpty && !contentFrame.isEmpty }
+}
 
 /// The tab's pane as it will stand, seen through the card while that grows to its place. The page is laid out once, at the start.
 struct GrowingPane: View {
@@ -160,7 +160,7 @@ struct PressIn: ViewModifier {
 
     func body(content: Self.Content) -> some View {
         let down = over && !onButtons && Press.shared.down // only the one under the pointer listens to the button
-        content.scaleEffect(down ? 0.97 : 1).animation(.snappy(duration: down ? 0.08 : 0.2), value: down)
+        content.scaleEffect(down && moves ? 0.97 : 1).animation(.snappy(duration: down ? 0.08 : 0.2), value: down)
             .onHover {
                 over = $0
                 if $0, Press.shared.down, NSEvent.pressedMouseButtons & 1 == 0 { Press.shared.letGo() } // a menu kept the button's coming up to itself

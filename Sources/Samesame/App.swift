@@ -472,7 +472,7 @@ struct PeekView: View {
     @State private var grows = false
 
     private func expand() {
-        if card.isEmpty || browser.contentFrame.isEmpty || Motion.reduced { browser.expandPeek() } else { grows = true }
+        if browser.grows(from: card) { grows = true } else { browser.expandPeek() }
     }
 
     /// The tab is already where it belongs: the card goes at once.

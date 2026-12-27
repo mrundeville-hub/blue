@@ -39,6 +39,7 @@ enum Prefs {
     static let mediaPlayer = "mediaPlayer"
     static let tabIcons = "tabIcons" // "site" | "letters"
     static let bookmarksBar = "bookmarksBar"
+    static let animations = "animations" // off: Motion.swift
     static let standardFont = "standardFont", fixedFont = "fixedFont" // "" = WebKit's
     static let fraudWarning = "fraudWarning"
     static let filtersOff = "filtersOff" // names from AdBlock.lists
@@ -327,7 +328,7 @@ struct SettingsView: View {
             switch self {
             case .general: "default browser downloads folder login startup awake sleep quit warn hotkey show hide"
             case .field: "search engine google yandex suggestions site search calculator emoji recent frequent address bar"
-            case .appearance: "dark light theme color tint gradient glass liquid frost transparency blur matte clear pattern ascii art letters grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons"
+            case .appearance: "dark light theme color tint gradient glass liquid frost transparency blur matte clear pattern ascii art letters grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons animations motion"
             case .websites: "page size zoom font minimum translate video vot voice subtitles smooth 120 hz scrolling frame rate notifications"
             case .reading: "reader mode theme sepia paper font spacing justify margins wide article"
             case .tabs: "new tab position top bottom next nested tree backup copies restore archive sleep picture in picture pip tidy titles energy saver battery awake peek beside split link agent close media player"

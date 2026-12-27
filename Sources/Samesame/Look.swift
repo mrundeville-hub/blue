@@ -36,7 +36,7 @@ struct Look: DynamicProperty {
     /// Rows grow with the text.
     var rowHeight: CGFloat { (density == "comfortable" ? 34 : 26) + max(0, text - 14) }
     static let keys = [Prefs.theme, "theme2", Prefs.paintStrength, "glass", "glassClear", "glassFrost", "grain", "art", "artLight", "artMoves", "artOwn", "artPicture", "siteTint", "pageCorners", "pageMargin",
-                       "sidebarRight", "tabsOnTop", "sidebarWidth", Prefs.density, "sidebarText", "favoriteColumns", Prefs.appearance, Prefs.tabIcons, Prefs.bookmarksBar]
+                       "sidebarRight", "tabsOnTop", "sidebarWidth", Prefs.density, "sidebarText", "favoriteColumns", Prefs.appearance, Prefs.tabIcons, Prefs.bookmarksBar, Prefs.animations]
 
     func apply(_ p: Paint) { (color, second, strength, glass, clear, frost, grain) = (p.color, p.second, p.strength, p.glass, p.clear, p.frost, p.grain) }
 }
@@ -179,6 +179,7 @@ struct AppearanceSettings: View {
     @AppStorage(Prefs.appearance) private var appearance = "system"
     @AppStorage(Prefs.tabIcons) private var icons = "site"
     @AppStorage(Prefs.bookmarksBar) private var bookmarksBar = false
+    @AppStorage(Prefs.animations) private var animations = false
     // Changed on release: each new page size makes the open page lay itself out again.
     @State private var width: Double?
     @State private var margin: Double?
@@ -242,6 +243,7 @@ struct AppearanceSettings: View {
                     slider(L("Page corners"), look.$corners, 0...20, "\(Int(look.corners))")
                     held(L("Space around the page"), $margin, look.$margin, 0...16)
                     Toggle(isOn: $bookmarksBar) { Named(L("Bookmarks bar"), L("A thin row under the address bar.")) }
+                    Toggle(isOn: $animations) { Named(L("Animations"), L("A file flies to Downloads, a peek grows into a tab, a tab gives way under a click.")) }
                 }
                 Section("Sidebar") {
                     Picker("Side", selection: Binding(get: { look.onTop ? "top" : look.sidebarRight ? "right" : "left" }, set: { (look.onTop, look.sidebarRight) = ($0 == "top", $0 == "right") })) {

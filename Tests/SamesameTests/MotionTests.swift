@@ -29,14 +29,13 @@ private final class Resting: NSWindow {
         NSEvent.mouseEvent(with: type, location: at, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: 0)!
     }
 
-    /// Only from a page the user sees, and not with "Reduce motion".
+    /// Only from a page the user sees, and only when animations are switched on.
     @Test func downloadsFlyToTheirButton() async throws {
         let (w, _, t) = try await shown()
-        defer { Motion.asked = nil; b.window = nil; w.close() }
-        Motion.asked = true
+        defer { UserDefaults.standard.removeObject(forKey: Prefs.animations); b.window = nil; w.close() }
         b.fly(from: t)
         #expect(b.flights.isEmpty)
-        Motion.asked = false
+        UserDefaults.standard.set(true, forKey: Prefs.animations)
         t.agent = true
         b.fly(from: t)
         #expect(b.flights.isEmpty)
@@ -47,10 +46,10 @@ private final class Resting: NSWindow {
     }
 
     /// "Open as Tab": the page takes the size it will have at once, and the tab opens when the card has come to its place.
-    @Test(arguments: [false, true]) func peekGrowsIntoATab(reduced: Bool) async throws {
+    @Test(arguments: [false, true]) func peekGrowsIntoATab(on: Bool) async throws {
         let (w, _, _) = try await shown()
-        defer { Motion.asked = nil; b.window = nil; w.close() }
-        Motion.asked = reduced
+        defer { UserDefaults.standard.removeObject(forKey: Prefs.animations); b.window = nil; w.close() }
+        UserDefaults.standard.set(on, forKey: Prefs.animations)
         let peek = Samesame.Tab(url: nil)
         b.openPeek(peek)
         peek.webView.loadHTMLString("<body style='margin:0;background:#fff'><div style='height:200px;background:#087f5b'>", baseURL: URL(string: "https://green-top.example/"))
@@ -59,7 +58,7 @@ private final class Resting: NSWindow {
         try await Task.sleep(for: .milliseconds(400))
         let small = peek.webView.bounds.size, button = NSPoint(x: 1000 - 41, y: 640 - 99)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { w.sendEvent(event(type, w, button)) }
-        if !reduced {
+        if on {
             try await Task.sleep(for: .milliseconds(80))
             #expect(b.peek === peek && peek.webView.bounds.size != small)
         }
@@ -67,7 +66,7 @@ private final class Resting: NSWindow {
         #expect(try await until { b.peek == nil && b.selectedID == peek.id })
         try await Task.sleep(for: .milliseconds(200))
         #expect(peek.webView.window === w && peek.webView.bounds.width == b.contentFrame.width)
-        if !reduced { #expect(peek.webView.bounds.size == grown) }
+        if on { #expect(peek.webView.bounds.size == grown) }
     }
 
     /// A tab pressed in the sidebar has its page's picture ready for a drag; let go, it keeps nothing.
