@@ -54,7 +54,7 @@ struct TopTabs: View {
             Button { showDownloads.toggle() } label: {
                 DownloadsIcon()
             }
-            .buttonStyle(Lit())
+            .buttonStyle(Lit()).anchorPreference(key: DownloadsSpot.self, value: .center) { $0 }
             .foregroundStyle(.muted).tip(L("Downloads"))
             .popover(isPresented: $showDownloads, arrowEdge: .bottom) { DownloadList().appScheme() }
         }
@@ -83,6 +83,7 @@ private struct TopTab: View {
     let tab: Tab
     let width: CGFloat?
     @State private var hover = false
+    @State private var onButtons = false
 
     var body: some View {
         let active = browser.isActive(tab), row = browser.row(tab)
@@ -107,6 +108,7 @@ private struct TopTab: View {
                     }
                     if hover || active { Button { browser.closeRow(tab) } label: { Icon("x", size: 12) }.accessibilityLabel("Close tab") }
                 }
+                .onHover { onButtons = $0 }
                 .buttonStyle(Lit(side: 20, inRow: true)).foregroundStyle(.secondary).padding(.trailing, -4)
             }
         }
@@ -117,10 +119,11 @@ private struct TopTab: View {
         .overlay(alignment: .topLeading) { if width == nil { RecordingMark(tab: row.first(where: \.isRecording) ?? tab, size: 10).padding(2) } }
         .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
         .contentShape(.rect)
-        .onHover { hover = $0; if row.count > 1 { return }; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
+        .modifier(PressIn(tab: tab, onButtons: onButtons))
+        .onHover { hover = $0; if !$0 { onButtons = false }; if row.count > 1 { return }; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
-        .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
+        .draggable(tab.id.uuidString) { DragCard(tab: tab, browser: browser) }
         .modifier(DropOnTab(tab: tab, across: true))
         .spoken(tab, browser, active: active)
     }

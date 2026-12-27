@@ -84,7 +84,7 @@ struct Sidebar: View {
                 Button { showDownloads.toggle() } label: {
                     DownloadsIcon()
                 }
-                .buttonStyle(Lit())
+                .buttonStyle(Lit()).anchorPreference(key: DownloadsSpot.self, value: .center) { $0 }
                 .tip(L("Downloads"))
                 .popover(isPresented: $showDownloads, arrowEdge: .top) { DownloadList().appScheme() }
                 Spacer()
@@ -167,11 +167,12 @@ struct FavoritesGrid: View {
                     }
                     .contentShape(.rect)
                     .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
+                    .modifier(PressIn(tab: tab))
                     .onHover { browser.pointing(at: tab, $0) }
                     .glances(tab)
                     .onTapGesture { browser.click(tab) }
                     .contextMenu { TabMenu(tab: tab) }
-                    .draggable(tab.id.uuidString)
+                    .draggable(tab.id.uuidString) { DragCard(tab: tab, browser: browser) }
                     .dropTabs(.before) { browser.move($0, before: tab.id, kind: .favorite) }
                     .spoken(tab, browser, active: browser.isActive(tab))
             }
@@ -234,6 +235,7 @@ private struct Row: View {
     let tab: Tab
     let inside: Int, selected: Bool
     @State private var hover = false
+    @State private var onButtons = false
     @Environment(\.rowHeight) private var rowHeight
 
     var body: some View {
@@ -243,7 +245,7 @@ private struct Row: View {
             if row.count > 1 {
                 SplitNames(row: row).frame(maxWidth: .infinity, alignment: .leading) // under the pointer the buttons lie over the row's end: the names keep their places
                     .mask { HStack(spacing: 0) { Color.black; if hover { LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14); Color.clear.frame(width: 40) } } }
-                    .overlay(alignment: .trailing) { HStack(spacing: 0) { buttons(split: true) }.buttonStyle(Lit(side: 22, inRow: true)).padding(.trailing, -5) }
+                    .overlay(alignment: .trailing) { HStack(spacing: 0) { buttons(split: true) }.onHover { onButtons = $0 }.buttonStyle(Lit(side: 22, inRow: true)).padding(.trailing, -5) }
             } else {
                 TabIcon(tab: tab)
                     .overlay(alignment: .bottomTrailing) { ProfileDot(tab: tab) }
@@ -258,7 +260,7 @@ private struct Row: View {
             }
             Spacer(minLength: 0)
             ForEach(row.count > 1 ? row : [tab]) { RecordingMark(tab: $0) }
-            if row.count == 1 { HStack(spacing: 0) { buttons(split: partner != nil) }.buttonStyle(Lit(side: 22, inRow: true)).padding(.trailing, -5) }
+            if row.count == 1 { HStack(spacing: 0) { buttons(split: partner != nil) }.onHover { onButtons = $0 }.buttonStyle(Lit(side: 22, inRow: true)).padding(.trailing, -5) }
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
         .padding(.horizontal, 8).frame(height: rowHeight)
@@ -271,10 +273,11 @@ private struct Row: View {
         }
         .overlay { if browser.marked.contains(tab.id) { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false) } }
         .contentShape(.rect)
-        .onHover { hover = $0; if row.count > 1 { return }; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
+        .modifier(PressIn(tab: tab, onButtons: onButtons))
+        .onHover { hover = $0; if !$0 { onButtons = false }; if row.count > 1 { return }; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
-        .draggable(tab.id.uuidString) { Text(tab.displayTitle).concealed(browser.hides(tab)).padding(6) }
+        .draggable(tab.id.uuidString) { DragCard(tab: tab, browser: browser) }
         .modifier(DropOnTab(tab: tab))
         .spoken(tab, browser, active: selected, inside: inside)
     }

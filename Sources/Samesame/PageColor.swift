@@ -27,7 +27,7 @@ extension Tab {
             while let due = self?.topDue, due > .now { try? await Task.sleep(for: .seconds(due.timeIntervalSinceNow)) }
             guard let self else { return }
             topTask = nil
-            guard isLoaded, !isInternal, browser?.isShown(self) == true, webView.window?.occlusionState.contains(.visible) == true, webView.bounds.width > 50, loadError == nil else { return }
+            guard isLoaded, !isInternal, browser?.isShown(self) == true || browser?.peek === self, webView.window?.occlusionState.contains(.visible) == true, webView.bounds.width > 50, loadError == nil else { return }
             let host = place, c = WKSnapshotConfiguration()
             c.rect = CGRect(x: 0, y: 0, width: webView.bounds.width, height: 8)
             c.afterScreenUpdates = false

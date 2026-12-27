@@ -69,6 +69,7 @@ extension Browser {
         if place != file { item.replaces = file }
         item.follow(download)
         downloads.insert(item, at: 0)
+        fly(from: tab)
         return place
     }
 

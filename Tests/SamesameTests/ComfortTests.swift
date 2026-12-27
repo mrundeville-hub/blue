@@ -100,7 +100,7 @@ final class SidebarDrag: NSObject, NSDraggingInfo {
         defer { w.close(); b.commandBar = nil }
         #expect(try await until { host.hitTest(NSPoint(x: 300, y: 20)) is HalfHandle.Handle })
         let handle = try #require(host.hitTest(NSPoint(x: 300, y: 20)) as? HalfHandle.Handle)
-        #expect(!handle.mouseDownCanMoveWindow && handle.half?.id == two.id)
+        #expect(!handle.mouseDownCanMoveWindow && handle.half?.tab === two)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let e = try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: 300, y: 20), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
             if type == .leftMouseDown { handle.mouseDown(with: e) } else { handle.mouseUp(with: e) }

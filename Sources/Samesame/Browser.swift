@@ -897,6 +897,10 @@ final class Browser {
     var undoTidy: (() -> Void)?
     /// What the pages have between the sidebar and the edge; 0: no window.
     @ObservationIgnored var contentWidth: CGFloat = 0
+    /// The same place in the window: where a peek grows to.
+    @ObservationIgnored var contentFrame = CGRect.zero
+    /// Files on their way to the downloads button.
+    var flights: [Flight] = []
     /// The page a tab is being dragged over: letting go opens it beside, on the left or the right; nil: the two change places.
     struct Landing: Equatable { let tab: Tab.ID, left: Bool? }
     var dropBeside: Landing?
@@ -1021,6 +1025,7 @@ final class Browser {
         NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { [weak self] e in
             MainActor.assumeIsolated { e.buttonNumber == 2 && self?.middleClick(in: e.window) == true } ? nil : e
         }
+        Press.shared.watch()
         Sock.serve()
         Task { await AdBlock.apply(UserDefaults.standard.object(forKey: "adblock") as? Bool ?? true) }
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in

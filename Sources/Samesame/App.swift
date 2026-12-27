@@ -283,6 +283,7 @@ struct BrowserView: View {
             }
         }
         .animation(.snappy, value: browser.peek?.id)
+        .overlayPreferenceValue(DownloadsSpot.self) { FlightLayer(spot: $0) }
         .overlay { Color.black.opacity(browser.store.littleInFront ? 0.25 : 0).allowsHitTesting(false) } // behind a little window
         .animation(.easeOut(duration: 0.15), value: browser.store.littleInFront)
         .overlay { CommandLayer() }
@@ -374,7 +375,7 @@ struct Content: View {
                         .frame(maxWidth: t.chatID != nil && panes.contains { $0.chatID == nil } ? 440 : .infinity) // a chat needs less than a page
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { browser.contentWidth = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { (browser.contentFrame, browser.contentWidth) = ($0, $0.width) }
         } else {
             Color(nsColor: .windowBackgroundColor)
                 .overlay { CommandBar(home: true) }
@@ -466,11 +467,26 @@ struct Pane: View {
 struct PeekView: View {
     @Environment(Browser.self) private var browser
     let tab: Tab
+    @State private var card = CGRect.zero
+    /// It is on its way to being a tab.
+    @State private var grows = false
+
+    private func expand() {
+        if card.isEmpty || browser.contentFrame.isEmpty || Motion.reduced { browser.expandPeek() } else { grows = true }
+    }
+
+    /// The tab is already where it belongs: the card goes at once.
+    private func arrive() {
+        guard browser.peek === tab else { return grows = false } // another page came into the card meanwhile
+        var at = Transaction()
+        at.disablesAnimations = true
+        withTransaction(at) { browser.expandPeek() }
+    }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.25).onTapGesture { browser.closePeek() }
-            VStack(spacing: 0) {
+            Color.black.opacity(grows ? 0 : 0.25).animation(.snappy(duration: 0.3), value: grows).onTapGesture { if !grows { browser.closePeek() } }
+            if grows { GrowingPane(tab: tab, from: card, to: browser.contentFrame, done: arrive) } else { VStack(spacing: 0) {
                 Text(tab.url?.host() ?? "").font(.callout).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 12).frame(height: 30)
                 WebViewHost(webView: tab.webView)
                     .clipShape(.rect(cornerRadius: 8))
@@ -481,11 +497,12 @@ struct PeekView: View {
             .overlay(alignment: .topTrailing) { // beside the card
                 VStack(spacing: 8) {
                     RoundButton(icon: "x", help: L("Close (Esc)")) { browser.closePeek() }
-                    RoundButton(icon: "arrows-out-simple", help: L("Open as Tab")) { browser.expandPeek() }
+                    RoundButton(icon: "arrows-out-simple", help: L("Open as Tab")) { expand() }
                 }
                 .offset(x: 46)
             }
-            .padding(.horizontal, 70).padding(.vertical, 40)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { card = $0 }
+            .padding(.horizontal, 70).padding(.vertical, 40) }
         }
     }
 }
@@ -984,7 +1001,7 @@ struct AddressBar: View {
                     } else {
                         Text("\(Text(narrow ? "" : sub).foregroundStyle(fg.opacity(0.45)))\(Text(site).foregroundStyle(fg.opacity(0.92)))")
                             .font(.system(size: 14)).lineLimit(1)
-                            .overlay { if split { HalfHandle(id: tab.id, name: sub + site) { browser.selectedID = tab.id; browser.commandBar = .edit } } }
+                            .overlay { if split { HalfHandle(tab: tab, browser: browser) { browser.selectedID = tab.id; browser.commandBar = .edit } } }
                     }
                 }
                 .padding(.horizontal, 6)
@@ -1347,21 +1364,23 @@ struct TrafficLights: NSViewRepresentable {
 /// The site's name in a split: a click is as ever, and dragged onto the other half it changes places with it.
 /// The bar lies where a title bar would be, so without a view that says no, macOS would move the window instead.
 struct HalfHandle: NSViewRepresentable {
-    let id: Tab.ID, name: String, click: () -> Void
+    let tab: Tab, browser: Browser, click: () -> Void
 
     final class Handle: NSView, NSDraggingSource {
         var half: HalfHandle?
         private var from: NSPoint?
         override var mouseDownCanMoveWindow: Bool { false }
-        override func mouseDown(with event: NSEvent) { from = event.locationInWindow }
+        override func mouseDown(with event: NSEvent) { from = event.locationInWindow; half.map { Press.shared.hold($0.tab, $0.browser) } }
         override func mouseUp(with event: NSEvent) { if from != nil { from = nil; half?.click() } }
         override func mouseDragged(with event: NSEvent) {
             guard let half, let start = from, hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) > 4 else { return }
             from = nil
-            let text = NSAttributedString(string: half.name, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.labelColor]), size = text.size()
-            let item = NSDraggingItem(pasteboardWriter: half.id.uuidString as NSString), at = convert(event.locationInWindow, from: nil)
+            let card = ImageRenderer(content: DragCard(tab: half.tab, browser: half.browser).environment(\.colorScheme, effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light))
+            card.scale = window?.backingScaleFactor ?? 2
+            let image = card.nsImage ?? NSImage(), size = image.size
+            let item = NSDraggingItem(pasteboardWriter: half.tab.id.uuidString as NSString), at = convert(event.locationInWindow, from: nil)
             item.setDraggingFrame(NSRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height),
-                                  contents: NSImage(size: size, flipped: false) { text.draw(in: $0); return true })
+                                  contents: image)
             beginDraggingSession(with: [item], event: event, source: self)
         }
         /// Only Blue knows what to do with it.

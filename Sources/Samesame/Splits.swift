@@ -349,7 +349,7 @@ struct PaneBar<Tools: View, Name: View>: View {
         HStack(spacing: 4) {
             HStack(spacing: 4) { tools }.padding(.leading, sidebarRight && !onTop && browser.showSidebar ? 57 : -7)
             name.lineLimit(1).frame(maxWidth: .infinity).frame(height: 28)
-                .overlay { HalfHandle(id: tab.id, name: tab.displayTitle, click: click) }
+                .overlay { HalfHandle(tab: tab, browser: browser, click: click) }
             HStack(spacing: 4) { PaneTools(tab: tab, fg: .primary, narrow: narrow) }.padding(.trailing, -7)
         }
         .font(.system(size: 14)).foregroundStyle(.primary.opacity(0.85))
