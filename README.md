@@ -150,6 +150,6 @@ Found a hole? Please don't open a public issue: use [Report a vulnerability](htt
 
 [MIT](LICENSE). What Blue is made with keeps its own licenses:
 
-[Readability](https://github.com/mozilla/readability) (Apache 2.0), [Voice Over Translation](https://github.com/ilyhalight/voice-over-translation) (MIT), [Phosphor Icons](https://phosphoricons.com) (MIT). Pictures of the sidebar pattern: [Cleveland Museum of Art](https://www.clevelandart.org) (CC0), NASA, Hokusai ([sources](Resources/art/SOURCES.txt)).
+[Readability](https://github.com/mozilla/readability) (Apache 2.0), [Voice Over Translation](https://github.com/ilyhalight/voice-over-translation) (MIT), [Hugeicons](https://hugeicons.com) (MIT), [Solar icons](https://www.figma.com/community/file/1166831539721848736) by 480 Design (CC BY 4.0). Pictures of the sidebar pattern: [Cleveland Museum of Art](https://www.clevelandart.org) (CC0), NASA, Hokusai ([sources](Resources/art/SOURCES.txt)).
 
 The film: music “The Greatest Comeback” from [Mixkit](https://mixkit.co/license/), sounds from Mixkit and [Kenney](https://kenney.nl) (CC0), made with [three.js](https://threejs.org) (MIT). Pages shown in it and in the pictures: Wikipedia (CC BY-SA). Names and marks of sites belong to their owners.

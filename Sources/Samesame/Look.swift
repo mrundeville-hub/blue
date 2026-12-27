@@ -13,8 +13,8 @@ struct Look: DynamicProperty {
     @AppStorage("glassFrost") var frost = 1.0
     @AppStorage("grain") var grain = 0.0
     @AppStorage("siteTint") var siteTint = true
-    @AppStorage("pageCorners") var corners = 10.0
-    @AppStorage("pageMargin") var margin = 8.0
+    @AppStorage("pageCorners") var corners = 12.0
+    @AppStorage("pageMargin") var margin = 5.0
     @AppStorage("sidebarRight") var sidebarRight = false
     @AppStorage("tabsOnTop") var onTop = false
     @AppStorage("sidebarWidth") var sidebarWidth = Look.usualWidth

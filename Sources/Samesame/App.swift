@@ -245,7 +245,6 @@ struct BrowserView: View {
                             .frame(width: chatWidth)
                             .background(.background, in: .rect(cornerRadius: look.corners)) // a card like the page's
                             .overlay { RoundedRectangle(cornerRadius: look.corners).stroke(.black.opacity(0.1), lineWidth: 0.5) }
-                            .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
                             .padding(.vertical, margin)
                             .padding(.trailing, docked && sidebarRight ? 0 : margin)
                             .padding(.leading, docked && sidebarRight ? margin : 0)
@@ -381,18 +380,17 @@ struct Content: View {
                 .overlay { CommandBar(home: true) }
                 .clipShape(.rect(cornerRadius: look.corners))
                 .overlay { RoundedRectangle(cornerRadius: look.corners).stroke(.black.opacity(0.1), lineWidth: 0.5) }
-                .shadow(color: .black.opacity(0.15), radius: 3, y: 1) // a card like a page's
         }
     }
 }
 
-/// One web page card. In a split the active pane gets an accent outline.
+/// One web page card. In a split the bars of the others are dimmed.
 struct Pane: View {
     @Environment(Browser.self) private var browser
     let tab: Tab
     let split: Bool
     @State private var revealBar = false
-    @AppStorage("pageCorners") private var corners = 10.0
+    @AppStorage("pageCorners") private var corners = 12.0
     @AppStorage(Prefs.bookmarksBar) private var bookmarksBar = false
 
     var body: some View {
@@ -447,9 +445,6 @@ struct Pane: View {
             .clipShape(.rect(cornerRadius: corners))
             .overlay { RoundedRectangle(cornerRadius: corners).stroke(.black.opacity(0.1), lineWidth: 0.5) } // hairline edge
             .overlay {
-                if active, browser.shown(tab).count > 1 { RoundedRectangle(cornerRadius: corners).stroke(Color.accentColor.opacity(0.6), lineWidth: 2) }
-            }
-            .overlay {
                 if let place = browser.dropBeside, place.tab == tab.id {
                     HStack(spacing: 0) {
                         if place.left == false { Color.clear }
@@ -460,7 +455,6 @@ struct Pane: View {
                     .allowsHitTesting(false)
                 }
             }
-            .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
     }
 
     @ViewBuilder private var bar: some View {
@@ -939,10 +933,10 @@ struct BoostEditor: View {
     }
 }
 
-/// The bar on top of each page: nav buttons, the site name in the middle, page tools on the right.
+/// The bar on top of each page: nav buttons, the site name, page tools on the right.
 /// Tinted with the site's own color.
 struct AddressBar: View {
-    static let height: CGFloat = 36
+    static let height: CGFloat = 40
     /// A pane under this width keeps only the buttons used most.
     static let narrow: CGFloat = 560
     /// The bars of the panes that don't have the keyboard.
@@ -956,6 +950,8 @@ struct AddressBar: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage("sidebarRight") private var sidebarRight = false
     @AppStorage("tabsOnTop") private var onTop = false
+    /// They stand over this bar.
+    private var trafficLights: Bool { sidebarRight && !onTop && browser.showSidebar }
 
     /// The page's own color, so the bar is a part of it; Blue's pages and the one about an error have the window's.
     static func paint(_ tab: Tab, _ scheme: ColorScheme) -> (color: Color, dark: Bool) {
@@ -970,11 +966,8 @@ struct AddressBar: View {
         let _ = browser.siteVersion
         let dev = !tab.isInternal && SiteControls.has(.developer, tab.url), keeping = browser.keeping == tab.id, lit = hoverURL || keeping // the star's panel hangs on it
         ZStack {
-            // Centered site name. Hover reveals a pill with copy-link and bookmark buttons.
+            // The site's name after the buttons. Hover reveals a pill with copy-link and bookmark buttons.
             HStack(spacing: 2) {
-                if lit {
-                    HoverIcon(symbol: "link", fg: fg, help: L("Copy link")) { copyLink() }
-                }
                 HStack(spacing: 4) {
                     if tab.isPrivate { Icon("eye-slash", size: 14).tip(L("Private tab: nothing is saved")) }
                     if tab.url?.scheme == "http" { Icon("warning-fill", size: 14).tip(L("Not secure")) }
@@ -982,7 +975,7 @@ struct AddressBar: View {
                         Text(tab.url?.absoluteString ?? "").font(.system(size: 13, design: .monospaced)).foregroundStyle(fg.opacity(0.85)).lineLimit(1)
                     } else {
                         Text("\(Text(narrow ? "" : sub).foregroundStyle(fg.opacity(0.45)))\(Text(site).foregroundStyle(fg.opacity(0.92)))")
-                            .font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                            .font(.system(size: 14)).lineLimit(1)
                             .overlay { if split { HalfHandle(id: tab.id, name: sub + site) { browser.selectedID = tab.id; browser.commandBar = .edit } } }
                     }
                 }
@@ -993,6 +986,7 @@ struct AddressBar: View {
                     browser.commandBar = .edit
                 }
                 if lit {
+                    HoverIcon(symbol: "link", fg: fg, help: L("Copy link")) { copyLink() }
                     HoverIcon(symbol: browser.bookmarked(tab) != nil ? "star-fill" : "star", fg: fg, help: L("Bookmark")) { browser.keeping = keeping ? nil : tab.id }
                         .popover(isPresented: Binding(get: { keeping }, set: { if !$0, keeping { browser.keeping = nil } }), arrowEdge: .bottom) {
                             BookmarkPanel(tab: tab) { browser.keeping = nil }.appScheme()
@@ -1004,22 +998,21 @@ struct AddressBar: View {
             .frame(height: 28)
             .background(fg.opacity(lit ? 0.06 : 0), in: .rect(cornerRadius: 8))
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hoverURL = h } }
-            .padding(.leading, narrow ? (tab.canGoForward ? 94 : 60) : 120)
+            .padding(.leading, trafficLights ? 158 : 94)
             .padding(.trailing, (dev ? 220 : narrow ? 94 : 120) + (split ? CGFloat(PaneTools.count(browser.panes(tab).count, narrow: narrow) - (narrow ? 2 : 1)) * 34 : 0))
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 0) {
                 HStack(spacing: 4) {
                     Button { tab.webView.goBack() } label: { Icon("arrow-left", size: 17) }.accessibilityLabel("Back").modifier(KeyTip(Shortcuts.shared.tip(.back), leading: true))
                         .contextMenu { StepsMenu(tab: tab, back: true) }
                         .disabled(!tab.canGoBack)
-                        .padding(.leading, sidebarRight && !onTop && browser.showSidebar ? 57 : -7) // room for the traffic lights
-                    if !narrow || tab.canGoForward {
-                        Button { tab.webView.goForward() } label: { Icon("arrow-right", size: 17) }.accessibilityLabel("Forward").modifier(KeyTip(Shortcuts.shared.tip(.forward), leading: true))
-                            .contextMenu { StepsMenu(tab: tab, back: false) }
-                            .disabled(!tab.canGoForward)
-                    }
+                        .padding(.leading, trafficLights ? 57 : -7)
+                    Button { tab.webView.goForward() } label: { Icon("arrow-right", size: 17) }.accessibilityLabel("Forward").modifier(KeyTip(Shortcuts.shared.tip(.forward), leading: true))
+                        .contextMenu { StepsMenu(tab: tab, back: false) }
+                        .disabled(!tab.canGoForward)
                     Button { if tab.isLoading { tab.webView.stopLoading() } else { tab.reload() } } label: {
-                        Icon(tab.isLoading ? "x" : "arrow-clockwise", size: 17)
+                        Icon(tab.isLoading ? "x" : "arrow-clockwise", size: tab.isLoading ? 17 : 15) // a whole circle looks larger than an arrow
                     }
                     .accessibilityLabel(tab.isLoading ? "Stop" : "Reload").modifier(KeyTip(tab.isLoading ? "Stop" : Shortcuts.shared.tip(.reload), leading: true))
                     .disabled(tab.isInternal)

@@ -348,11 +348,11 @@ struct PaneBar<Tools: View, Name: View>: View {
         let panes = browser.panes(tab).count, narrow = panes > 1 && width < AddressBar.narrow
         HStack(spacing: 4) {
             HStack(spacing: 4) { tools }.padding(.leading, sidebarRight && !onTop && browser.showSidebar ? 57 : -7)
-            name.lineLimit(1).frame(maxWidth: .infinity).frame(height: 28)
+            name.lineLimit(1).padding(.leading, 9).frame(maxWidth: .infinity, alignment: .leading).frame(height: 28)
                 .overlay { HalfHandle(id: tab.id, name: tab.displayTitle, click: click) }
             HStack(spacing: 4) { PaneTools(tab: tab, fg: .primary, narrow: narrow) }.padding(.trailing, -7)
         }
-        .font(.system(size: 14, weight: .semibold)).foregroundStyle(.primary.opacity(0.85))
+        .font(.system(size: 14)).foregroundStyle(.primary.opacity(0.85))
         .opacity(panes > 1 && browser.selectedID != tab.id ? AddressBar.resting : 1)
         .padding(.horizontal, 14).frame(height: AddressBar.height)
         .background(Color(nsColor: .windowBackgroundColor))
