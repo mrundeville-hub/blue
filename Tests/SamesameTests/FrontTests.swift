@@ -52,6 +52,14 @@ import WebKit
         #expect(!b.store.littleInFront && Little.all.isEmpty)
     }
 
+    /// The bar of a little window has the colour at the top of its page, also when the site names none.
+    @Test func littleBarTakesThePagesColour() async throws {
+        let little = Little(nil, b), w = FrontWindow(little.tab.webView)
+        defer { w.close(); little.window.close() }
+        little.tab.webView.loadHTMLString("<body style='margin:0;background:#fff'><div style='height:200px;background:#087f5b'>", baseURL: URL(string: "https://green-little.example/"))
+        #expect(try await until { (little.tab.themeColor?.greenComponent ?? 0) > 0.4 && little.tab.themeColor!.redComponent < 0.2 })
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SNAP"] != nil)) func littleLook() async throws {
         let (t, _) = try await open("<body style='font:16px sans-serif'><h1>A page</h1><p>Words of a page under the card.</p>"), other = Samesame.Tab(url: nil)
         t.agent = false
