@@ -503,10 +503,7 @@ struct PeekView: View {
         let (color, dark) = AddressBar.paint(tab, scheme)
         let fg = dark ? Color.white : Color.black, name = AddressBar.parts(tab.url)
         return VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                BarButton(icon: "arrow-left", help: L("Back"), fg: fg) { tab.webView.goBack() }.disabled(!tab.canGoBack)
-                BarButton(icon: "arrow-right", help: L("Forward"), fg: fg) { tab.webView.goForward() }.disabled(!tab.canGoForward)
-                BarButton(icon: tab.isLoading ? "x" : "arrow-clockwise", help: tab.isLoading ? L("Stop") : L("Reload"), fg: fg) { if tab.isLoading { tab.webView.stopLoading() } else { tab.reload() } }
+            CardBar(tab: tab) {
                 Text("\(Text(name.0).foregroundStyle(fg.opacity(0.45)))\(Text(name.1).foregroundStyle(fg.opacity(0.92)))")
                     .font(.system(size: 14)).lineLimit(1).padding(.leading, 6)
                 Spacer(minLength: 8)
@@ -514,24 +511,42 @@ struct PeekView: View {
                 BarButton(icon: "square-split-horizontal", help: L("Open in Split View"), fg: fg) { browser.peekBeside() }
                 BarButton(icon: "x", help: L("Close (Esc)"), fg: fg) { browser.closePeek() }
             }
-            .foregroundStyle(fg.opacity(0.85))
-            .padding(.horizontal, 7).frame(height: AddressBar.height)
-            .background(color)
-            .animation(.easeInOut(duration: 0.25), value: tab.themeColor)
-            .overlay(alignment: .bottomLeading) {
-                GeometryReader { g in
-                    fg.opacity(0.1)
-                    if tab.isLoading { Color.accentColor.frame(width: g.size.width * tab.progress, height: 2).offset(y: -1).animation(.linear(duration: 0.2), value: tab.progress) }
-                }
-                .frame(height: 1)
-            }
-            .zIndex(1) // its tooltips hang over the page
             WebViewHost(webView: tab.webView).id(tab.id)
         }
         .background(color)
         .clipShape(.rect(cornerRadius: look.corners))
         .overlay { RoundedRectangle(cornerRadius: look.corners).stroke(fg.opacity(0.12), lineWidth: 0.5) }
         .shadow(color: .black.opacity(0.35), radius: 24, y: 6)
+    }
+}
+
+/// The bar of a page on its own, a peek's or a little window's, in the page's colour: the way back, forward and again, then what is given.
+struct CardBar<Rest: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    let tab: Tab
+    @ViewBuilder let rest: Rest
+
+    var body: some View {
+        let (color, dark) = AddressBar.paint(tab, scheme)
+        let fg = dark ? Color.white : Color.black
+        HStack(spacing: 4) {
+            BarButton(icon: "arrow-left", help: L("Back"), fg: fg) { tab.webView.goBack() }.disabled(!tab.canGoBack)
+            BarButton(icon: "arrow-right", help: L("Forward"), fg: fg) { tab.webView.goForward() }.disabled(!tab.canGoForward)
+            BarButton(icon: tab.isLoading ? "x" : "arrow-clockwise", help: tab.isLoading ? L("Stop") : L("Reload"), fg: fg) { if tab.isLoading { tab.webView.stopLoading() } else { tab.reload() } }
+            rest
+        }
+        .foregroundStyle(fg.opacity(0.85))
+        .padding(.horizontal, 7).frame(height: AddressBar.height)
+        .background(color)
+        .animation(.easeInOut(duration: 0.25), value: tab.themeColor)
+        .overlay(alignment: .bottomLeading) {
+            GeometryReader { g in
+                fg.opacity(0.1)
+                if tab.isLoading { Color.accentColor.frame(width: g.size.width * tab.progress, height: 2).offset(y: -1).animation(.linear(duration: 0.2), value: tab.progress) }
+            }
+            .frame(height: 1)
+        }
+        .zIndex(1) // its tooltips hang over the page
     }
 }
 

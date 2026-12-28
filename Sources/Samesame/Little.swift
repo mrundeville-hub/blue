@@ -83,30 +83,32 @@ struct LittleView: View {
     let close: () -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
+    @Environment(\.colorScheme) private var scheme
 
     /// The site; the whole address while it's being edited.
     private var shown: String { tab.url == nil ? "" : { $0.0 + $0.1 }(AddressBar.parts(tab.url)) }
 
     var body: some View {
+        let (color, dark) = AddressBar.paint(tab, scheme)
+        let fg = dark ? Color.white : Color.black
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            CardBar(tab: tab) {
                 TextField("Search or enter URL", text: $text)
-                    .textFieldStyle(.plain)
+                    .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(fg.opacity(0.92))
                     .focused($focused)
                     .onSubmit { if !text.isEmpty { tab.load(Browser.url(from: text)); focused = false } }
+                    .frame(maxHeight: .infinity)
                     .overlay { if !focused { TitleHandle { focused = true } } }
+                    .padding(.leading, 6)
                 LittleProfile(tab: tab, move: move)
-                HStack(spacing: 6) {
-                    RoundButton(icon: "arrows-out-simple", help: L("Open in Blue"), side: 24) {
-                        browser.add(tab, select: true)
-                        close()
-                    }
-                    .disabled(tab.url == nil)
-                    RoundButton(icon: "x", help: L("Close"), side: 24) { browser.window?.performClose(nil) } // asks about unsaved text
+                BarButton(icon: "arrows-out-simple", help: L("Open in Blue"), fg: fg) {
+                    browser.add(tab, select: true)
+                    close()
                 }
+                .disabled(tab.url == nil)
+                BarButton(icon: "x", help: L("Close"), fg: fg) { browser.window?.performClose(nil) } // asks about unsaved text
             }
-            .padding(.leading, 14).padding(.trailing, 8)
-            .frame(height: 32)
+            .environment(\.colorScheme, dark ? .dark : .light) // the prompt, the profile and the cursor on the page's colour
             WebViewHost(webView: tab.webView)
                 .overlay { if let c = browser.capture { CaptureOverlay(capture: c) } }
                 .overlay(alignment: .topTrailing) { if browser.findOpen { FindBar(tab: tab) } }
@@ -114,10 +116,8 @@ struct LittleView: View {
                     if let toast = browser.toast { Text(toast).padding(.horizontal, 16).padding(.vertical, 8).panel(.capsule).padding(.bottom, 24) }
                 }
                 .background { Color.clear.translationTask(tab.translation) { await Translate.run($0, tab, browser) } }
-                .clipShape(.rect(cornerRadius: 8))
-                .padding([.horizontal, .bottom], 6)
         }
-        .background(.ultraThinMaterial)
+        .background(color)
         .ignoresSafeArea(.container, edges: .top) // the URL row is the title bar
         .onChange(of: browser.commandBar) { if browser.commandBar != nil { browser.commandBar = nil; focused = true } } // ⌘L
         .onAppear { if tab.url == nil { focused = true } }
