@@ -41,7 +41,7 @@ extension Browser {
         guard !tab.isInternal, let host = Self.boostHost(tab.url) else { return }
         if tab.isPrivate { SiteControls.mutedInPrivate[host] = !tab.isSiteMuted } else { SiteControls.toggle(.muted, tab.url) }
         siteVersion += 1
-        for t in tabs + store.windows.compactMap(\.peek) + Little.all.map(\.tab) { t.applyMute() }
+        for t in tabs + store.peeks.values + Little.all.map(\.tab) { t.applyMute() }
         show(tab.isSiteMuted ? L("\(host) is muted") : L("\(host) is no longer muted"))
     }
 }

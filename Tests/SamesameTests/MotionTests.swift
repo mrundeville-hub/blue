@@ -56,7 +56,8 @@ private final class Resting: NSWindow {
         #expect(try await until { peek.webView.window === w })
         #expect(try await until { (peek.themeColor?.greenComponent ?? 0) > 0.4 && peek.themeColor!.redComponent < 0.2 }) // the bar it grows has the page's colour already
         try await Task.sleep(for: .milliseconds(400))
-        let small = peek.webView.bounds.size, button = NSPoint(x: 1000 - 41, y: 640 - 99)
+        let small = peek.webView.bounds.size, card = PeekView.card(in: b.contentFrame.size).offsetBy(dx: b.contentFrame.minX, dy: b.contentFrame.minY)
+        let button = NSPoint(x: card.maxX - 7 - 34 * 2 - 15, y: 640 - card.minY - 20)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { w.sendEvent(event(type, w, button)) }
         if on {
             try await Task.sleep(for: .milliseconds(80))
@@ -67,6 +68,41 @@ private final class Resting: NSWindow {
         try await Task.sleep(for: .milliseconds(200))
         #expect(peek.webView.window === w && peek.webView.bounds.width == b.contentFrame.width)
         if on { #expect(peek.webView.bounds.size == grown) }
+    }
+
+    /// The card belongs to its tab: it lies over the page and not the sidebar, waits while another tab is on screen, and goes with its own.
+    @Test func peekStaysWithItsTab() async throws {
+        let (w, _, t) = try await shown()
+        defer { b.window = nil; w.close() }
+        let peek = Samesame.Tab(url: nil), other = Samesame.Tab(url: nil)
+        b.openPeek(peek)
+        #expect(try await until { peek.webView.window === w })
+        try await Task.sleep(for: .milliseconds(400))
+        let place = peek.webView.convert(peek.webView.bounds, to: nil)
+        #expect(place.minX > b.contentFrame.minX + 50 && place.maxX < b.contentFrame.maxX - 50 && place.minY < 20)
+        b.add(other, select: true)
+        #expect(b.peek == nil && b.store.peeks[t.id] === peek)
+        #expect(try await until { peek.webView.window == nil })
+        b.selectedID = t.id
+        #expect(b.peek === peek)
+        #expect(try await until { peek.webView.window === w })
+        b.closeTabOrWindow() // ⌘W: what is in front
+        #expect(b.peek == nil && b.tabs.contains { $0 === t })
+        b.openPeek(peek)
+        b.shut(t)
+        #expect(b.store.peeks.isEmpty)
+    }
+
+    /// "Open in Split View": the page goes on beside the one it was opened from.
+    @Test func peekOpensBeside() async throws {
+        let (w, _, t) = try await shown(CGSize(width: 1200, height: 640))
+        defer { b.window = nil; w.close() }
+        let peek = Samesame.Tab(url: nil)
+        b.openPeek(peek)
+        #expect(try await until { peek.webView.window === w })
+        b.peekBeside()
+        #expect(b.peek == nil && b.panes(t).map(\.id) == [t.id, peek.id] && b.selectedID == peek.id)
+        #expect(try await until { peek.webView.window === w && t.webView.window === w })
     }
 
     /// A tab pressed in the sidebar has its page's picture ready for a drag; let go, it keeps nothing.

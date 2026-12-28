@@ -96,6 +96,7 @@ private struct TopTab: View {
                     Title(tab.displayTitle).concealed(browser.hides(tab))
                 }
                 Spacer(minLength: 0)
+                PeekMark(row: row)
                 ForEach(row) { RecordingMark(tab: $0, size: 13) }
                 if !tab.isRecording, tab.isPlaying || tab.pausedByUs {
                     Button { tab.toggleMedia() } label: { Icon(tab.isPlaying ? "speaker-high-fill" : "speaker-slash", size: 13) }

@@ -237,6 +237,7 @@ struct BrowserView: View {
                     // every frame (⌘S took 0.6 s and 20 relayouts; without animation 40 ms and one).
                     if docked && !sidebarRight { sidebar }
                     Content()
+                        .overlay { if let peek = browser.peek { PeekView(tab: peek).id(peek.id) } }
                         .frame(minWidth: 0, maxWidth: .infinity) // squeezes instead of pushing the sidebar off-screen
                         .padding(margin)
                         .padding(sidebarRight ? .trailing : .leading, docked ? -margin : 0)
@@ -277,12 +278,6 @@ struct BrowserView: View {
                 }
             }
         }
-        .overlay {
-            if let peek = browser.peek {
-                PeekView(tab: peek).transition(.scale(scale: 0.95).combined(with: .opacity))
-            }
-        }
-        .animation(.snappy, value: browser.peek?.id)
         .overlayPreferenceValue(DownloadsSpot.self) { FlightLayer(spot: $0) }
         .overlay { Color.black.opacity(browser.store.littleInFront ? 0.25 : 0).allowsHitTesting(false) } // behind a little window
         .animation(.easeOut(duration: 0.15), value: browser.store.littleInFront)
@@ -463,47 +458,80 @@ struct Pane: View {
     }
 }
 
-/// Peek: a link opened in a floating card over the current page.
+/// Peek: a link opened in a card over its page. The sidebar stays as it is; another tab leaves the card waiting on this one.
 struct PeekView: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
     let tab: Tab
-    @State private var card = CGRect.zero
     /// It is on its way to being a tab.
     @State private var grows = false
+    private let look = Look()
+
+    /// A tenth of the page is left on each side, and nearly nothing above and below.
+    static func card(in size: CGSize) -> CGRect { CGRect(origin: .zero, size: size).insetBy(dx: (size.width * 0.1).rounded(), dy: 6) }
 
     private func expand() {
-        if browser.grows(from: card) { grows = true } else { browser.expandPeek() }
+        if browser.growsPeeks { grows = true } else { browser.expandPeek() }
     }
 
     /// The tab is already where it belongs: the card goes at once.
     private func arrive() {
         guard browser.peek === tab else { return grows = false } // another page came into the card meanwhile
-        var at = Transaction()
-        at.disablesAnimations = true
-        withTransaction(at) { browser.expandPeek() }
+        browser.expandPeek()
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(grows ? 0 : 0.25).animation(.snappy(duration: 0.3), value: grows).onTapGesture { if !grows { browser.closePeek() } }
-            if grows { GrowingPane(tab: tab, from: card, to: browser.contentFrame, done: arrive) } else { VStack(spacing: 0) {
-                Text(tab.url?.host() ?? "").font(.callout).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 12).frame(height: 30)
-                WebViewHost(webView: tab.webView)
-                    .clipShape(.rect(cornerRadius: 8))
-                    .padding([.horizontal, .bottom], 6)
-            }
-            .background(.regularMaterial, in: .rect(cornerRadius: 14))
-            .shadow(color: .black.opacity(0.3), radius: 30)
-            .overlay(alignment: .topTrailing) { // beside the card
-                VStack(spacing: 8) {
-                    RoundButton(icon: "x", help: L("Close (Esc)")) { browser.closePeek() }
-                    RoundButton(icon: "arrows-out-simple", help: L("Open as Tab")) { expand() }
+        Group { // the shade only fades, the card comes up too
+            Color.black.opacity(grows ? 0 : 0.45).animation(.snappy(duration: 0.3), value: grows)
+                .clipShape(.rect(cornerRadius: look.corners))
+                .onTapGesture { if !grows { browser.closePeek() } }
+                .transition(.opacity)
+            if grows {
+                let size = browser.contentFrame.size
+                GrowingPane(tab: tab, from: Self.card(in: size), to: CGRect(origin: .zero, size: size), done: arrive)
+            } else {
+                GeometryReader { g in
+                    let r = Self.card(in: g.size)
+                    page.frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY)
                 }
-                .offset(x: 46)
+                .transition(.scale(scale: 0.96).combined(with: .opacity))
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { card = $0 }
-            .padding(.horizontal, 70).padding(.vertical, 40) }
         }
+    }
+
+    private var page: some View {
+        let (color, dark) = AddressBar.paint(tab, scheme)
+        let fg = dark ? Color.white : Color.black, name = AddressBar.parts(tab.url)
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                BarButton(icon: "arrow-left", help: L("Back"), fg: fg) { tab.webView.goBack() }.disabled(!tab.canGoBack)
+                BarButton(icon: "arrow-right", help: L("Forward"), fg: fg) { tab.webView.goForward() }.disabled(!tab.canGoForward)
+                BarButton(icon: tab.isLoading ? "x" : "arrow-clockwise", help: tab.isLoading ? L("Stop") : L("Reload"), fg: fg) { if tab.isLoading { tab.webView.stopLoading() } else { tab.reload() } }
+                Text("\(Text(name.0).foregroundStyle(fg.opacity(0.45)))\(Text(name.1).foregroundStyle(fg.opacity(0.92)))")
+                    .font(.system(size: 14)).lineLimit(1).padding(.leading, 6)
+                Spacer(minLength: 8)
+                BarButton(icon: "arrows-out-simple", help: L("Open as Tab"), fg: fg) { expand() }
+                BarButton(icon: "square-split-horizontal", help: L("Open in Split View"), fg: fg) { browser.peekBeside() }
+                BarButton(icon: "x", help: L("Close (Esc)"), fg: fg) { browser.closePeek() }
+            }
+            .foregroundStyle(fg.opacity(0.85))
+            .padding(.horizontal, 7).frame(height: AddressBar.height)
+            .background(color)
+            .animation(.easeInOut(duration: 0.25), value: tab.themeColor)
+            .overlay(alignment: .bottomLeading) {
+                GeometryReader { g in
+                    fg.opacity(0.1)
+                    if tab.isLoading { Color.accentColor.frame(width: g.size.width * tab.progress, height: 2).offset(y: -1).animation(.linear(duration: 0.2), value: tab.progress) }
+                }
+                .frame(height: 1)
+            }
+            .zIndex(1) // its tooltips hang over the page
+            WebViewHost(webView: tab.webView).id(tab.id)
+        }
+        .background(color)
+        .clipShape(.rect(cornerRadius: look.corners))
+        .overlay { RoundedRectangle(cornerRadius: look.corners).stroke(fg.opacity(0.12), lineWidth: 0.5) }
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 6)
     }
 }
 

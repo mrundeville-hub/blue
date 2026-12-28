@@ -14,6 +14,8 @@ final class Store {
     /// How the files in it were read.
     @ObservationIgnored var files: [String: Kept.State] = [:]
     var splits: [Split] = []
+    /// The page in the card over a tab (PeekView): it waits there while another tab is on screen.
+    var peeks: [Tab.ID: Tab] = [:] { didSet { lookWhoShares() } }
     /// Conversations in tabs of their own (samesame://chat/…).
     var paneChats: [UUID: ChatSession] = [:]
     @ObservationIgnored var notes: [UUID: Note] = [:]
@@ -171,6 +173,7 @@ extension Browser {
     /// ⌘W: the page; an extra window with nothing on screen goes itself.
     func closeTabOrWindow() {
         if !marked.isEmpty { return closeMarked(remove: false) }
+        if peek != nil { return closePeek() }
         if let selected { close(selected) } else if leaveStartPage() { return }
         if !isMain, selected == nil, commandBar == nil { window?.close() }
     }

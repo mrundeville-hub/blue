@@ -18,7 +18,7 @@ extension Browser {
 extension Store {
     /// After a page began or ended it, and after tabs went: one that is closed says nothing any more.
     func lookWhoShares() {
-        let now = (tabs + windows.compactMap(\.peek) + Little.all.map(\.tab)).contains(where: \.sharesScreen)
+        let now = (tabs + peeks.values + Little.all.map(\.tab)).contains(where: \.sharesScreen)
         if now != sharesScreen { sharesScreen = now }
     }
 }

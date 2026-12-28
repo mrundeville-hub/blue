@@ -865,6 +865,7 @@ final class Browser {
             }
             if let selected {
                 bringBack(selected)
+                peek?.browser = self
                 for t in shown(selected) { t.browser = self; if !Quiet.on { t.loadIfNeeded() } }
             }
             archiveStale()
@@ -906,7 +907,8 @@ final class Browser {
     var dropBeside: Landing?
     var toast: String?
     @ObservationIgnored private var toastEnds: Task<Void, Never>?
-    var peek: Tab? { didSet { store.lookWhoShares() } }
+    /// The card over the page on screen.
+    var peek: Tab? { get { selectedID.flatMap { store.peeks[$0] } } set { if let selectedID { store.peeks[selectedID] = newValue } } }
     /// Where the next command-bar tab goes: set when the bar opens (⌘T inherits the current tab's).
     @ObservationIgnored var newTabProfile: Profile.ID?
     var newTabPrivate = false
@@ -1154,13 +1156,26 @@ final class Browser {
     }
 
     func openPeek(_ tab: Tab) {
+        guard selectedID != nil else { return add(tab, select: true) }
         tab.browser = self
-        peek = tab
+        withAnimation(.snappy) { peek = tab }
     }
 
     func closePeek() {
         peek?.silence()
+        withAnimation(.snappy) { peek = nil }
+    }
+
+    /// "Open in Split View": the card stands beside the page it was over.
+    func peekBeside() {
+        guard let tab = peek, let under = selected else { return }
+        guard panes(under).count < Split.most else { return show(L("Split View holds three at most")) }
+        guard hasRoom(under) else { return show(L("Window is too narrow for Split View")) }
         peek = nil
+        add(tab, select: false)
+        put(tab, beside: under)
+        selectedID = tab.id
+        store.lookWhoShares()
     }
 
     func expandPeek() {
@@ -1220,6 +1235,7 @@ final class Browser {
         if ReadAloud.shared.tab === tab { ReadAloud.shared.stop() }
         let after = store.windows.filter { $0.selectedID == tab.id }.map { ($0, $0.next(after: tab)?.id) }
         detach(tab)
+        store.peeks.removeValue(forKey: tab.id)?.silence()
         if extensionsOn { Extensions.shared.closed(tab) }
         if tab.kind == .today || remove {
             if let url = tab.url, !tab.isPrivate { closed.append((url, tab.title, tab.profile, group)) }
@@ -1563,6 +1579,7 @@ final class Browser {
         archive.insert(contentsOf: entries, at: 0)
         archive = Array(archive.prefix(Self.archiveLimit))
         list.forEach { liftNested(from: $0); $0.silence() }
+        for id in ids { store.peeks.removeValue(forKey: id)?.silence() }
         tabs.removeAll { ids.contains($0.id) }
         list.forEach(leftInside)
         write(archive, to: "archive.json")

@@ -258,6 +258,7 @@ private struct Row: View {
                     .tip(browser.hides(partner) ? L("Split View") : L("Split View with \(partner.displayTitle)"))
             }
             Spacer(minLength: 0)
+            PeekMark(row: row).padding(.trailing, hover || row.count > 1 ? 0 : -8) // the buttons' place is empty
             ForEach(row.count > 1 ? row : [tab]) { RecordingMark(tab: $0) }
             if row.count == 1 { HStack(spacing: 0) { buttons(split: partner != nil) }.onHover { onButtons = $0 }.buttonStyle(Lit(side: 22, inRow: true)).padding(.trailing, -5) }
         }
@@ -304,6 +305,17 @@ private struct Row: View {
             }
             Button { browser.closeRow(tab) } label: { Icon("x", size: 14) }
                 .tip(browser.row(tab).count > 1 ? L("Close Split View") : L("Close tab"))
+        }
+    }
+}
+
+/// The page in the card over this tab.
+struct PeekMark: View {
+    @Environment(Browser.self) private var browser
+    let row: [Tab]
+    var body: some View {
+        ForEach(row.compactMap { browser.store.peeks[$0.id] }) {
+            Favicon(tab: $0, size: 13).frame(width: 20, height: 20).background(.primary.opacity(0.1), in: .rect(cornerRadius: 6)).accessibilityHidden(true)
         }
     }
 }

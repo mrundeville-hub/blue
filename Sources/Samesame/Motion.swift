@@ -75,7 +75,7 @@ struct FlyingFile: View {
 
 extension Browser {
     /// Whether "Open as Tab" shows the card on its way.
-    func grows(from card: CGRect) -> Bool { moves && !card.isEmpty && !contentFrame.isEmpty }
+    var growsPeeks: Bool { moves && !contentFrame.isEmpty }
 }
 
 /// The tab's pane as it will stand, seen through the card while that grows to its place. The page is laid out once, at the start.
