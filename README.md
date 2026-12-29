@@ -24,7 +24,7 @@ Drop one tab on another, or ⌥-click a link: read on the left, write on the rig
 
 ## Agents ask first
 
-Let Claude Code, Codex or another agent do the clicking. It works in tabs of its own and asks before it acts on a site. Banks and the like are closed to it from the start, and it can never pay. Afterwards the journal shows what it did.
+Let Claude Code, Codex or another agent do the clicking. It works in tabs of its own, and asks before it uses one of yours, sends or deletes anything. Banks and the like are closed to it from the start, and it can never pay. Afterwards the journal shows what it did.
 
 Liked how it went? Blue can repeat the run without the agent, by hand or on a schedule.
 

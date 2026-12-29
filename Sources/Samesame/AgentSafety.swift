@@ -10,14 +10,15 @@ import WebKit
 // - passwords, codes and card numbers leave the page as dots (`veil` in the page library, `hidingSecrets` for pictures);
 // - a page with a wallet's recovery phrase or a private key is closed to it (`refuseKeys`);
 // - paying, ordering and subscribing are refused, whatever the settings and without a question: they are the user's own (`refusePaying`);
-// - files of the user's go to a page only after a yes to each call, and private ones never (AgentFiles.swift);
-// - sending and deleting is judged by what a control does, not only by its label, and asked every time;
+// - files of the user's go to a page only after a yes, for the call or for the site, and private ones never (AgentFiles.swift);
+// - sending and deleting is judged by what a control does, not only by its label, and asked until the user says "always" on that site;
 // - an agent Blue starts runs in a macOS sandbox without the user's files, keys or other apps.
 
 extension Agent {
     /// What to ask the user. `always`: the answer may be kept for the site. `detail`: the whole script or CSS.
+    /// `works`: a yes lets it work in this tab of the user's until the task is over.
     /// `kind`: use, submit, send, delete, script, upload, download or carry; answers are kept for a site and a kind.
-    struct Question { let what: String, host: String, always: Bool, detail: String?; var kind = "use" }
+    struct Question { let what: String, host: String, always: Bool, detail: String?; var kind = "use", works = false }
 
     static let reads: Set = ["snapshot", "text", "screenshot", "wait", "hover", "scroll"], moves: Set = ["navigate", "back", "close"]
     static let acts: Set = ["click", "type", "fill", "press", "dialog", "eval", "boost", "upload", "download", "save", "drag"]
@@ -80,7 +81,10 @@ extension Agent {
     }
 
     /// The user's tab, open to this chat until it goes to another site.
-    static func lend(_ t: Tab, to session: String) { t.lent[session] = t.noteID.map { "note \($0)" } ?? place(t) }
+    static func lend(_ t: Tab, to session: String, works: Bool = false) {
+        t.lent[session] = t.noteID.map { "note \($0)" } ?? place(t)
+        if works { t.works[session] = place(t) }
+    }
 
     /// The tab's address without what may be a key to it.
     static func shortAddress(_ t: Tab) -> String {
@@ -234,6 +238,7 @@ func isPublicSuffix(_ name: String) -> Bool? {
 
 /// An agent asks before it acts: who, where, what, and for a script all of it.
 struct ApprovalCard: View {
+    @Environment(Browser.self) private var browser
     let approval: ChatSession.Approval
     @State private var never = false // ⌥ held
 
@@ -241,6 +246,16 @@ struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(approval.program ? "Let \(approval.agent) use Blue?" : approval.host.isEmpty ? "\(approval.agent) wants to use Blue" : "\(approval.agent) wants to act on \(approval.host)").font(.callout.weight(.semibold))
             Label { Text(approval.text).lineLimit(approval.program ? nil : 3).fixedSize(horizontal: false, vertical: true) } icon: { AgentMark() }.font(.callout)
+            // The card stands over whatever page the user is on: which one it is about has to be said.
+            if let tab = approval.tab, browser.tabs.contains(where: { $0 === tab }) {
+                HStack(spacing: 8) {
+                    Favicon(tab: tab)
+                    Text(tab.agent ? "In its own tab “\(tab.displayTitle)”, not in yours" : "In your tab “\(tab.displayTitle)”").lineLimit(1).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if !browser.isShown(tab) { Button("Show") { browser.selectedID = tab.id }.controlSize(.small) }
+                }
+                .font(.system(size: 12))
+            }
             if let code = approval.detail {
                 // All of it: a yes to something cut short is a yes to anything.
                 ScrollView { Text(code).font(.system(size: 11).monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(8) }

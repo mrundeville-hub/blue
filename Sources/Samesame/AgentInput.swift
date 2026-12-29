@@ -227,7 +227,7 @@ extension Agent {
             guard let f = await frames(t).first(where: { $0.tag == tag }) else { throw AgentError("\(target) is no longer on the page; take a snapshot") }
             return (f, target)
         }
-        let anything = anything && (t.agent || t.lent[session] == place(t) || mode == .rarely) // what a tab of the user's says is told after a yes
+        let anything = anything && (t.lent[session] == place(t) || mayWork(t)) // what a tab of the user's says is told after a yes
         // Pages go on building themselves after they become readable: a control that isn't there yet
         // (or a field that is still only its button) gets a moment.
         let deadline = Date.now + 2.5

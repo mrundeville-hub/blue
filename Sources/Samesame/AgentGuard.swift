@@ -92,17 +92,12 @@ struct Peer: Sendable, Equatable {
 extension Agent {
     // MARK: What it carries
 
-    /// Sites with something of the user's that a conversation has read, and where it may take it.
-    struct Carried {
-        var from: Set<String> = [], to: Set<String> = []
-        /// Those of `from` with letters, papers and money: after them even clicks on a strange site are asked.
-        var deep: Set<String> = []
-        mutating func add(_ o: Carried) { from.formUnion(o.from); deep.formUnion(o.deep) }
-    }
+    /// Private sites a conversation has read, and where it may take what it knows from there.
+    struct Carried { var from: Set<String> = [], to: Set<String> = [] }
     static var carried: [String: Carried] = [:]
 
-    /// Mail, papers, chats and money, whatever the page looks like.
-    private static let personal = #"(^|\.)(x|twitter|chatgpt|claude|perplexity|fastmail|hey|tuta|zoom|jira|dropbox|box|vk|ok|avito|kaspi|egov)\.|(^|\.)(outlook|office|office365|sharepoint|teams|onedrive|live|mail|e|inbox|webmail|calendar|docs|drive|contacts|photos|messages|account|accounts|my|lk|online|dashboard|admin)\.|bank|(^|\.)(slack|notion|linear|discord|telegram|whatsapp|messenger|facebook|instagram|linkedin|icloud|dropbox|figma|paypal|wise|revolut|stripe|gosuslugi|egov|airtable|trello|asana|atlassian|proton)\."#
+    /// Mail, papers, chats and money. Being signed in somewhere isn't enough: asked about every such site, the user stops reading the question.
+    private static let personal = #"(^|\.)(x|twitter|chatgpt|claude|perplexity|fastmail|hey|tuta|zoom|jira|dropbox|box|vk|ok|avito|kaspi|egov)\.|(^|\.)(outlook|office|office365|sharepoint|teams|onedrive|live|mail|e|inbox|webmail|calendar|docs|drive|contacts|photos|messages|account|accounts|my|lk|online|dashboard|admin)\.|bank|(^|\.)(slack|notion|linear|discord|telegram|whatsapp|messenger|facebook|instagram|linkedin|icloud|dropbox|figma|paypal|wise|revolut|stripe|gosuslugi|egov|airtable|trello|asana|atlassian|proton|evernote|coda|granola|miro|basecamp|clickup|intercom|hubspot|salesforce|zendesk)\."#
 
     /// Things on this Mac or its network.
     static func isLocal(_ host: String) -> Bool {
@@ -116,14 +111,10 @@ extension Agent {
     /// After a call that showed the agent a page.
     static func noteRead(_ tool: String, _ t: Tab) async {
         guard !["tabs", "close", "task", "session_list", "session_stop", "run"].contains(tool), let host = t.url?.host() else { return }
-        let site = registrable(host)
-        if carried[session]?.deep.contains(site) == true || t.agent && isHarmless(host, t.url) { return }
-        let kept = browser?.tabs.contains { !$0.agent && $0.kind != .today && $0.url?.host().map(registrable) == site } == true // a favorite or a pinned tab
-        if !t.agent || isLocal(host) || host.range(of: personal, options: [.regularExpression, .caseInsensitive]) != nil {
-            carried[session, default: .init()].deep.insert(site)
-            carried[session, default: .init()].from.insert(site)
-        } else if carried[session]?.from.contains(site) == true { return } else if kept { carried[session, default: .init()].from.insert(site) }
-        else if (try? await page(t, "return signedIn()")) as? Bool == true { carried[session, default: .init()].from.insert(site) }
+        // Pages of the network at home or at work are papers too; this Mac's own are what the user is building.
+        let inside = isLocal(host) && host.range(of: #"^(localhost|127\.|0\.|\[::1\])|\.localhost$"#, options: .regularExpression) == nil
+        guard inside || host.range(of: personal, options: [.regularExpression, .caseInsensitive]) != nil, !(t.agent && isHarmless(host, t.url)) else { return }
+        carried[session, default: .init()].from.insert(registrable(host))
     }
 
     /// Only a search there: the same sites also have redirects, and pages anyone can put up (script.google.com).
@@ -135,17 +126,17 @@ extension Agent {
             && url.query(percentEncoded: false)?.contains(/(^|&)q=\s*[!\\]/) != true // a DuckDuckGo bang goes on elsewhere
     }
 
-    /// A site the user goes to by themselves. Its own pages may still show strangers' words, so what is typed there is asked all the same.
-    private static func isVisited(_ site: String) -> Bool {
-        guard let browser else { return false }
-        return browser.tabs.contains { !$0.agent && !$0.isPrivate && $0.url?.host().map(registrable) == site } || browser.bookmarks.contains { $0.url.host().map(registrable) == site }
+    /// An address with no room for a message: "bbc.com/news", "en.wikipedia.org/wiki/Coffee".
+    /// ponytail: a word or two could still go out this way; asking about each such page taught the user to say yes unread.
+    static func isPlain(_ url: URL) -> Bool {
+        guard url.query == nil, url.fragment == nil, url.user == nil, url.port == nil, let host = url.host() else { return false }
+        let more = host.dropLast(registrable(host).count) + url.path(percentEncoded: true)
+        return more.count <= 40 && !more.contains { $0.isNumber || $0 == "%" }
     }
 
     /// An address the agent didn't make up can't have been made to carry something: one from a page of another site, or the user's own words.
     /// The site's own links don't count: a page can list one for every letter.
     private static func isGiven(_ url: URL) async -> Bool {
-        let bare = url.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? ""
-        if bare == registrable(bare), url.path.count < 2, url.query == nil, url.fragment == nil, url.user == nil { return true }
         guard let browser else { return false }
         let s = url.absoluteString, chat = (browser.tasks + browser.store.chats).first { $0.id.uuidString == session && $0.givenBy == nil }
         if chat?.items.contains(where: { $0.role == .user && $0.text.contains(s.replacing(/^https?:\/\//, with: "")) }) == true { return true }
@@ -160,7 +151,7 @@ extension Agent {
     static func carries(_ tool: String, _ args: [String: Any]) async throws -> (Question, to: String)? {
         guard let c = carried[session], !c.from.isEmpty else { return nil }
         let to: String, what: String
-        var payload: String
+        let payload: String
         switch tool {
         case "open", "navigate":
             let url = try webURL(args["url"] as? String ?? "")
@@ -172,18 +163,17 @@ extension Agent {
         case "dialog":
             let t = try target(args)
             (to, payload, what) = (registrable(place(t)), args["text"] as? String ?? "", L("answer the page in tab \(t.num)"))
-        case "click", "press", "hover", "download", "scroll", "drag": // letter by letter, or a link for each: slow, but it adds up
-            let t = try target(args)
-            (to, payload, what) = (registrable(place(t)), tool == "scroll" ? "down" : args[tool == "press" ? "key" : tool == "drag" ? "from" : "ref"] as? String ?? "", L("work on this page in tab \(t.num)"))
+        case "press" where (args["key"] as? String)?.count == 1: // typed letter by letter
+            (to, payload, what) = (registrable(place(try target(args))), args["key"] as? String ?? "", L("type this into tab \(try target(args).num)"))
         default: return nil
         }
-        let opens = tool == "open" || tool == "navigate", types = tool == "type" || tool == "fill" || tool == "dialog"
-        let from = (opens || types ? c.from : c.deep).subtracting([to]).sorted()
-        guard !from.isEmpty, !to.isEmpty, !payload.isEmpty, !c.to.contains(to), types || !isVisited(to) else { return nil }
-        if opens { if let url = URL(string: payload), isHarmless(url.host() ?? "", url) { return nil } } else if isHarmless(try place(target(args))) { return nil }
-        if opens, let url = URL(string: payload), await isGiven(url) { return nil }
-        if !opens, !types { payload = "" }
-        return (Question(what: L("\(what). It has read \(from.prefix(3).joined(separator: ", ")), and could be passing something of yours on. A yes is for this site until the conversation ends"), host: to, always: false, detail: payload.isEmpty ? nil : payload, kind: "carry"), to)
+        let from = c.from.subtracting([to]).sorted()
+        guard !from.isEmpty, !to.isEmpty, !payload.isEmpty, !c.to.contains(to) else { return nil }
+        if tool == "open" || tool == "navigate" {
+            if let url = URL(string: payload), isPlain(url) || isHarmless(url.host() ?? "", url) { return nil }
+            if let url = URL(string: payload), await isGiven(url) { return nil }
+        } else if isHarmless(try place(target(args))) { return nil }
+        return (Question(what: L("\(what). It has read \(from.prefix(3).joined(separator: ", ")), and could be passing something of yours on. A yes is for this site until the conversation ends"), host: to, always: false, detail: payload, kind: "carry"), to)
     }
 }
 
@@ -212,7 +202,7 @@ struct AgentsSettings: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(modeText)
-                    Text("Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, giving a site a file of yours, signing in, and taking what it read on a site of yours to another site. Never shown to it: private tabs, passwords, one-time codes, card numbers, and pages with a wallet’s recovery phrase or a private key. Never given to a site: keys, hidden files and what is in Library.")
+                    Text("Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, giving a site a file of yours, signing in, and typing on another site after it has read your mail, papers or chats. For sending and for files you can say Always on a site. Never shown to it: private tabs, passwords, one-time codes, card numbers, and pages with a wallet’s recovery phrase or a private key. Never given to a site: keys, hidden files and what is in Library.")
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -279,7 +269,7 @@ struct AgentsSettings: View {
     private var modeText: String {
         switch mode {
         case .ask: L("Every click and every word typed is asked, in the agent's own tabs too.")
-        case .auto: L("Its own tabs are its own. Your tabs, and sending, submitting or deleting anything, are asked.")
+        case .auto: L("Its own tabs are its own. A tab of yours is asked about once for a task; sending, submitting and deleting, until you say Always on that site.")
         case .rarely: L("It reads your tabs and works in them freely. Sending, submitting or deleting anything is still asked.")
         }
     }

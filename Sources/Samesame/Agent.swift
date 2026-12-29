@@ -140,8 +140,8 @@ enum Agent {
         guard !chat.running else { throw AgentError("session \(chat.key) is still running") }
         chat.givenBy = Self.session
         // What the caller has read, its task may carry; and the answer brings back what the task has read.
-        if let c = carried[Self.session] { carried[chat.id.uuidString, default: .init()].add(c) }
-        defer { if let c = carried[chat.id.uuidString], !c.from.isEmpty { carried[Self.session, default: .init()].add(c) } }
+        if let c = carried[Self.session] { carried[chat.id.uuidString, default: .init()].from.formUnion(c.from) }
+        defer { if let c = carried[chat.id.uuidString], !c.from.isEmpty { carried[Self.session, default: .init()].from.formUnion(c.from) } }
         browser.addTask(chat)
         progress("session \(chat.key)")
         let start = chat.items.count
@@ -182,22 +182,27 @@ enum Agent {
     }
 
     /// What an agent must ask the user before doing (nil = go ahead). In its own tabs it acts freely except
-    /// send/delete-like actions and submits, asked every time; in the user's tabs reading is asked once
-    /// per site and every change; scripts are always asked.
+    /// send/delete-like actions and submits; a tab of the user's is asked about once, for the task, and then
+    /// it is the same there; scripts are always asked.
     static func approvalNeeded(_ tool: String, _ args: [String: Any]) async throws -> Question? {
         guard acts.contains(tool) || moves.contains(tool) || reads.contains(tool), tool != "upload" else { return nil } // it asks by itself, every time
         // What a download does to the page is a click, or only a look at what the tab shows; the file itself is asked about when it comes.
         if tool == "save" { return try await approvalNeeded("text", args) } // the file is asked about when it is there
         if tool == "download" { return try await approvalNeeded((args["ref"] as? String ?? "").isEmpty ? "text" : "click", args) }
         let t = try target(args), host = place(t)
-        if reads.contains(tool) { return t.agent || t.lent[session] == host || mode == .rarely ? nil : Question(what: L("read your tab “\(String(t.displayTitle.prefix(60)))”"), host: host, always: true, detail: nil) }
+        let title = String(t.displayTitle.prefix(60))
+        if reads.contains(tool) {
+            if t.lent[session] == host || mayWork(t) { return nil }
+            return mode == .auto && level(of: program) != .look ? work(in: t) : Question(what: L("read your tab “\(title)”"), host: host, always: true, detail: nil)
+        }
         if moves.contains(tool) {
-            let title = String(t.displayTitle.prefix(60)), what = switch tool {
+            if t.agent || tool != "close" && mayWork(t) || mode == .rarely { return nil }
+            let what = switch tool {
             case "navigate": L("open \(String((args["url"] as? String ?? "").prefix(80))) in your tab “\(title)”")
             case "back": L("go back in your tab “\(title)”")
             default: L("close your tab “\(title)”")
             }
-            return t.agent || mode == .rarely ? nil : Question(what: what, host: host, always: true, detail: nil)
+            return tool != "close" && mode == .auto && level(of: program) != .look ? work(in: t, first: what) : Question(what: what, host: host, always: true, detail: nil)
         }
         if tool == "drag" { return try await dragNeeds(t, args) }
         let ref = args["ref"] as? String ?? "", key = tool == "press" ? (args["key"] as? String ?? "").lowercased() : ""
@@ -257,19 +262,36 @@ enum Agent {
             }, kind: "access")
         }
         let kind = detail != nil ? "script" : !risky ? "use" : blind ? "drawing" : tool == "click" && label.isEmpty ? "unknown" : pastes ? "paste" : kind(of: words, submits: submits)
-        switch mode {
-        case .ask: break
-        case .auto: if t.agent, !risky { return nil }
-        case .rarely: if !risky { return nil }
-        }
+        if !risky, mode != .ask, mayWork(t) { return nil }
         // All of what is about to go: the agent may have written it where nobody looked.
         let typed = args["text"] as? String ?? "", shown: String? = switch tool {
         case "type", "dialog": typed.count > 60 || tool == "dialog" && !typed.isEmpty ? typed : nil
         case "fill": try fields(args).sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
         default: ["send", "submit"].contains(kind) && !form.isEmpty ? form : nil
         }
-        return Question(what: detail == nil ? L("\(what) in tab \(t.num)") : what, host: host, always: ["use", "submit", "delete", "drawing"].contains(kind), detail: detail ?? shown, kind: kind)
+        if !risky, mode == .auto { return work(in: t, first: what + (shown.map { "\n" + $0 } ?? "")) }
+        return Question(what: detail == nil ? L("\(what) in tab \(t.num)") : what, host: host, always: ["use", "submit", "send", "delete", "drawing"].contains(kind), detail: detail ?? shown, kind: kind)
     }
+
+    /// Whether this conversation may do here what needs no yes of its own: in its tab, or in one of the user's it was let into.
+    static func mayWork(_ t: Tab) -> Bool { t.agent || mode == .rarely || mode == .auto && t.works[session] == place(t) }
+
+    /// The one question about a tab of the user's.
+    static func work(in t: Tab, first: String? = nil) -> Question {
+        Question(what: L("work in your tab “\(String(t.displayTitle.prefix(60)))” during this task: read, press and type there. Sending and deleting are asked separately"), host: place(t), always: true,
+                 detail: first.map { L("It begins with: \($0)") }, works: true)
+    }
+
+    /// A program outside has the same session for good. After half an hour of nothing it is at another task, without what the last one was let into or had read.
+    static func begin(now: Date = .now) {
+        guard session.hasPrefix("outside ") else { return }
+        if let last = lastCall[session], now.timeIntervalSince(last) > 1800 {
+            carried[session] = nil
+            for t in browser?.tabs ?? [] { (t.lent[session], t.works[session]) = (nil, nil) }
+        }
+        lastCall[session] = now
+    }
+    private static var lastCall: [String: Date] = [:]
 
     /// `fill`'s fields: an object, or the same as JSON text (from the command line).
     static func fields(_ args: [String: Any]) throws -> [String: String] {
@@ -287,6 +309,8 @@ enum Agent {
 
     /// Every agent call goes through here: noted in the journal, whatever becomes of it.
     static func gated(_ tool: String, _ args: [String: Any]) async throws -> (String, Data?) {
+        begin()
+        defer { if session.hasPrefix("outside ") { lastCall[session] = .now } } // a handoff may have taken an hour
         if !pageless.contains(tool) { await wake(args) }
         let tab = pageless.contains(tool) ? nil : try? target(args), step = await Journal.step(tool, args, on: tab), receipt = Receipt(tool, for: step)
         // In the user's own tab too a file that comes of this is asked about.
@@ -350,21 +374,25 @@ enum Agent {
         if let tab, tool != "close" || !tab.agent { try refuseClosed(place(tab), tab) }
         if let tab, acts.contains(tool) { try await refuseKeys(tab) }
         if let (q, to) = try await carries(tool, args), let browser {
-            guard await showing(L("Waiting for your OK"), on: tab, { await browser.askAgent(q.what, host: q.host, always: false, detail: q.detail, kind: q.kind) }) else {
+            guard await showing(L("Waiting for your OK"), on: tab, { await browser.askAgent(q.what, host: q.host, always: false, detail: q.detail, kind: q.kind, tab: tab) }) else {
                 throw AgentError("The user declined to pass anything on to \(to). Go on without it.")
             }
             carried[session]?.to.insert(to)
         }
         if let q = try await approvalNeeded(tool, args), let browser {
-            guard await showing(L("Waiting for your OK"), on: tab, { await browser.askAgent(q.what, host: q.host, always: q.always && (!repeating || q.kind == "use"), detail: q.detail, kind: q.kind) }) else {
+            let yes = await showing(L("Waiting for your OK"), on: tab, { await browser.askAgent(q.what, host: q.host, always: q.always && (!repeating || q.kind == "use"), detail: q.detail, kind: q.kind, tab: tab) })
+            // Several calls at once on one tab of the user's: one question for all.
+            if q.works { for a in browser.agentApprovals where a.session == session && a.tab === tab && a.text == q.what { a.answer(yes ? .once : .deny) } }
+            guard yes else {
                 throw AgentError("The user declined: \(q.what). Ask them what to do instead.")
             }
             // The yes was for this control on this site: a page may have changed either meanwhile.
             let t = try target(args), now = acts.contains(tool) ? try await approvalNeeded(tool, args) : q
-            guard now?.what == q.what, now?.detail == q.detail, place(t) == q.host else { throw AgentError("The page changed while the user was asked. Look at it again.") }
-            if !t.agent { lend(t, to: session) }
+            guard now == nil && q.works || now?.what == q.what && now?.detail == q.detail, place(t) == q.host else { throw AgentError("The page changed while the user was asked. Look at it again.") }
+            if !t.agent { lend(t, to: session, works: q.works) }
             receipt?.expects = ["send", "submit", "delete"].contains(q.kind)
         }
+        let theirs = tab.map { !$0.agent && $0.works[session] == place($0) } == true
         if ["type", "press", "fill", "eval"].contains(tool), let tab { tab.draftsOff = tab.commits }
         if let tab, !reads.contains(tool) { tab.loads.receipt = nil; receipt?.start(on: tab) } // reading leaves the last one open: something may still be on its way
         do {
@@ -373,6 +401,7 @@ enum Agent {
             // `open` made its tab just now; the others work on the one they name.
             if let t = tool == "open" ? browser?.agentTabs.first(where: { out.0.contains("tab \($0.num):") }) : tab {
                 if tool != "close" { try refuseClosed(place(t), t) } // a link or a redirect may have led there
+                if theirs, !reads.contains(tool) { t.works[session] = place(t) } // where its own step led, it goes on
                 if tool != "close", tool != "show" { try await refuseKeys(t) } // whatever was read stays here
                 await noteRead(tool, t)
                 if !repeating, ["open", "navigate", "snapshot", "text", "click"].contains(tool) { return (out.0 + SiteSkills.introduction(t), out.1) }
@@ -402,7 +431,7 @@ enum Agent {
                 if shown.isEmpty { shown = Memory.find(query, in: notes) } // under another subject than it thought
             }
             guard !shown.isEmpty else { return notes.isEmpty ? "nothing noted" : "nothing with those words; there are notes on: \(notes.map(\.subject).joined(separator: "; ").prefix(1500))" }
-            carried[session, default: .init()].add(.init(from: [L("your notes")], deep: [L("your notes")]))
+            carried[session, default: .init()].from.insert(L("your notes"))
             return String(shown.map { "# \($0.subject)\n\($0.text)" }.joined(separator: "\n\n").prefix(20_000))
         }
         let fact = (args["fact"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -437,7 +466,8 @@ enum Agent {
     /// Too common inside a page's text, but as a button's first word they do something others see.
     static let riskyStarts = #"^\W*((create|comment|reply|share|invite|subscribe|join|authorize|grant|anyone with|tweet|repost|follow|upload|save changes|publish|rsvp|apply)\b|(get|start|try|continue|unlock).{0,30}\p{Sc}\s?\d|созда|комментировать|ответить|подели|пригласи|подписаться|присоедини|разрешить|сохранить изменения|kommentieren|antworten|teilen|einladen|abonnieren|comentar|responder|compartir|invitar|commenter|répondre|partager|inviter)"#
 
-    static let riskyWords = #"send|submit|pay|buy|purchase|order|checkout|delete|remove|post|publish|confirm|transfer|sign ?out|отправ|оплат|купи|заказ|удал|опубликова|подтверд|перев[её]сти|выйти"#
+    /// Parts of words that are something else ("payload", "sender", "border") don't count.
+    static let riskyWords = #"send(?!er)|submit|pay(?!load)|buy(?!er)|purchase|(?<!b|rec|sort )order(?!ed|ing)|checkout|delete|remove|post(?!er|pone|code|al)|publish|confirm|transfer|sign ?out|отправ|оплат|купи|заказ|удал|опубликова|подтверд|перев[её]сти|выйти"#
         + #"|\b(reserve|book now|donate|withdraw|approve|merge|revoke|unsubscribe)\b|забронир|оформить|подпис|стереть"#
         + #"|senden|kaufen|bezahlen|löschen|bestellen|enviar|pagar|comprar|eliminar|borrar|publicar|envoyer|payer|acheter|supprimer|publier|commander|invia|acquista|elimina|pubblica|excluir"#
         + #"|送信|支払|購入|削除|投稿|注文|发送|發送|提交|支付|付款|购买|購買|删除|刪除|发布|下单|보내기|결제|구매|삭제|gönder|satın al"#
@@ -458,8 +488,6 @@ enum Agent {
                 let place = t.agent ? " [agent]" : t.kind == .favorite ? " [favorite]" : t.kind == .today ? "" : browser.folders.first { $0.id == t.folder }.map { " [in \(browser.path($0))]" } ?? " [pinned]"
                 return "\(t.num)\(browser.isShown(t) ? "*" : "")\(place) " + (t.noteID != nil ? "[note]" + (t.lent[session] == nil ? "" : " " + t.displayTitle) : "\(t.displayTitle) — \(shortAddress(t))")
             }
-            // Titles name letters and papers: from here on it knows something of the user's.
-            for t in open where !t.agent { if let h = t.url?.host() { carried[session, default: .init()].from.insert(registrable(h)) } }
             return (lines.isEmpty ? "no tabs" : lines.joined(separator: "\n"), nil)
         case "open":
             let t = Tab(url: try webURL(try string("url")), lazy: true)
@@ -481,10 +509,10 @@ enum Agent {
             return (await outcome(t, "went back to", since: before), nil)
         case "show":
             let t = try tab(), own = t.agent
-            if own { lend(t, to: session) } // its own page until now
+            if own { lend(t, to: session, works: true) } // its own page until now, and it may go on there
             t.agent = false
             browser.selectedID = t.id
-            return (own ? summary(t) : "tab \(t.num) is in front", nil)
+            return ("tab \(t.num) is in front" + (own ? ", and you may go on working in it.\n\n" + summary(t) : ""), nil)
         case "close":
             let t = try tab()
             browser.close(t)

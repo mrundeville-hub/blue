@@ -4,7 +4,7 @@ import WebKit
 
 // Files between the user's Mac and a page an agent works on.
 // Down (`download`): through Blue's own downloads, asked like any file an agent's tab gives, and never opened.
-// Up (`upload`): a page can talk an agent into sending out private files, so the user is asked every time, whatever the mode, and sees the files
+// Up (`upload`): a page can talk an agent into sending out private files, so the user is asked, whatever the mode, until they say "always" on that site, and sees the files
 // as Blue found them, not as the agent calls them. What goes is a copy made before the question: a yes is for what was in it then.
 
 /// Copies of the user's files for one page. It may read them much later, when its form goes off, so they stay as long as the tab does.
@@ -119,8 +119,10 @@ extension Agent {
         let what = given.files.count == 1 ? L("give this site a file from your Mac, through \(into) in tab \(t.num)") : L("give this site \(given.files.count) files from your Mac, through \(into) in tab \(t.num)")
         let filled = spot["form"] as? String ?? ""
         let detail = given.about + (host == own ? "" : "\n\n" + L("The site is part of a page of \(own).")) + (filled.isEmpty ? "" : "\n\n" + L("Already filled in there:") + "\n" + filled)
-        for q in [Question(what: what, host: host, always: false, detail: detail, kind: "upload")] + (press.map { $0.kind == "use" ? [] : [$0] } ?? []) {
-            guard await showing(L("Waiting for your OK"), on: t, { await browser.askAgent(q.what, host: q.host, always: false, detail: q.detail, kind: q.kind) }) else {
+        // Pressing the button is part of the yes to the files, unless its words say that it does more than take them.
+        let more = press.flatMap { q in q.kind == "use" || q.kind == "submit" && label.range(of: riskyWords, options: [.regularExpression, .caseInsensitive]) == nil ? nil : q }
+        for q in [Question(what: what, host: host, always: !repeating, detail: detail, kind: "upload")] + [more].compactMap(\.self) {
+            guard await showing(L("Waiting for your OK"), on: t, { await browser.askAgent(q.what, host: q.host, always: q.always && !repeating, detail: q.detail, kind: q.kind, tab: t) }) else {
                 throw AgentError("The user declined: \(q.what). Ask them what to do instead.")
             }
         }
@@ -150,9 +152,6 @@ extension Agent {
             guard gave else { throw AgentError(why.isEmpty ? "“\(label)” didn't ask for a file: give the ref of the file field, or of the area files are dropped on" : why) }
         }
         t.given.append(given)
-        // The site has something of the user's now, and shows it to whoever reads the page.
-        let site = registrable(host)
-        carried[session, default: .init()].add(.init(from: [site], deep: [site]))
         return await outcome(t, "gave \(given.files.map(\.lastPathComponent).joined(separator: ", ")).", since: before, grace: 0.6, in: at.frame)
     }
 
@@ -259,7 +258,7 @@ extension Agent {
             data = png
         }
         let title = t.displayTitle.replacing(/\s*[\/:\\\p{Cc}]+\s*/, with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " .")).prefix(80), name = title.isEmpty ? place(t) : String(title), dir = Prefs.downloadsDir
-        guard await browser.askAgent(L("save the file “\(name + "." + kind)” in \(dir.lastPathComponent)"), host: place(t), kind: "download") else { throw AgentError("The user declined to save the page. Ask them what to do instead.") }
+        guard await browser.askAgent(L("save the file “\(name + "." + kind)” in \(dir.lastPathComponent)"), host: place(t), kind: "download", tab: t) else { throw AgentError("The user declined to save the page. Ask them what to do instead.") }
         var file = dir.appending(path: "\(name).\(kind)"), n = 1
         while FileManager.default.fileExists(atPath: file.path) { n += 1; file = dir.appending(path: "\(name) \(n).\(kind)") }
         try data.write(to: file, options: .withoutOverwriting)

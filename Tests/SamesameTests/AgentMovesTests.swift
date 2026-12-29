@@ -38,7 +38,7 @@ extension AgentReachTests {
         #expect(try await Agent.$program.withValue("looker") { try await call("run", ["code": "await scroll({to: 'bottom', tab: \(t.num)})"]) }.hasPrefix("scroll bottom → Came into view:"))
         // The user's own tab is read, so it is asked about.
         t.agent = false
-        #expect(try await Agent.approvalNeeded("scroll", ["tab": t.num])?.what.contains("read your tab") == true)
+        #expect(try await Agent.approvalNeeded("scroll", ["tab": t.num])?.what.contains("work in your tab") == true)
     }
 
     @Test func dragging() async throws {
@@ -90,7 +90,7 @@ extension AgentReachTests {
         #expect(try await until(20) { NSEvent.pressedMouseButtons == 0 }) // the one at the Mac may be holding it just now
         #expect(try await until { Input.Grab.now == nil })
         t.agent = false
-        #expect(try await Agent.approvalNeeded("drag", ["from": "Zoom", "to": "5,0", "tab": t.num])?.what.contains("drag “Zoom” by 5,0 pixels") == true)
+        #expect(try await Agent.approvalNeeded("drag", ["from": "Zoom", "to": "5,0", "tab": t.num])?.detail?.contains("drag “Zoom” by 5,0 pixels") == true)
     }
 
     /// Nothing is bought by a drag, and what confirms, sends or deletes is asked about, in every mode.

@@ -101,9 +101,9 @@ extension Agent {
             return Question(what: what, host: host, always: q.always, detail: q.detail, kind: q.kind)
         }
         if isConsent(t.url) { return Question(what: what, host: host, always: false, detail: t.url?.absoluteString, kind: "access") }
-        if !risky, mode == .rarely || mode == .auto && t.agent { return nil }
+        if !risky, mode != .ask { return mayWork(t) ? nil : work(in: t, first: what) }
         let kind = !risky ? "use" : words.contains { $0.contains(trash) } ? "delete" : kind(of: words.joined(separator: " "))
-        return Question(what: what, host: host, always: ["use", "submit", "delete"].contains(kind), detail: kind == "send" ? (said["form"] as? String).flatMap { $0.isEmpty ? nil : $0 } : nil, kind: kind)
+        return Question(what: what, host: host, always: ["use", "submit", "send", "delete"].contains(kind), detail: kind == "send" ? (said["form"] as? String).flatMap { $0.isEmpty ? nil : $0 } : nil, kind: kind)
     }
 
     nonisolated(unsafe) private static let trash = /\b(trash|bin|recycle)\b|корзин|мусор/.ignoresCase()

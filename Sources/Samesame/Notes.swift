@@ -290,7 +290,7 @@ extension Agent {
             tab.lent[session] = "read \(id)"
         }
         if reading {
-            carried[session, default: .init()].add(.init(from: [L("your notes")], deep: [L("your notes")]))
+            carried[session, default: .init()].from.insert(L("your notes"))
             return "[A note of the user's]\n" + part(of: note.text, from: args["from"] as? Int ?? 0, query: args["query"] as? String ?? "")
         }
         if !old.isEmpty {

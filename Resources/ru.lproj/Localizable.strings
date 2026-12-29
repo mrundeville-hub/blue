@@ -144,7 +144,7 @@
 "Ask the Agent" = "Спросить агента";
 "Ask when it comes again" = "Спросить, когда придёт снова";
 "Ask where to save each file" = "Спрашивать, куда сохранять каждый файл";
-"Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, giving a site a file of yours, signing in, and taking what it read on a site of yours to another site. Never shown to it: private tabs, passwords, one-time codes, card numbers, and pages with a wallet’s recovery phrase or a private key. Never given to a site: keys, hidden files and what is in Library." = "Агент никогда не платит, не заказывает и не оформляет подписки, и разрешить это нельзя: он останавливается и оставляет шаг вам. Во всех трёх спрашивается: запуск скриптов, вставка из буфера, сохранение файлов, передача сайту вашего файла, вход и перенос прочитанного на вашем сайте на другой сайт. Никогда не показывается: приватные вкладки, пароли, одноразовые коды, номера карт и страницы с секретной фразой кошелька или закрытым ключом. Никогда не передаётся сайту: ключи, скрытые файлы и то, что лежит в Библиотеке.";
+"Never done by an agent, and there is nothing to allow: paying, ordering, subscribing. It stops there and leaves the step to you. Asked in all three: running scripts, pasting your clipboard, saving files, giving a site a file of yours, signing in, and typing on another site after it has read your mail, papers or chats. For sending and for files you can say Always on a site. Never shown to it: private tabs, passwords, one-time codes, card numbers, and pages with a wallet’s recovery phrase or a private key. Never given to a site: keys, hidden files and what is in Library." = "Агент никогда не платит, не заказывает и не оформляет подписки, и разрешить это нельзя: он останавливается и оставляет шаг вам. Во всех трёх спрашивается: запуск скриптов, вставка из буфера, сохранение файлов, передача сайту вашего файла, вход и ввод текста на другом сайте после того, как агент прочитал вашу почту, документы или переписку. Для отправки и файлов можно выбрать «Всегда» на сайте. Никогда не показывается: приватные вкладки, пароли, одноразовые коды, номера карт и страницы с секретной фразой кошелька или закрытым ключом. Никогда не передаётся сайту: ключи, скрытые файлы и то, что лежит в Библиотеке.";
 "Asked to %@" = "Спросил разрешения: %@";
 "Asking the agent for its models…" = "Узнаём у агента его модели…";
 "Asking the agent…" = "Спрашиваем агента…";
@@ -489,7 +489,11 @@
 "Its keys work while another app is in front." = "Клавиши работают, даже когда впереди другая программа.";
 "Its own plan, many models" = "Свой тариф, много моделей";
 "Its own settings" = "Свои настройки";
-"Its own tabs are its own. Your tabs, and sending, submitting or deleting anything, are asked." = "Свои вкладки агент ведёт сам. Спрашивается о ваших вкладках, а также об отправке и удалении чего угодно.";
+"Its own tabs are its own. A tab of yours is asked about once for a task; sending, submitting and deleting, until you say Always on that site." = "Свои вкладки агент ведёт сам. О вашей вкладке спрашивает один раз за задачу, об отправке и удалении — пока вы не выберете «Всегда» на этом сайте.";
+"In its own tab “%@”, not in yours" = "В своей вкладке «%@», не в вашей";
+"In your tab “%@”" = "В вашей вкладке «%@»";
+"It begins with: %@" = "Начнёт с этого: %@";
+"work in your tab “%@” during this task: read, press and type there. Sending and deleting are asked separately" = "работать в вашей вкладке «%@», пока идёт задача: читать, нажимать и вводить текст. Об отправке и удалении спросит отдельно";
 "Its tabs close and its cookies and site data are erased." = "Его вкладки закроются, cookies и данные сайтов сотрутся.";
 "JavaScript (runs when the page is ready)" = "JavaScript (запускается, когда страница готова)";
 "Journal" = "Журнал";

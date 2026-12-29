@@ -122,6 +122,8 @@ final class Tab: NSObject, Identifiable {
     var translation: TranslationSession.Configuration?
     /// Chats the user let into this tab of theirs → the site it was on then (AgentSafety.swift).
     @ObservationIgnored var lent: [String: String] = [:]
+    /// Those that may work in it too, not only read.
+    @ObservationIgnored var works: [String: String] = [:]
     /// Media muted from View → Mute Tab.
     var muted = false
     /// What the page records (Recording.swift).
@@ -659,7 +661,7 @@ extension Tab: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
             let named = asked?.by ?? (agentName.isEmpty ? "Agent" : agentName)
             asked?.asking = true
             defer { asked?.asking = false }
-            guard await Agent.$caller.withValue(named, operation: { await browser.askAgent(L("save the file “\(suggestedFilename.prefix(80))” in \(dir.lastPathComponent)"), host: Agent.place(self), kind: "download") }) else { asked?.end = "The user declined to save “\(suggestedFilename)”. Ask them what to do instead."; return nil }
+            guard await Agent.$caller.withValue(named, operation: { await browser.askAgent(L("save the file “\(suggestedFilename.prefix(80))” in \(dir.lastPathComponent)"), host: Agent.place(self), kind: "download", tab: self) }) else { asked?.end = "The user declined to save “\(suggestedFilename)”. Ask them what to do instead."; return nil }
         } else if ruled == nil, Prefs.asksWhereToSave {
             // "Save As…" opening in the folder used last time; that folder is remembered for the next one.
             let panel = NSSavePanel()
@@ -953,17 +955,17 @@ final class Browser {
     var agentNever: Set<String> { get { store.agentNever } set { store.agentNever = newValue } }
 
     /// Waits up to 5 minutes; nobody answering counts as no. `always: false`: asked every time, whatever was allowed before.
-    func askAgent(_ text: String, host: String, always: Bool = true, detail: String? = nil, kind: String = "use") async -> Bool {
+    func askAgent(_ text: String, host: String, always: Bool = true, detail: String? = nil, kind: String = "use", tab: Tab? = nil) async -> Bool {
         let rule = kind == "use" ? host : host + "|" + kind
         if agentNever.contains(rule) { return false }
         if always, agentAllowedHosts.contains(rule) { return true }
-        let answer = await ask(text, host: host, always: always, detail: detail)
+        let answer = await ask(text, host: host, always: always, detail: detail, tab: tab)
         if answer == .always { agentAllowedHosts.insert(rule) }
         if answer == .never { agentNever.insert(rule) }
         return answer == .once || answer == .always
     }
 
-    func ask(_ text: String, host: String, always: Bool, detail: String? = nil, program: Bool = false) async -> ChatSession.Answer {
+    func ask(_ text: String, host: String, always: Bool, detail: String? = nil, program: Bool = false, tab: Tab? = nil) async -> ChatSession.Answer {
         callUser(program ? L("\(Agent.caller) wants to use Blue") : "\(Agent.caller) asks: \(text)")
         let id = UUID(), script = Agent.script
         script?.asking += 1
@@ -976,7 +978,7 @@ final class Browser {
                     done = true
                     c.resume(returning: a)
                 }
-                agentApprovals.append(ChatSession.Approval(id: id, agent: Agent.caller, session: Agent.session, text: text, host: host, canAlways: always, detail: detail, program: program, answer: finish))
+                agentApprovals.append(ChatSession.Approval(id: id, agent: Agent.caller, session: Agent.session, text: text, host: host, canAlways: always, detail: detail, program: program, tab: tab, answer: finish))
                 Task { try? await Task.sleep(for: .seconds(300)); finish(.deny) }
             }
         } onCancel: { Task { @MainActor in self.agentApprovals.first { $0.id == id }?.answer(.deny) } } // nobody waits for the answer any more

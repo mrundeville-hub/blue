@@ -86,7 +86,7 @@ extension Agent {
         let saved = t.isPrivate || t.url?.scheme != "https" ? [] : Passwords.all().filter { plain($0.host) == plain(host) && !$0.user.isEmpty }
         guard let login = saved.first(where: { user == nil || $0.user.localizedCaseInsensitiveContains(user!) }), let browser,
               browser.handoffs.first(where: { $0.tab === t }) == nil,
-              await showing(L("Waiting for your OK"), on: t, { await browser.askAgent(L("sign in as \(login.user) with your saved password"), host: host, always: false, kind: "sign in") }),
+              await showing(L("Waiting for your OK"), on: t, { await browser.askAgent(L("sign in as \(login.user) with your saved password"), host: host, always: false, kind: "sign in", tab: t) }),
               await Passwords.unlock(), let password = Passwords.password(login), plain(t.url?.host() ?? "") == plain(host)
         else { return try await handoff(t, reason) }
 

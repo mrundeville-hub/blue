@@ -64,11 +64,11 @@ extension AgentReachTests {
             const tell = e => show('chosen', e.target.files, e.isTrusted); for (const i of [a, m, s]) i.onchange = tell;
             z.ondragover = e => e.preventDefault(); z.ondrop = e => { e.preventDefault(); show('dropped', e.dataTransfer.files, e.isTrusted) }</script>
             """)
-        b.agentAllowedHosts = ["this page", "this page|upload"] // no "always" covers it
+        b.agentAllowedHosts = ["this page", "this page|send"] // another "always" doesn't cover it
         for mode in Agent.Mode.allCases {
             UserDefaults.standard.set(mode.rawValue, forKey: Agent.modeKey)
             let no = await answered([.deny]) { try await call("upload", ["ref": "Attach", "files": [pdf.path]]) }
-            #expect(no.asked.count == 1 && no.asked[0].canAlways == false && no.said.contains("declined"), "\(mode)")
+            #expect(no.asked.count == 1 && no.asked[0].canAlways && no.said.contains("declined"), "\(mode)")
             #expect(no.asked.first?.detail?.hasPrefix("Report.pdf — 3 bytes — /") == true && no.asked[0].text.contains("“Attach”"))
         }
         UserDefaults.standard.removeObject(forKey: Agent.modeKey)
@@ -129,6 +129,12 @@ extension AgentReachTests {
         // A button that sends is asked about as such, after the file.
         let r = await answered([.once, .deny]) { try await call("upload", ["ref": "Send all", "files": [file]]) }
         #expect(r.asked.count == 2 && r.asked[1].text.contains("click “Send all”") && r.said.contains("declined") && t.webView.title == "")
+        // One that only takes files is part of the same question, and "always" on the site is kept.
+        let (_, plain) = try await open("<button onclick='f.click()'>Upload</button><input type=file id=f hidden>")
+        let once = await answered([.always]) { try await plain("upload", ["ref": "Upload", "files": [file]]) }
+        #expect(once.asked.count == 1 && once.said.contains("gave a.txt"), "\(once.said)")
+        #expect(try await plain("upload", ["ref": "Upload", "files": [file]]).contains("gave a.txt") && b.agentApprovals.isEmpty)
+        b.agentAllowedHosts = []
         // What the page may send off along with the file is shown.
         #expect(await answered([.deny]) { try await call("upload", ["ref": "Enclosure", "files": [file]]) }.asked.first?.detail?.contains("Words: dear Ana") == true)
         // The control changed while the user was thinking.

@@ -53,6 +53,8 @@ final class ChatSession {
         let detail: String?
         /// Not about a step: whether this program may use Blue at all.
         var program = false
+        /// The page it is about.
+        weak var tab: Tab?
         let answer: (Answer) -> Void
     }
     enum Answer { case once, always, look, deny, never }

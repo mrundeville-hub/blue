@@ -109,7 +109,7 @@ extension AgentReachTests {
         #expect(await answered(.once, "text").contains("my mail"))
         #expect(try await Agent.gated("text", ["tab": mine.num]).0.contains("my mail")) // once per site…
         #expect(try await Agent.$session.withValue("another") { try await asks(mine, "text", [:]) } != nil) // …and chat
-        #expect(try await asks(mine, "click", ["ref": "Next"]) != nil) // reading isn't acting
+        #expect(try await asks(mine, "click", ["ref": "Next"]) == nil) // the question was about working there
         mine.url = URL(string: "https://diary.example")
         #expect(try await asks(mine, "text", [:]) != nil) // another site
     }
@@ -144,7 +144,7 @@ extension AgentReachTests {
         let code = String(repeating: "1+1;", count: 60) + "document.cookie"
         let script = try #require(try await asks(t, "eval", ["code": code]))
         #expect(script.detail == code && !script.always) // all of it, and "Always" isn't offered
-        #expect(try await asks(t, "click", ["ref": "Send to Ana"])?.always == false)
+        #expect(try await asks(t, "click", ["ref": "Send to Ana"])?.always == true) // for sending on this site, and nothing more
         b.agentAllowedHosts = ["this page"]
         defer { b.agentAllowedHosts = [] }
         let num = t.num
@@ -206,9 +206,13 @@ extension AgentReachTests {
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SNAP"] != nil)) func approvalCard() async throws {
-        let a = ChatSession.Approval(agent: "Command Code", session: "", text: "run this script. It can read and do anything on the page", host: "mail.example", canAlways: false,
-                                     detail: "const rows = [...document.querySelectorAll('tr')];\nreturn rows.map(r => r.innerText).join('\\n');") { _ in }
-        for dark in [false, true] { try await snap("approval-\(dark ? "dark" : "light")", CGSize(width: 460, height: 220), dark: dark, ApprovalCard(approval: a)) }
+        let its = Samesame.Tab(url: URL(string: "https://shop.example/new"), title: "New chat", lazy: true), mine = Samesame.Tab(url: URL(string: "https://mail.example/in"), title: "Inbox", lazy: true)
+        its.agent = true
+        for t in [its, mine] { b.add(t, select: false) }
+        let q = Agent.work(in: mine, first: "click “Details”")
+        let cards = ["send": ChatSession.Approval(agent: "Claude in Orca", session: "", text: "click “Send” in tab \(its.num)", host: "shop.example", canAlways: true, detail: "Message: hello", tab: its) { _ in },
+                     "tab": ChatSession.Approval(agent: "Claude in Orca", session: "", text: q.what, host: q.host, canAlways: q.always, detail: q.detail, tab: mine) { _ in }]
+        for (name, a) in cards { for dark in [false, true] { try await snap("approval-\(name)-\(dark ? "dark" : "light")", CGSize(width: 460, height: 260), dark: dark, ApprovalCard(approval: a).environment(b)) } }
     }
 }
 

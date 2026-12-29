@@ -139,7 +139,7 @@ extension AgentReachTests {
         #expect(try await Agent.gated("memory", ["query": "what colour does the user like"]).0.contains("- likes blue"))
         #expect(try await Agent.gated("memory", ["subject": "Home", "query": "blue"]).0.contains("- likes blue"))
         #expect(try await Agent.gated("memory", ["query": "birthday"]).0.contains("there are notes on: \(subject)"))
-        #expect(Agent.carried[""]?.deep == ["your notes"])
+        #expect(Agent.carried[""]?.from == ["your notes"])
         await #expect(throws: AgentError.self) { try await Agent.$session.withValue("outside X") { try await Agent.gated("memory", [:]) } }
         }
         #expect(CLI.innerTools.contains { $0.name == "remember" } && !CLI.outerTools.contains { $0.name == "memory" })
