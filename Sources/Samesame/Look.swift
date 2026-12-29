@@ -36,7 +36,7 @@ struct Look: DynamicProperty {
     /// Rows grow with the text.
     var rowHeight: CGFloat { (density == "comfortable" ? 34 : 26) + max(0, text - 14) }
     static let keys = [Prefs.theme, "theme2", Prefs.paintStrength, "glass", "glassClear", "glassFrost", "grain", "art", "artLight", "artMoves", "artOwn", "artPicture", "siteTint", "pageCorners", "pageMargin",
-                       "sidebarRight", "tabsOnTop", "sidebarWidth", Prefs.density, "sidebarText", "favoriteColumns", Prefs.appearance, Prefs.tabIcons, Prefs.bookmarksBar, Prefs.animations]
+                       "sidebarRight", "tabsOnTop", "sidebarWidth", Prefs.density, "sidebarText", "favoriteColumns", Prefs.appearance, Prefs.tabIcons, Prefs.bookmarksBar, Prefs.animations, Prefs.appIcon]
 
     func apply(_ p: Paint) { (color, second, strength, glass, clear, frost, grain) = (p.color, p.second, p.strength, p.glass, p.clear, p.frost, p.grain) }
 }
@@ -180,6 +180,7 @@ struct AppearanceSettings: View {
     @AppStorage(Prefs.tabIcons) private var icons = "site"
     @AppStorage(Prefs.bookmarksBar) private var bookmarksBar = false
     @AppStorage(Prefs.animations) private var animations = false
+    @AppStorage(Prefs.appIcon) private var appIcon = ""
     // Changed on release: each new page size makes the open page lay itself out again.
     @State private var width: Double?
     @State private var margin: Double?
@@ -202,6 +203,13 @@ struct AppearanceSettings: View {
                         }
                     }
                     .padding(.vertical, 4)
+                }
+                Section("App icon") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                        ForEach(AppIcon.allCases, id: \.rawValue) { i in AppIconTile(icon: i, chosen: appIcon == i.rawValue) { appIcon = i.rawValue } }
+                    }
+                    .padding(.vertical, 4)
+                    .onChange(of: appIcon) { AppIcon.apply() }
                 }
                 Section("Color") {
                     LabeledContent("Color") {
@@ -343,6 +351,7 @@ struct AppearanceSettings: View {
 private struct BrowserPreview: View {
     let paint: Paint
     let width: Double, margin: Double
+    @AppStorage(Prefs.appIcon) private var appIcon = ""
     private var look = Look()
     @Environment(\.colorScheme) private var scheme
     private let k = 0.4
@@ -400,7 +409,7 @@ private struct BrowserPreview: View {
                 if !look.sidebarRight, !look.onTop { sidebar }
                 VStack(spacing: 0) {
                     Text("blue").font(.system(size: 7, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 14).background(.primary.opacity(0.04))
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64).accessibilityHidden(true).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Image(nsImage: (AppIcon(rawValue: appIcon) ?? .original).image).resizable().frame(width: 64, height: 64).accessibilityHidden(true).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .background(.background)
                 .clipShape(.rect(cornerRadius: look.corners * k))

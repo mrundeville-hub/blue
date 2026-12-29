@@ -12,6 +12,7 @@ scripts/bundle.sh "$CONFIG" "$APP" dev "$(git rev-list --count HEAD 2>/dev/null 
 scripts/dev-cert.sh >/dev/null
 # Hardened like a release; a debug build isn't, or no debugger could attach.
 [ "$CONFIG" = debug ] || HARDENED="--options runtime --entitlements Resources/Samesame.entitlements"
+codesign --force --options runtime --sign "samesame Development" "$APP/Contents/PlugIns/BlueDockTile.docktileplugin" 2>/dev/null
 codesign --force $HARDENED --sign "samesame Development" "$APP" 2>/dev/null
 # CLI + MCP entry point for agents.
 mkdir -p "$HOME/.local/bin"

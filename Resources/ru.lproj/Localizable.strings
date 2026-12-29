@@ -1154,7 +1154,7 @@
 "close your tab “%@”" = "закрыть вашу вкладку «%@»";
 "cookies history cache camera microphone location certificates sign-ins fraud phishing safe browsing clean links tracking utm text search pages words" = "cookies куки история кэш камера микрофон мошенники фишинг безопасность геопозиция сертификаты вход чистые ссылки слежка метки поиск по тексту страниц слова";
 "css js custom site" = "свой сайт стили скрипт";
-"dark light theme color tint gradient glass liquid frost transparency blur matte clear pattern ascii art letters grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons animations motion" = "тёмная светлая тема цвет стекло зерно панель справа слева сверху горизонтальные ширина плотность размер текста углы поля избранное закладки буквы значки обои жидкое матовость прозрачность размытие узор символы аски рисунок лицо анимации движение";
+"dark light theme color tint gradient glass liquid frost transparency blur matte clear pattern ascii art letters grain sidebar right left top horizontal width density text size corners margin favorites preset style look bookmarks bar letters icons animations motion app icon dock" = "тёмная светлая тема цвет стекло зерно панель справа слева сверху горизонтальные ширина плотность размер текста углы поля избранное закладки буквы значки обои жидкое матовость прозрачность размытие узор символы аски рисунок лицо анимации движение иконка приложения значок док";
 "default browser downloads folder login startup awake sleep quit warn hotkey show hide" = "основной по умолчанию загрузки папка вход запуск сон выход предупреждать клавиши показать скрыть язык русский английский";
 "deleting" = "удаление";
 "everything" = "всё";
@@ -1644,3 +1644,10 @@
 "change your note “%@”" = "изменить вашу заметку «%@»";
 "read your note “%@”" = "прочитать вашу заметку «%@»";
 "The note couldn't be moved to Trash" = "Не удалось перенести заметку в Корзину";
+"App icon" = "Иконка приложения";
+"Usual" = "Обычная";
+"White" = "Белая";
+"Sky" = "Небо";
+"Chrome" = "Хром";
+"Glass b" = "Стекло, «b»";
+"White b" = "Белая, «b»";

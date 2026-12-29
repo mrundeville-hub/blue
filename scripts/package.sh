@@ -20,9 +20,11 @@ mkdir -p dist
 scripts/bundle.sh release "$APP" "$VERSION" "$BUILD"
 
 if [ -n "$SIGN_IDENTITY" ]; then
+  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP/Contents/PlugIns/BlueDockTile.docktileplugin"
   codesign --force --options runtime --timestamp --entitlements Resources/Samesame.entitlements --sign "$SIGN_IDENTITY" "$APP"
 else
   # The hardened runtime keeps other programs' code out of Blue, and so away from its passwords and camera.
+  codesign --force --options runtime --sign "samesame Development" "$APP/Contents/PlugIns/BlueDockTile.docktileplugin"
   codesign --force --options runtime --entitlements Resources/Samesame.entitlements --sign "samesame Development" "$APP"
 fi
 codesign --verify --strict "$APP"

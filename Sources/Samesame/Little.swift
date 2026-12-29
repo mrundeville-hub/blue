@@ -184,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // SwiftUI may install its own GetURL handler during launch; installing ours after launch wins.
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MainActor.assumeIsolated { Prefs.applyAppearance() }
+        MainActor.assumeIsolated { Prefs.applyAppearance(); AppIcon.apply() }
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handleURL(_:reply:)),
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
