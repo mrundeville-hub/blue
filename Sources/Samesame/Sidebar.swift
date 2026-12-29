@@ -171,7 +171,7 @@ struct FavoritesGrid: View {
                     .glances(tab)
                     .onTapGesture { browser.click(tab) }
                     .contextMenu { TabMenu(tab: tab) }
-                    .draggable(tab.id.uuidString) { DragCard(tab: tab, browser: browser) }
+                    .draggable(tab.id.uuidString) { DragCard(tab: tab, browser: browser, from: 34) }
                     .dropTabs(.before) { browser.move($0, before: tab.id, kind: .favorite) }
                     .spoken(tab, browser, active: browser.isActive(tab))
             }
@@ -277,7 +277,7 @@ private struct Row: View {
         .onHover { hover = $0; if !$0 { onButtons = false }; if row.count > 1 { return }; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
-        .draggable(tab.id.uuidString) { DragCard(tab: tab, browser: browser) }
+        .draggable(tab.id.uuidString) { DragCard(tab: tab, browser: browser, from: rowHeight) }
         .modifier(DropOnTab(tab: tab))
         .spoken(tab, browser, active: selected, inside: inside)
     }

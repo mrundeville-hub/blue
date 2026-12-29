@@ -105,38 +105,17 @@ private final class Resting: NSWindow {
         #expect(try await until { peek.webView.window === w && t.webView.window === w })
     }
 
-    /// A tab pressed in the sidebar has its page's picture ready for a drag; let go, it keeps nothing.
-    @Test func pressedTabHasItsPicture() async throws {
-        let (w, host, t) = try await shown()
+    /// The left button is down until a drag begins or it comes up; a click for the menu doesn't count.
+    @Test func pressEndsWhereADragBegins() async throws {
+        let (w, _, _) = try await shown()
         defer { Press.shared.letGo(); b.window = nil; w.close() }
-        for y in stride(from: 100.0, to: 180, by: 10) where b.pointed != t.id {
-            w.at = NSPoint(x: 90, y: 640 - y)
-            for area in host.trackingAreas { host.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: w.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil)!) }
-            host.mouseMoved(with: event(.mouseMoved, w, w.at))
-            try await Task.sleep(for: .milliseconds(60))
-        }
-        #expect(b.pointed == t.id)
-        let press = Press.shared
-        press.take(event(.leftMouseDown, w, w.at, .control)) // that is the menu
+        let press = Press.shared, at = NSPoint(x: 90, y: 500)
+        press.take(event(.leftMouseDown, w, at, .control)) // that is the menu
         #expect(!press.down)
-        press.take(event(.leftMouseDown, w, w.at))
-        #expect(try await until { press.picture(of: t) != nil })
-        press.take(event(.leftMouseDragged, w, NSPoint(x: w.at.x + 2, y: w.at.y)))
+        press.take(event(.leftMouseDown, w, at))
+        press.take(event(.leftMouseDragged, w, NSPoint(x: at.x + 2, y: at.y)))
         #expect(press.down)
-        press.take(event(.leftMouseDragged, w, NSPoint(x: w.at.x + 9, y: w.at.y)))
-        #expect(!press.down && press.picture(of: t) != nil)
-        press.take(event(.leftMouseUp, w, w.at))
-        #expect(press.picture == nil)
-        // What is hidden stays hidden.
-        let (other, _) = try await open("<h1>Another page</h1>")
-        other.agent = false
-        b.store.hidesByHand = true
-        defer { b.store.hidesByHand = false }
-        press.hold(other, b)
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(b.hides(other) && press.picture == nil)
-        b.store.hidesByHand = false
-        press.hold(other, b)
-        #expect(try await until { press.picture(of: other) != nil })
+        press.take(event(.leftMouseDragged, w, NSPoint(x: at.x + 9, y: at.y)))
+        #expect(!press.down)
     }
 }

@@ -113,9 +113,9 @@ struct DropTabs: ViewModifier {
             .overlay(alignment: mark == .above ? .top : .leading) {
                 if over {
                     switch mark {
-                    case .above: Capsule().fill(Color.accentColor).frame(height: 2).padding(.horizontal, 4).offset(y: -1)
-                    case .before: Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 2).offset(x: -5)
-                    case .into: RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18)).allowsHitTesting(false)
+                    case .above: DropLine().offset(y: -1)
+                    case .before: DropLine(across: true).offset(x: -6)
+                    case .into: RoundedRectangle(cornerRadius: 8).fill(.primary.opacity(0.14)).strokeBorder(.primary.opacity(0.75), lineWidth: 1.5).allowsHitTesting(false)
                     }
                 }
             }
@@ -133,58 +133,97 @@ extension Browser {
     }
 }
 
-/// A tab held over a tab's row: near an edge it goes between the rows, in the middle the two open side by side.
+/// The gap a dropped tab goes into. Not in the accent colour: on a window of that colour it can't be seen.
+struct DropLine: View {
+    /// Between tabs standing in a row, not under each other.
+    var across = false
+    var body: some View {
+        let ring = Circle().strokeBorder(.primary, lineWidth: 2).frame(width: 8, height: 8)
+        Group {
+            if across { VStack(spacing: 0) { ring; Capsule().fill(.primary).frame(width: 3) }.padding(.top, -6) }
+            else { HStack(spacing: 0) { ring; Capsule().fill(.primary).frame(height: 3) }.frame(height: 3) }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// A tab held over a tab's row goes between the rows, above or below. Held still over the middle for a moment, the two will open side by side:
+/// a tab on its way to another place never does that by accident.
 struct DropOnTab: ViewModifier {
     enum Place { case before, beside, after }
+    static let moment = Duration.milliseconds(450)
     @Environment(Browser.self) private var browser
     let tab: Tab
     /// Tabs standing in a row, not under each other.
     var across = false
     @State private var size = CGSize.zero
     @State private var place: Place?
-    @State private var over = false
+    @State private var wait: Task<Void, Never>?
 
-    static func place(_ part: CGFloat, joins: Bool) -> Place { joins ? part < 0.25 ? .before : part > 0.75 ? .after : .beside : part < 0.5 ? .before : .after }
+    static func place(_ part: CGFloat, joins: Bool) -> Place { joins && (0.12...0.88).contains(part) ? .beside : part < 0.5 ? .before : .after }
+    static func waits(_ part: CGFloat) -> Bool { (0.2...0.8).contains(part) }
 
-    private func place(_ at: CGPoint, _ dragged: String?) -> Place {
+    private func held(_ at: CGPoint, _ dragged: String?) {
         let part = across ? at.x / max(size.width, 1) : at.y / max(size.height, 1)
-        return Self.place(part, joins: dragged.flatMap(UUID.init).map { browser.canJoin($0, tab) } ?? (tab.kind != .favorite && browser.panes(tab).count < Split.most))
+        let joins = dragged.flatMap(UUID.init).map { browser.canJoin($0, tab) } ?? (tab.kind != .favorite && browser.panes(tab).count < Split.most)
+        place = Self.place(part, joins: joins && place == .beside)
+        if place == .beside || !joins || !Self.waits(part) { stopWaiting() } else if wait == nil {
+            wait = Task {
+                try? await Task.sleep(for: Self.moment)
+                guard !Task.isCancelled else { return }
+                place = .beside
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
+        }
     }
+
+    private func stopWaiting() { wait?.cancel(); wait = nil }
 
     func body(content: Self.Content) -> some View {
         content
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-            .onDrop(of: [.utf8PlainText, .plainText], delegate: Held(over: $over, place: $place, at: place) { text, place in
+            .onDrop(of: [.utf8PlainText, .plainText], delegate: Held(place: $place, held: held, leave: stopWaiting) { text, place in
                 guard let ids = browser.dropped(text) else { return false }
                 withAnimation(.snappy) { browser.drop(ids, place, tab) }
                 return true
             })
             .overlay(alignment: across ? (place == .after ? .trailing : .leading) : (place == .after ? .bottom : .top)) {
-                switch place {
-                case .beside:
-                    RoundedRectangle(cornerRadius: 8).fill(.primary.opacity(0.14)).strokeBorder(.primary.opacity(0.75), lineWidth: 1.5) // seen on a window of any color
-                case nil: EmptyView()
-                case .before where across, .after where across: Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 2).offset(x: place == .after ? 3 : -3)
-                default: Capsule().fill(Color.accentColor).frame(height: 2).padding(.horizontal, 4).offset(y: place == .after ? 3 : -3)
-                }
+                // In the middle of the gap from either side of it.
+                if let place, place != .beside { DropLine(across: across).offset(x: across ? place == .after ? 6 : -6 : 0, y: across ? 0 : place == .after ? 2.5 : -2.5) }
             }
+            .overlay { if place == .beside { DropBeside(short: across) } }
+            .zIndex(place == nil ? 0 : 1)
     }
 
     private struct Held: DropDelegate {
-        @Binding var over: Bool
         @Binding var place: Place?
-        let at: (CGPoint, String?) -> Place
+        let held: (CGPoint, String?) -> Void, leave: () -> Void
         let drop: (String, Place) -> Bool
         /// What is held, known before it is let go.
         private var text: String? { NSPasteboard(name: .drag).string(forType: .string) }
-        func dropEntered(info: DropInfo) { over = true; place = at(info.location, text) }
-        func dropUpdated(info: DropInfo) -> DropProposal? { if over { place = at(info.location, text) }; return nil } // comes once more after the drop
-        func dropExited(info: DropInfo) { (over, place) = (false, nil) }
+        func dropEntered(info: DropInfo) { place = nil; held(info.location, text) }
+        func dropUpdated(info: DropInfo) -> DropProposal? { if place != nil { held(info.location, text) }; return nil } // comes once more after the drop
+        func dropExited(info: DropInfo) { leave(); place = nil }
+        /// It lands where the mark was.
         func performDrop(info: DropInfo) -> Bool {
-            let to = at(info.location, text)
-            (over, place) = (false, nil)
-            return text.map { drop($0, to) } ?? false
+            defer { leave(); place = nil }
+            guard let text, let place else { return false }
+            return drop(text, place)
         }
+    }
+}
+
+/// Over the row of a tab that another will open beside.
+struct DropBeside: View {
+    var short = false
+    var body: some View {
+        RoundedRectangle(cornerRadius: 8).fill(.primary.opacity(0.14)).strokeBorder(.primary, lineWidth: 2)
+            .overlay(alignment: .trailing) {
+                HStack(spacing: 4) { Icon("square-split-horizontal", size: 12); if !short { Text("Side by side") } }
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.background)
+                    .padding(.horizontal, 6).frame(height: 18).background(.primary, in: .rect(cornerRadius: 5)).padding(.trailing, 4)
+            }
+            .allowsHitTesting(false)
     }
 }
 

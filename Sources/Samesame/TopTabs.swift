@@ -123,7 +123,7 @@ private struct TopTab: View {
         .onHover { hover = $0; if !$0 { onButtons = false }; if row.count > 1 { return }; browser.pointing(at: tab, $0); if $0 { browser.pointed = tab.id } else if browser.pointed == tab.id { browser.pointed = nil } }
         .onTapGesture { browser.click(tab) }
         .contextMenu { TabMenu(tab: tab) }
-        .draggable(tab.id.uuidString) { DragCard(tab: tab, browser: browser) }
+        .draggable(tab.id.uuidString) { DragCard(tab: tab, browser: browser, from: 28) }
         .modifier(DropOnTab(tab: tab, across: true))
         .spoken(tab, browser, active: active)
     }

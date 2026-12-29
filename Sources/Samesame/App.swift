@@ -1413,7 +1413,7 @@ struct HalfHandle: NSViewRepresentable {
         var half: HalfHandle?
         private var from: NSPoint?
         override var mouseDownCanMoveWindow: Bool { false }
-        override func mouseDown(with event: NSEvent) { from = event.locationInWindow; half.map { Press.shared.hold($0.tab, $0.browser) } }
+        override func mouseDown(with event: NSEvent) { from = event.locationInWindow }
         override func mouseUp(with event: NSEvent) { if from != nil { from = nil; half?.click() } }
         override func mouseDragged(with event: NSEvent) {
             guard let half, let start = from, hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) > 4 else { return }

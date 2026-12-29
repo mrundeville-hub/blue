@@ -8,6 +8,23 @@ private final class Resting: NSWindow {
     override var mouseLocationOutsideOfEventStream: NSPoint { at }
 }
 
+/// A tab in the air, without the user's pointer.
+@MainActor private final class InTheAir: NSObject, NSDraggingInfo {
+    let draggingDestinationWindow: NSWindow?, draggingPasteboard = NSPasteboard(name: .drag)
+    var draggingLocation = NSPoint.zero
+    @MainActor init(_ tab: Samesame.Tab, _ window: NSWindow) {
+        draggingDestinationWindow = window
+        draggingPasteboard.clearContents()
+        draggingPasteboard.setString(tab.id.uuidString, forType: .string)
+    }
+    let draggingSourceOperationMask = NSDragOperation.every, draggedImageLocation = NSPoint.zero, draggedImage: NSImage? = nil, draggingSource: Any? = nil, draggingSequenceNumber = 1
+    var draggingFormation = NSDraggingFormation.default, animatesToDestination = false, numberOfValidItemsForDrop = 1
+    let springLoadingHighlight = NSSpringLoadingHighlight.none
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func resetSpringLoading() {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
 @Suite(.serialized) @MainActor struct TabRowTests {
     let b = Browser(persist: false)
 
@@ -91,9 +108,44 @@ private final class Resting: NSWindow {
         #expect(try await until { b.today.count == 3 }, "\(b.today.map(\.title))")
     }
 
-    /// Near an edge a tab goes between the rows, in the middle the two become one row; a third joins them, a fourth pushes nobody out.
+    /// Let go over the middle of a tab at once, a tab goes above or below it; held there for a moment, it opens beside.
+    @Test func opensBesideOnlyAfterAMoment() async throws {
+        let (w, host) = show(top: false)
+        defer { w.close() }
+        try await Task.sleep(for: .milliseconds(300))
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        func rows() -> [String] { b.todayRows.map { r in b.row(r.tab).map(\.title).joined(separator: "|") } }
+        func drag(_ tab: Int, over row: Int, at part: CGFloat, _ wait: Int, snap: String? = nil, drop: Bool = true) async throws {
+            let places = all(host).filter { !$0.registeredDraggedTypes.isEmpty && $0.bounds.height == Look().rowHeight }.sorted { $0.convert($0.bounds, to: nil).minY > $1.convert($1.bounds, to: nil).minY }
+            let air = InTheAir(b.todayRows[tab].tab, w), at = places[row].convert(places[row].bounds, to: nil)
+            air.draggingLocation = NSPoint(x: at.midX, y: at.maxY - at.height * part)
+            _ = places[row].draggingEntered(air)
+            try await Task.sleep(for: .milliseconds(wait))
+            _ = places[row].draggingUpdated(air)
+            if let snap, ProcessInfo.processInfo.environment["SNAP"] != nil, let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                try await Task.sleep(for: .milliseconds(50))
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try rep.representation(using: .png, properties: [:])!.write(to: URL(filePath: "/tmp/snap-\(snap).png"))
+            }
+            if drop { _ = places[row].prepareForDragOperation(air); _ = places[row].performDragOperation(air) } else { places[row].draggingExited(air) }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        #expect(rows() == ["Tab 5", "Tab 4", "Tab 3", "Tab 2", "Tab 1", "Tab 0"])
+        try await drag(0, over: 3, at: 0.4, 60, snap: "drop-above")
+        #expect(rows() == ["Tab 4", "Tab 3", "Tab 5", "Tab 2", "Tab 1", "Tab 0"])
+        try await drag(0, over: 3, at: 0.6, 60, snap: "drop-below")
+        #expect(rows() == ["Tab 3", "Tab 5", "Tab 2", "Tab 4", "Tab 1", "Tab 0"])
+        try await drag(0, over: 3, at: 0.05, 700) // held, but at the edge
+        #expect(rows() == ["Tab 5", "Tab 2", "Tab 3", "Tab 4", "Tab 1", "Tab 0"])
+        try await drag(0, over: 3, at: 0.5, 700, drop: false) // held and carried away
+        #expect(rows() == ["Tab 5", "Tab 2", "Tab 3", "Tab 4", "Tab 1", "Tab 0"])
+        try await drag(0, over: 3, at: 0.5, 700, snap: "drop-beside")
+        #expect(rows() == ["Tab 2", "Tab 3", "Tab 4|Tab 5", "Tab 1", "Tab 0"])
+    }
+
+    /// A tab goes between the rows; held a moment in the middle, the two become one row; a third joins them, a fourth pushes nobody out.
     @Test func droppedOnATabOpensBeside() {
-        #expect([0.1, 0.5, 0.9].map { DropOnTab.place($0, joins: true) } == [.before, .beside, .after])
+        #expect([0.1, 0.5, 0.9].map { DropOnTab.place($0, joins: true) } == [.before, .beside, .after] && [0.1, 0.5, 0.9].map(DropOnTab.waits) == [false, true, false])
         #expect([0.1, 0.45, 0.55].map { DropOnTab.place($0, joins: false) } == [.before, .before, .after])
         let t = (0..<5).map { Samesame.Tab(url: URL(string: "https://e\($0).example/")!, title: "\($0)", lazy: true) }
         for one in t.reversed() { b.add(one, select: false) }

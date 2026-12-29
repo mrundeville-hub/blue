@@ -108,12 +108,10 @@ struct GrowingPane: View {
 
 // MARK: A tab under the finger
 
-/// The left button, and the page of the tab it went down on: a picture for the drag that may follow.
+/// The left button, for the tab under it.
 @MainActor @Observable final class Press {
     static let shared = Press()
     private(set) var down = false
-    private(set) var picture: CGImage?
-    @ObservationIgnored private var held: Tab.ID?
     @ObservationIgnored private var start = CGPoint.zero
 
     func watch() {
@@ -126,29 +124,13 @@ struct GrowingPane: View {
     /// A drag ends without a word to the app, so the tab comes up as soon as one begins.
     func take(_ e: NSEvent) {
         switch e.type {
-        case .leftMouseDown: (down, start, held, picture) = (!e.modifierFlags.contains(.control), e.locationInWindow, nil, nil)
+        case .leftMouseDown: (down, start) = (!e.modifierFlags.contains(.control), e.locationInWindow)
         case .leftMouseDragged: if down, hypot(e.locationInWindow.x - start.x, e.locationInWindow.y - start.y) > 3 { down = false }
         default: letGo()
         }
     }
 
-    func letGo() { (down, held, picture) = (false, nil, nil) }
-
-    func hold(_ tab: Tab, _ browser: Browser) {
-        guard !browser.hides(tab), !tab.isInternal else { return }
-        held = tab.id
-        if let cover = tab.cover { picture = cover } else if tab.isLoaded, tab.webView.bounds.width > 0 {
-            let c = WKSnapshotConfiguration()
-            (c.snapshotWidth, c.afterScreenUpdates) = (NSNumber(value: Double(DragCard.width)), false)
-            tab.webView.takeSnapshot(with: c) { [id = tab.id] image, _ in
-                if self.held == id { self.picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
-            }
-        } else if let data = tab.picture, let from = CGImageSourceCreateWithData(data as CFData, nil) {
-            picture = CGImageSourceCreateThumbnailAtIndex(from, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: DragCard.width * 2] as CFDictionary)
-        }
-    }
-
-    func picture(of tab: Tab) -> CGImage? { held == tab.id ? picture : nil }
+    func letGo() { down = false }
 }
 
 /// A tab in the sidebar gives way a little under a click, not under one on its buttons.
@@ -165,25 +147,24 @@ struct PressIn: ViewModifier {
                 over = $0
                 if $0, Press.shared.down, NSEvent.pressedMouseButtons & 1 == 0 { Press.shared.letGo() } // a menu kept the button's coming up to itself
             }
-            .onChange(of: down) { if down { Press.shared.hold(tab, browser) } }
     }
 }
 
-/// What the pointer carries: the page, under its name.
+/// What the pointer carries: the tab's icon and name, always of one size.
 struct DragCard: View {
-    static let width: CGFloat = 200
     let tab: Tab, browser: Browser
+    /// The height of what the tab was picked up from. macOS lays the card over the middle of it, right on the place aimed at:
+    /// empty room above and before the card moves it under the pointer.
+    var from: CGFloat = 0
+    private static let height: CGFloat = 28
 
     var body: some View {
-        let picture = browser.hides(tab) ? nil : Press.shared.picture(of: tab)
-        VStack(spacing: 0) {
-            HStack(spacing: 6) { TabIcon(tab: tab); Text(tab.displayTitle).lineLimit(1).concealed(browser.hides(tab)) }
-                .font(.system(size: 12, weight: .medium)).padding(.horizontal, 8).frame(width: Self.width, height: 28, alignment: .leading)
-            if let picture { PageCover(image: picture).frame(width: Self.width, height: 124) }
-        }
-        .background(Color(nsColor: .windowBackgroundColor)).clipShape(.rect(cornerRadius: 9))
-        .overlay { RoundedRectangle(cornerRadius: 9).stroke(.black.opacity(0.12), lineWidth: 0.5) }
-        .compositingGroup().shadow(color: .black.opacity(0.25), radius: 7, y: 3).padding(12)
-        .environment(browser)
+        HStack(spacing: 6) { TabIcon(tab: tab); Text(tab.displayTitle).lineLimit(1).concealed(browser.hides(tab)) }
+            .font(.system(size: 12, weight: .medium)).padding(.horizontal, 8).frame(width: 180, height: Self.height, alignment: .leading)
+            .background(Color(nsColor: .windowBackgroundColor)).clipShape(.rect(cornerRadius: 9))
+            .overlay { RoundedRectangle(cornerRadius: 9).stroke(.black.opacity(0.12), lineWidth: 0.5) }
+            .compositingGroup().shadow(color: .black.opacity(0.25), radius: 7, y: 3).padding(12)
+            .padding(.top, from + Self.height + 16).padding(.leading, 48)
+            .environment(browser)
     }
 }
