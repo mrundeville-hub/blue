@@ -959,13 +959,16 @@ final class Browser {
         let rule = kind == "use" ? host : host + "|" + kind
         if agentNever.contains(rule) { return false }
         if always, agentAllowedHosts.contains(rule) { return true }
-        let answer = await ask(text, host: host, always: always, detail: detail, tab: tab)
-        if answer == .always { agentAllowedHosts.insert(rule) }
+        let answer = await ask(text, host: host, always: always, detail: detail, tab: tab, rule: rule)
+        if answer == .always {
+            agentAllowedHosts.insert(rule)
+            for a in agentApprovals where a.canAlways && a.rule == rule { a.answer(.once) } // asked before this was said
+        }
         if answer == .never { agentNever.insert(rule) }
         return answer == .once || answer == .always
     }
 
-    func ask(_ text: String, host: String, always: Bool, detail: String? = nil, program: Bool = false, tab: Tab? = nil) async -> ChatSession.Answer {
+    func ask(_ text: String, host: String, always: Bool, detail: String? = nil, program: Bool = false, tab: Tab? = nil, rule: String = "") async -> ChatSession.Answer {
         callUser(program ? L("\(Agent.caller) wants to use Blue") : "\(Agent.caller) asks: \(text)")
         let id = UUID(), script = Agent.script
         script?.asking += 1
@@ -978,7 +981,7 @@ final class Browser {
                     done = true
                     c.resume(returning: a)
                 }
-                agentApprovals.append(ChatSession.Approval(id: id, agent: Agent.caller, session: Agent.session, text: text, host: host, canAlways: always, detail: detail, program: program, tab: tab, answer: finish))
+                agentApprovals.append(ChatSession.Approval(id: id, agent: Agent.caller, session: Agent.session, text: text, host: host, canAlways: always, detail: detail, program: program, tab: tab, rule: rule, answer: finish))
                 Task { try? await Task.sleep(for: .seconds(300)); finish(.deny) }
             }
         } onCancel: { Task { @MainActor in self.agentApprovals.first { $0.id == id }?.answer(.deny) } } // nobody waits for the answer any more

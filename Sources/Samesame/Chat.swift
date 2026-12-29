@@ -55,6 +55,8 @@ final class ChatSession {
         var program = false
         /// The page it is about.
         weak var tab: Tab?
+        /// What "always" would be kept under.
+        var rule = ""
         let answer: (Answer) -> Void
     }
     enum Answer { case once, always, look, deny, never }

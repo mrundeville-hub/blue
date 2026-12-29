@@ -259,6 +259,18 @@ extension AgentReachTests {
         #expect(try await Agent.$program.withValue("looker") { try await Agent.approvalNeeded("text", ["tab": t.num]) }?.works == false)
     }
 
+    /// "Always" answers what already stands in line for the same thing, and nothing else.
+    @Test func alwaysIsForThoseInLineToo() async throws {
+        defer { b.agentAllowedHosts = [] }
+        let calls = [("Send", "send"), ("Send", "send"), ("Delete", "delete")].map { w, k in Task { @MainActor in await b.askAgent(w, host: "a.example", kind: k) } }
+        for _ in 0..<150 where b.agentApprovals.count < 3 { try? await Task.sleep(for: .milliseconds(20)) }
+        b.agentApprovals.first { $0.text == "Send" }?.answer(.always)
+        for c in calls.prefix(2) { #expect(await c.value) }
+        #expect(b.agentApprovals.map(\.text) == ["Delete"])
+        b.agentApproval?.answer(.deny)
+        #expect(await !calls[2].value)
+    }
+
     /// Calls sent together put one question, and one answer is for all of them.
     @Test func togetherTheyAskOnce() async throws {
         for (answer, word) in [(ChatSession.Answer.once, "clicked"), (.deny, "declined")] {
