@@ -70,9 +70,12 @@ struct Paint: Equatable {
     /// How much of the color shows. Up to the middle it's a wash (25% renders as 15%); at the end, the color itself.
     var share: Double { strength <= 0.5 ? strength * 0.6 : 0.3 + (strength - 0.5) * 1.4 }
 
+    /// What the color is laid over.
+    static func base(dark: Bool) -> RGB { dark ? RGB(0.086, 0.102, 0.11) : RGB(1, 1, 1) }
+
     /// The colors as they appear, top to bottom; empty = no paint chosen.
     func shown(dark: Bool) -> [RGB] {
-        let base = dark ? RGB(0.086, 0.102, 0.11) : RGB(1, 1, 1)
+        let base = Self.base(dark: dark)
         return [color, second].compactMap(Self.rgb).map { $0 * share + base * (1 - share) }
     }
 
@@ -86,40 +89,79 @@ struct Paint: Equatable {
 
     struct Preset: Identifiable {
         let name: String, paint: Paint
+        var material = false
         var id: String { name }
+    }
+
+    /// A preset's colors bring its material: a quiet picture that lies behind the tabs as part of the color.
+    var material: String? {
+        color.isEmpty ? nil : Self.presets.first { $0.material && $0.paint.color == color && $0.paint.second == second }?.name.lowercased()
     }
 
     static let presets = [
         Preset(name: "Site", paint: Paint()),
         Preset(name: "Blue", paint: Paint(color: "002FA7", strength: 1)),
-        Preset(name: "Mist", paint: Paint(color: "D4F0FF")),
+        Preset(name: "Mist", paint: Paint(color: "D4F0FF"), material: true),
         Preset(name: "Glass", paint: Paint(color: "8E9BB3", strength: 0.35, glass: true)),
-        Preset(name: "Paper", paint: Paint(color: "F1EBDF", strength: 1, grain: 0.5)),
-        Preset(name: "Graphite", paint: Paint(color: "34373D", strength: 1)),
-        Preset(name: "Sand", paint: Paint(color: "E4CFAE", second: "D9B892", strength: 1)),
-        Preset(name: "Forest", paint: Paint(color: "1E4636", second: "12302A", strength: 1)),
-        Preset(name: "Sea", paint: Paint(color: "002FA7", second: "0A4A64", strength: 1)),
-        Preset(name: "Dusk", paint: Paint(color: "F6B8A0", second: "C98FC4", strength: 1)),
-        Preset(name: "Rose", paint: Paint(color: "F3D3DC", strength: 1)),
-        Preset(name: "Night", paint: Paint(color: "161A3A", second: "3A1F54", strength: 1)),
+        Preset(name: "Paper", paint: Paint(color: "F1EBDF", strength: 1, grain: 0.5), material: true),
+        Preset(name: "Graphite", paint: Paint(color: "34373D", strength: 1), material: true),
+        Preset(name: "Sand", paint: Paint(color: "E4CFAE", second: "D9B892", strength: 1), material: true),
+        Preset(name: "Forest", paint: Paint(color: "1E4636", second: "12302A", strength: 1), material: true),
+        Preset(name: "Sea", paint: Paint(color: "002FA7", second: "0A4A64", strength: 1), material: true),
+        Preset(name: "Dusk", paint: Paint(color: "F6B8A0", second: "C98FC4", strength: 1), material: true),
+        Preset(name: "Rose", paint: Paint(color: "F3D3DC", strength: 1), material: true),
+        Preset(name: "Night", paint: Paint(color: "161A3A", second: "3A1F54", strength: 1), material: true),
     ]
+}
+
+/// Resources/themes, drawn by scripts/themes.py.
+@MainActor enum Material {
+    static var folder = Bundle.main.resourceURL?.appending(path: "themes")
+    private static var whole: (name: String, image: CGImage)? // only the chosen one: 10 MB
+    private static var small: [String: CGImage] = [:]
+
+    static func image(_ name: String, small isSmall: Bool) -> CGImage? {
+        if let known = isSmall ? small[name] : whole?.name == name ? whole?.image : nil { return known }
+        guard let url = folder?.appending(path: "\(name).heic"), let s = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        guard !isSmall else {
+            small[name] = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 640] as CFDictionary)
+            return small[name]
+        }
+        whole = CGImageSourceCreateImageAtIndex(s, 0, nil).map { (name, $0) }
+        return whole?.image
+    }
 }
 
 /// Draws the paint. `site` is the current page's own color, used when no color is chosen.
 struct WindowPaint: View {
     let paint: Paint
     var site: NSColor?
+    var small = false // in Settings
+    @AppStorage("sidebarRight") private var sidebarRight = false
     @Environment(\.colorScheme) private var scheme
 
+    /// The hue next to the site's own, as in opal.
+    private func neighbor(_ c: NSColor) -> NSColor {
+        guard let c = c.usingColorSpace(.sRGB) else { return c }
+        return NSColor(hue: (c.hueComponent + 0.1).truncatingRemainder(dividingBy: 1), saturation: c.saturationComponent, brightness: c.brightnessComponent, alpha: 1)
+    }
+
     var body: some View {
-        let colors = paint.shown(dark: scheme == .dark).map { Color(red: $0.x, green: $0.y, blue: $0.z) }
+        let color = { (c: Paint.RGB) in Color(red: c.x, green: c.y, blue: c.z) }
+        let colors = paint.shown(dark: scheme == .dark).map(color)
         ZStack {
             if paint.plain > 0 { Color(nsColor: .windowBackgroundColor).opacity(paint.plain) }
-            if !colors.isEmpty {
+            if let picture = paint.material.flatMap({ Material.image($0, small: small) }) {
+                color(Paint.base(dark: scheme == .dark))
+                    .overlay(alignment: .bottomLeading) { Image(decorative: picture, scale: 1).resizable().scaledToFill().opacity(paint.share) }
+                    .clipped()
+                    .scaleEffect(x: sidebarRight ? -1 : 1) // its best part lies under the sidebar
+                    .opacity(paint.cover)
+            } else if !colors.isEmpty {
                 LinearGradient(colors: colors.count == 1 ? [colors[0], colors[0]] : colors, startPoint: .top, endPoint: .bottom)
                     .opacity(paint.cover)
             } else if let site {
-                LinearGradient(colors: [Color(nsColor: site).opacity(0.22), Color(nsColor: site).opacity(0.08)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [Color(nsColor: site).opacity(0.22), Color(nsColor: site).opacity(0.08), Color(nsColor: neighbor(site)).opacity(0.16)], startPoint: .top, endPoint: .bottom)
                     .opacity(paint.cover)
                     .animation(.easeInOut(duration: 0.3), value: site)
             }
@@ -205,7 +247,7 @@ struct AppearanceSettings: View {
                     .padding(.vertical, 4)
                 }
                 Section("App icon") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 10) {
                         ForEach(AppIcon.allCases, id: \.rawValue) { i in AppIconTile(icon: i, chosen: appIcon == i.rawValue) { appIcon = i.rawValue } }
                     }
                     .padding(.vertical, 4)
@@ -419,7 +461,7 @@ private struct BrowserPreview: View {
                 if look.sidebarRight, !look.onTop { sidebar }
             }
         }
-        .background { WindowPaint(paint: paint, site: look.siteTint ? NSColor(AgentMark.blue) : nil) }
+        .background { WindowPaint(paint: paint, site: look.siteTint ? NSColor(AgentMark.blue) : nil, small: true) }
         .background { if paint.isGlass { desktop } }
         .background(.background)
         .clipShape(.rect(cornerRadius: 10))
@@ -437,7 +479,7 @@ struct PresetTile: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 5) {
-                WindowPaint(paint: preset.paint, site: .systemTeal)
+                WindowPaint(paint: preset.paint, site: .systemTeal, small: true)
                     .background(.background)
                     .overlay(alignment: .trailing) {
                         UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 3, topTrailingRadius: 3)

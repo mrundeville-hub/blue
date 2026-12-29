@@ -680,6 +680,7 @@
 "One-Time Codes" = "Одноразовые коды";
 "Only what you ask for: no routines, no names given by themselves." = "Только то, о чём попросите: без расписания и без имён, данных самостоятельно.";
 "Only when asked" = "Только по запросу";
+"Opal" = "Опал";
 "Open" = "Открыть";
 "Open Tab" = "Открыта";
 "Open Chat" = "Открыть чат";
@@ -1615,6 +1616,7 @@
 "Nothing more today" = "На сегодня всё";
 "Not what your calendar says? Add its account to this Mac, with Calendars on." = "В вашем календаре иначе? Добавьте его учётную запись на этот Mac и включите в ней календари.";
 "Open Gmail and sign in to see it here" = "Откройте Gmail и войдите, чтобы видеть письма здесь";
+"Orbit" = "Орбита";
 "Unread" = "Есть непрочитанное";
 "Sign in to %@ in Settings → Models." = "Войдите в %@ в Настройках → Модели.";
 "Signed in to %@" = "Вы вошли в %@";

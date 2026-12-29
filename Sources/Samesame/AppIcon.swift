@@ -4,6 +4,7 @@ import SwiftUI
 /// The pictures: Resources/appicons, drawn by scripts/icons.
 enum AppIcon: String, CaseIterable {
     case original = "", white, glass, sky, night, chrome, bGlass = "b-glass", bWhite = "b-white"
+    case opal, mist, paper, graphite, sand, forest, sea, dusk, rose, orbit // these go with the themes
 
     var name: String {
         switch self {
@@ -15,6 +16,16 @@ enum AppIcon: String, CaseIterable {
         case .chrome: L("Chrome")
         case .bGlass: L("Glass b")
         case .bWhite: L("White b")
+        case .opal: L("Opal")
+        case .orbit: L("Orbit")
+        case .mist: L("Mist")
+        case .paper: L("Paper")
+        case .graphite: L("Graphite")
+        case .sand: L("Sand")
+        case .forest: L("Forest")
+        case .sea: L("Sea")
+        case .dusk: L("Dusk")
+        case .rose: L("Rose")
         }
     }
 
@@ -40,8 +51,8 @@ struct AppIconTile: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(nsImage: icon.image).resizable().frame(width: 72, height: 72)
-                    .overlay { RoundedRectangle(cornerRadius: 18).stroke(chosen ? Color.accentColor : .clear, lineWidth: 2) }
+                Image(nsImage: icon.image).resizable().frame(width: 60, height: 60)
+                    .overlay { RoundedRectangle(cornerRadius: 15).stroke(chosen ? Color.accentColor : .clear, lineWidth: 2) }
                 Text(icon.name).font(.system(size: 11)).foregroundStyle(chosen ? .primary : .secondary)
             }
             .frame(maxWidth: .infinity).contentShape(.rect)

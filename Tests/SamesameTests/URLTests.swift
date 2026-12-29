@@ -590,7 +590,23 @@ extension AgentReachTests {
     for app in [ColorScheme.light, .dark] {
         for p in Paint.presets where !p.paint.isGlass {
             let dark = p.paint.scheme(app) == .dark, ink = dark ? white : RGB(0, 0, 0)
-            for ground in p.paint.shown(dark: app == .dark) {
+            var grounds = p.paint.shown(dark: app == .dark)
+            if let name = p.paint.material {
+                // The material, averaged over 8 points: about a letter.
+                Material.folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/themes")
+                let (w, h) = (200, 125), picture = Material.image(name, small: false)
+                #expect(picture != nil, "\(name)")
+                let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+                c.interpolationQuality = .high
+                if let picture { c.draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h)) }
+                let px = c.data!.assumingMemoryBound(to: UInt8.self)
+                grounds = (0..<w * h).map { i in
+                    lay(RGB(Double(px[i * 4]), Double(px[i * 4 + 1]), Double(px[i * 4 + 2])) / 255, p.paint.share, on: Paint.base(dark: app == .dark))
+                }
+                grounds.sort { light($0) < light($1) }
+                grounds = [grounds[0], grounds.last!] // the darkest and the lightest
+            }
+            for ground in grounds {
                 let chip = lay(white, dark ? SidebarChip.dark : 0.92, on: ground)
                 #expect(contrast(lay(ink, Muted.share, on: ground), ground) >= 4.5, "\(p.name), \(app): a folder")
                 #expect(contrast(lay(ink, system, on: chip), chip) >= 4.5, "\(p.name), \(app): the open tab")
