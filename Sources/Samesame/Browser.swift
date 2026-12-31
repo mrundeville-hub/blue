@@ -764,6 +764,7 @@ final class FocusWebView: WKWebView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         tab?.lookAtTop(after: 0.3)
+        tab?.browser?.pageTakesKeys()
         Stage.moved(self)
     }
 }
@@ -830,7 +831,12 @@ final class Browser {
     let id: UUID?
     /// The page of a little window, whose own `Browser` this is.
     let little: Tab?
-    @ObservationIgnored weak var window: NSWindow?
+    @ObservationIgnored weak var window: NSWindow? {
+        didSet {
+            keysLeft = window?.observe(\.firstResponder) { [weak self] _, _ in MainActor.assumeIsolated { self?.pageTakesKeys() } }
+        }
+    }
+    @ObservationIgnored private var keysLeft: NSKeyValueObservation?
     @ObservationIgnored var observers: [any NSObjectProtocol] = []
     /// Where the window was, as AppKit writes it.
     @ObservationIgnored var frame: String?
@@ -1118,6 +1124,15 @@ final class Browser {
         if commandBar != nil || (peek != nil && peek !== tab) { return false }
         if selectedID != tab.id, let selectedID, split(of: tab.id)?.tabs.contains(selectedID) == true { self.selectedID = tab.id }
         return true
+    }
+
+    /// Whoever had the keyboard is gone (another tab, a closed bar): the page on screen gets it. With nobody there Space
+    /// wouldn't stop its video, macOS would beep.
+    func pageTakesKeys() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window, window.firstResponder === window, let tab = peek ?? selected, !tab.isInternal, tab.webView.window === window else { return }
+            window.makeFirstResponder(tab.webView)
+        }
     }
 
     /// ⌘J: the line under the page first, if the user likes it so, then the chat.

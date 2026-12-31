@@ -43,6 +43,43 @@ import Testing
         #expect(b.selected.map(b.panes)?.map(\.title) == ["0", "1", "2"])
     }
 
+    /// Going from tab to tab and closing what lay over the page, the page has the keyboard (Space stops its video); a field being typed in keeps it.
+    @Test func thePageOnScreenHasTheKeyboard() async throws {
+        let b = Browser(persist: false), t = tabs(b, 2)
+        let w = NSWindow(contentRect: CGRect(x: -4000, y: 0, width: 600, height: 400), styleMask: .titled, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        defer { w.close() }
+        b.window = w
+        let root = NSView(), pages = NSHostingView(rootView: BrowserView().environment(b)), field = NSTextField(frame: CGRect(x: 0, y: 0, width: 100, height: 20))
+        w.contentView = root
+        pages.frame = root.bounds
+        root.addSubview(pages)
+        w.orderFrontRegardless()
+        func has(_ tab: Samesame.Tab) async throws -> Bool {
+            for _ in 0..<100 where w.firstResponder !== tab.webView { try await Task.sleep(for: .milliseconds(20)) }
+            return w.firstResponder === tab.webView
+        }
+        b.selectedID = t[0].id
+        #expect(try await has(t[0]))
+        b.cycle(1)
+        #expect(try await has(t[1]))
+        b.cycle(-1)
+        #expect(try await has(t[0]))
+        for open in [{ b.commandBar = .edit }, { b.findOpen = true }] {
+            open()
+            for _ in 0..<100 where !(w.firstResponder is NSText) { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(w.firstResponder is NSText)
+            b.dismissOverlay()
+            #expect(try await has(t[0]))
+        }
+        root.addSubview(field)
+        w.makeFirstResponder(field)
+        b.cycle(1)
+        for _ in 0..<100 where t[1].webView.window == nil { try await Task.sleep(for: .milliseconds(20)) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(t[1].webView.window === w && field.currentEditor() != nil)
+    }
+
     @Test func rowNames() {
         for (title, url, name) in [("Inbox (3) - me@x.com - Gmail", "https://mail.google.com/mail", "Gmail"), ("How to | Medium", "https://medium.com/x", "Medium"), ("Week", "https://calendar.google.com/r", "Calendar"), ("Trip", "https://trains.example/a", "Trains")] {
             #expect(Samesame.Tab.siteName(title, host: URL(string: url)!.host()!) == name)
