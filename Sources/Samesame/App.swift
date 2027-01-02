@@ -210,7 +210,7 @@ struct BrowserView: View {
     private var paint: some View { WindowPaint(paint: look.paint, site: look.siteTint ? browser.selected?.themeColor : nil) }
 
     private var sidebar: some View {
-        Sidebar().frame(width: sidebarWidth).environment(\.colorScheme, look.paint.scheme(scheme))
+        Sidebar().frame(width: sidebarWidth).onPaint(look.paint, scheme)
             .overlay(alignment: look.sidebarRight ? .leading : .trailing) {
                 Color.clear.frame(width: 9).contentShape(.rect)
                     .pointerStyle(.columnResize)
@@ -231,7 +231,7 @@ struct BrowserView: View {
             // Chat takes about a third of the window, 280–380pt, so the page keeps most of the room.
             let chatWidth = min(380, max(280, g.size.width * 0.32))
             VStack(spacing: 0) {
-                if top && browser.showSidebar { TopTabs().environment(\.colorScheme, look.paint.scheme(scheme)).zIndex(1) } // its lists hang over the page
+                if top && browser.showSidebar { TopTabs().onPaint(look.paint, scheme).zIndex(1) } // its lists hang over the page
                 HStack(spacing: 0) {
                     // Never animate anything that changes the page's size: WebKit lays the whole page out again on
                     // every frame (⌘S took 0.6 s and 20 relayouts; without animation 40 ms and one).
@@ -259,13 +259,13 @@ struct BrowserView: View {
         .overlay(alignment: top ? .top : sidebarRight ? .trailing : .leading) {
             if !browser.showSidebar {
                 if sidebarPeek, top {
-                    TopTabs().padding(.bottom, 6).environment(\.colorScheme, look.paint.scheme(scheme))
+                    TopTabs().padding(.bottom, 6).onPaint(look.paint, scheme)
                         .background { paint.background(.regularMaterial) }.shadow(radius: 12)
                         .onHover { if !$0 { sidebarPeek = false } }
                 } else if sidebarPeek {
                     Sidebar()
                         .frame(width: look.sidebarWidth)
-                        .environment(\.colorScheme, look.paint.scheme(scheme))
+                        .onPaint(look.paint, scheme)
                         .background { paint.background(.regularMaterial) }
                         .clipShape(.rect(cornerRadius: 12))
                         .shadow(radius: 12)

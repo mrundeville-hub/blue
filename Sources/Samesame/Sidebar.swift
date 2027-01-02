@@ -6,14 +6,15 @@ struct SidebarChip: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     let active: Bool
     let idle: Double
-    /// The open tab's chip in dark mode: any whiter, and its white name fades on it.
-    static let dark = 0.2
+    @Environment(\.ink) private var ink
+    /// How white the open tab's chip is. In dark mode, any whiter and its name fades on it; an ink is darker than white.
+    static func lit(dark: Bool, ink: Bool) -> Double { !dark ? 0.92 : ink ? 0.12 : 0.2 }
 
     func body(content: Self.Content) -> some View {
         let dark = scheme == .dark
         content.background {
             RoundedRectangle(cornerRadius: 8)
-                .fill(.white.opacity(active ? (dark ? Self.dark : 0.92) : (dark ? idle * 0.4 : idle)))
+                .fill(.white.opacity(active ? Self.lit(dark: dark, ink: ink != nil) : (dark ? idle * 0.4 : idle)))
                 .shadow(color: .black.opacity(active && !dark ? 0.08 : 0), radius: 2, y: 1)
                 // On a white window a white chip has only its edge.
                 .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(dark || active || idle > 0 ? (dark ? 0 : 0.07) : 0), lineWidth: 0.5) }
@@ -573,7 +574,7 @@ struct FolderRow: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(10)
+                .padding(10).appScheme()
             }
 
             ForEach(browser.subfolders(of: folder.id).filter { folder.open || browser.folder($0.id, holds: browser.selectedID) }) {

@@ -1,7 +1,7 @@
 # Draws Resources/appicons, the other icons of Settings → Appearance. The tiles and the glass are Apple's own: Icon Composer renders them.
 # Needs Xcode, Blender and Python with numpy, scipy, scikit-image and pillow.
 # Run: python3 scripts/icons/draw.py [folder]
-import json, os, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 import numpy as np
 from PIL import Image, ImageChops, ImageFilter
 from scipy.ndimage import gaussian_filter
@@ -71,3 +71,21 @@ for name, ink, shadow in (('opal', ['20242E', '0B0D13'], .25), ('mist', ['1D4E78
     save(name, tile(name, '000000', 'word.svg', ink, shadow=('neutral', shadow), picture=f'ground-{name}.png'))
 save('sand', tile('sand', '000000', picture='ground-sand.png'))   # the word is pressed into it
 save('paper', cut(tile('paper', 'F1EBDF')))
+# Code editors' themes: the ground and four colors of their code, nothing else.
+def flat(name, ground, *inks):
+    svg = open('word.svg').read(); at = svg.index('<g'); inks = iter(inks)
+    open(f'{name}.svg', 'w').write(svg[:at] + f'<rect width="1024" height="1024" fill="#{ground}"/>' + re.sub('<path ', lambda _: f'<path fill="#{next(inks)}" ', svg[at:]))
+    run('qlmanage', '-t', '-s', '1024', '-o', '.', f'{name}.svg'); out = Image.open(f'{name}.svg.png').convert('RGBA'); out.putalpha(EDGE); save(name, out)
+EDGE = tile('edge', '000000').getchannel('A')
+for line in """tokyo-night 1A1B26 7AA2F7 BB9AF7 7DCFFF 9ECE6A
+catppuccin 1E1E2E CBA6F7 89B4FA A6E3A1 FAB387
+latte EFF1F5 8839EF 1E66F5 40A02B FE640B
+dracula 282A36 BD93F9 FF79C6 8BE9FD 50FA7B
+nord 2E3440 88C0D0 81A1C1 A3BE8C EBCB8B
+gruvbox 282828 FABD2F FB4934 B8BB26 83A598
+one-dark 282C34 61AFEF C678DD 98C379 E5C07B
+rose-pine 191724 EBBCBA EB6F92 C4A7E7 9CCFD8
+everforest 2D353B A7C080 DBBC7F E67E80 7FBBB3
+kanagawa 1F1F28 7E9CD8 957FB8 98BB6C E6C384
+monokai 272822 A6E22E F92672 E6DB74 66D9EF
+solarized 002B36 2AA198 268BD2 859900 B58900""".splitlines(): flat(*line.split())

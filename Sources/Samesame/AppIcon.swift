@@ -5,6 +5,7 @@ import SwiftUI
 enum AppIcon: String, CaseIterable {
     case original = "", white, glass, sky, night, chrome, bGlass = "b-glass", bWhite = "b-white"
     case opal, mist, paper, graphite, sand, forest, sea, dusk, rose, orbit // these go with the themes
+    case tokyoNight = "tokyo-night", catppuccin, latte, dracula, nord, gruvbox, oneDark = "one-dark", rosePine = "rose-pine", everforest, kanagawa, monokai, solarized // and these with the code editors'
 
     var name: String {
         switch self {
@@ -26,6 +27,10 @@ enum AppIcon: String, CaseIterable {
         case .sea: L("Sea")
         case .dusk: L("Dusk")
         case .rose: L("Rose")
+        case .tokyoNight: "Tokyo Night"
+        case .oneDark: "One Dark"
+        case .rosePine: "Rosé Pine"
+        case .catppuccin, .latte, .dracula, .nord, .gruvbox, .everforest, .kanagawa, .monokai, .solarized: rawValue.capitalized
         }
     }
 

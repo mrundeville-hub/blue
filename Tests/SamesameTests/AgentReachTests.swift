@@ -367,10 +367,11 @@ import WebKit
         }
         b.handoffs = [Handoff(tab: b.tabs[1], agent: "Codex", reason: "Sign in to example.com", session: "")]
         b.agentVisits = [AgentVisit(url: URL(string: "https://a.example")!, title: "A", agent: "Codex", date: .now)]
+        Material.folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Resources/themes")
         look.apply(Paint.presets[1].paint)
         try await snap("look-settings", CGSize(width: 700, height: 1000), dark: false, AppearanceSettings())
         try await snap("look-low", CGSize(width: 700, height: 420), dark: true, AppearanceSettings())
-        for (n, dark) in [("Blue", false), ("Paper", true), ("Dusk", false), ("Night", false), ("Mist", true)] {
+        for (n, dark) in [("Blue", false), ("Paper", true), ("Dusk", false), ("Night", false), ("Tokyo Night", false), ("Catppuccin", false), ("Latte", true), ("Dracula", false), ("Mist", true)] {
             look.apply(try #require(Paint.presets.first { $0.name == n }).paint)
             try await snap("look-\(n)", CGSize(width: 560, height: 360), dark: dark, BrowserView())
         }

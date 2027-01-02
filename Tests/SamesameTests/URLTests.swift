@@ -586,10 +586,11 @@ extension AgentReachTests {
         return 0.2126 * part(c.x) + 0.7152 * part(c.y) + 0.0722 * part(c.z)
     }
     func contrast(_ a: RGB, _ b: RGB) -> Double { (max(light(a), light(b)) + 0.05) / (min(light(a), light(b)) + 0.05) }
-    let white = RGB(1, 1, 1), system = 0.85 // of white or black, in `.primary`
+    let white = RGB(1, 1, 1)
     for app in [ColorScheme.light, .dark] {
         for p in Paint.presets where !p.paint.isGlass {
-            let dark = p.paint.scheme(app) == .dark, ink = dark ? white : RGB(0, 0, 0)
+            let dark = p.paint.scheme(app) == .dark, own = p.paint.ink, ink = own?.words ?? (dark ? white : RGB(0, 0, 0))
+            let system = own == nil ? 0.85 : 1 // how much of white or black is in `.primary`; an ink is whole
             var grounds = p.paint.shown(dark: app == .dark)
             if let name = p.paint.material {
                 // The material, averaged over 8 points: about a letter.
@@ -607,8 +608,8 @@ extension AgentReachTests {
                 grounds = [grounds[0], grounds.last!] // the darkest and the lightest
             }
             for ground in grounds {
-                let chip = lay(white, dark ? SidebarChip.dark : 0.92, on: ground)
-                #expect(contrast(lay(ink, Muted.share, on: ground), ground) >= 4.5, "\(p.name), \(app): a folder")
+                let chip = lay(white, SidebarChip.lit(dark: dark, ink: own != nil), on: ground)
+                #expect(contrast(own?.lesser ?? lay(ink, Muted.share, on: ground), ground) >= 4.5, "\(p.name), \(app): a folder")
                 #expect(contrast(lay(ink, system, on: chip), chip) >= 4.5, "\(p.name), \(app): the open tab")
             }
         }

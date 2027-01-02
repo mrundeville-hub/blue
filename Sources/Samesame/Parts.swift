@@ -48,7 +48,9 @@ struct Title: View {
 /// Not for a view with `.primary` ones inside: they would take this as theirs.
 struct Muted: ShapeStyle {
     static let share = 0.65
-    func resolve(in environment: EnvironmentValues) -> Color { (environment.colorScheme == .dark ? Color.white : .black).opacity(Self.share) }
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.ink.map { Color($0.lesser) } ?? (environment.colorScheme == .dark ? Color.white : .black).opacity(Self.share)
+    }
 }
 
 extension ShapeStyle where Self == Muted { static var muted: Muted { Muted() } }

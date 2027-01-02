@@ -87,16 +87,28 @@ struct Paint: Equatable {
         return light < 0.55 ? .dark : .light
     }
 
+    /// The words' own colors, in the themes of code editors: the names, and what is lesser beside them.
+    struct Ink: Equatable {
+        let words: RGB, lesser: RGB
+        init?(_ words: String, _ lesser: String) {
+            guard let w = Paint.rgb(words), let l = Paint.rgb(lesser) else { return nil }
+            (self.words, self.lesser) = (w, l)
+        }
+    }
+
     struct Preset: Identifiable {
         let name: String, paint: Paint
         var material = false
+        var ink: Ink?
         var id: String { name }
     }
 
-    /// A preset's colors bring its material: a quiet picture that lies behind the tabs as part of the color.
-    var material: String? {
-        color.isEmpty ? nil : Self.presets.first { $0.material && $0.paint.color == color && $0.paint.second == second }?.name.lowercased()
-    }
+    /// The preset these colors come from, however strong: they bring its material and its ink.
+    private var preset: Preset? { color.isEmpty ? nil : Self.presets.first { $0.paint.color == color && $0.paint.second == second } }
+    /// A quiet picture that lies behind the tabs as part of the color.
+    var material: String? { preset.flatMap { $0.material ? $0.name.lowercased() : nil } }
+    /// Only at full strength: on a paler window the words are white or black, whichever reads.
+    var ink: Ink? { strength == 1 && !glass ? preset?.ink : nil }
 
     static let presets = [
         Preset(name: "Site", paint: Paint()),
@@ -111,6 +123,19 @@ struct Paint: Equatable {
         Preset(name: "Dusk", paint: Paint(color: "F6B8A0", second: "C98FC4", strength: 1), material: true),
         Preset(name: "Rose", paint: Paint(color: "F3D3DC", strength: 1), material: true),
         Preset(name: "Night", paint: Paint(color: "161A3A", second: "3A1F54", strength: 1), material: true),
+        // Code editors' own, by their published palettes.
+        Preset(name: "Tokyo Night", paint: Paint(color: "1A1B26", strength: 1), ink: Ink("C0CAF5", "7AA2F7")),
+        Preset(name: "Catppuccin", paint: Paint(color: "1E1E2E", strength: 1), ink: Ink("CDD6F4", "CBA6F7")),
+        Preset(name: "Latte", paint: Paint(color: "EFF1F5", strength: 1), ink: Ink("4C4F69", "8839EF")),
+        Preset(name: "Dracula", paint: Paint(color: "282A36", strength: 1), ink: Ink("F8F8F2", "BD93F9")),
+        Preset(name: "Nord", paint: Paint(color: "2E3440", strength: 1), ink: Ink("ECEFF4", "88C0D0")),
+        Preset(name: "Gruvbox", paint: Paint(color: "282828", strength: 1), ink: Ink("EBDBB2", "FABD2F")),
+        Preset(name: "One Dark", paint: Paint(color: "282C34", strength: 1), ink: Ink("D7DAE0", "61AFEF")),
+        Preset(name: "Rosé Pine", paint: Paint(color: "191724", strength: 1), ink: Ink("E0DEF4", "EBBCBA")),
+        Preset(name: "Everforest", paint: Paint(color: "2D353B", strength: 1), ink: Ink("D3C6AA", "A7C080")),
+        Preset(name: "Kanagawa", paint: Paint(color: "1F1F28", strength: 1), ink: Ink("DCD7BA", "7E9CD8")),
+        Preset(name: "Monokai", paint: Paint(color: "272822", strength: 1), ink: Ink("F8F8F2", "A6E22E")),
+        Preset(name: "Solarized", paint: Paint(color: "002B36", strength: 1), ink: Ink("EEE8D5", "2AA198")),
     ]
 }
 
@@ -207,10 +232,30 @@ struct WindowGlass: ViewModifier {
     }
 }
 
+extension Color {
+    init(_ c: Paint.RGB) { self.init(red: c.x, green: c.y, blue: c.z) }
+}
+
+extension EnvironmentValues {
+    @Entry var ink: Paint.Ink?
+}
+
 extension View {
+    /// Words and icons that read on the paint.
+    func onPaint(_ paint: Paint, _ app: ColorScheme) -> some View {
+        foregroundStyle(paint.ink.map { AnyShapeStyle(Color($0.words)) } ?? AnyShapeStyle(.foreground))
+            .environment(\.ink, paint.ink).environment(\.colorScheme, paint.scheme(app))
+    }
+
     /// Popovers opened from the painted sidebar go back to the app's own light or dark.
-    func appScheme() -> some View {
-        environment(\.colorScheme, NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light)
+    func appScheme() -> some View { modifier(AppScheme()) }
+}
+
+private struct AppScheme: ViewModifier {
+    @Environment(\.ink) private var ink
+    func body(content: Self.Content) -> some View {
+        content.foregroundStyle(ink == nil ? AnyShapeStyle(.foreground) : AnyShapeStyle(Color.primary)).environment(\.ink, nil)
+            .environment(\.colorScheme, NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light)
     }
 }
 
@@ -239,12 +284,10 @@ struct AppearanceSettings: View {
                 .padding(.top, 4).padding(.bottom, 8)
             Form {
                 Section {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 12) {
-                        ForEach(Paint.presets) { p in
-                            PresetTile(preset: p, chosen: look.paint == p.paint) { look.apply(p.paint) }
-                        }
-                    }
-                    .padding(.vertical, 4)
+                    tiles(Paint.presets.filter { $0.ink == nil })
+                }
+                Section("From code editors") {
+                    tiles(Paint.presets.filter { $0.ink != nil })
                 }
                 Section("App icon") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 10) {
@@ -351,6 +394,15 @@ struct AppearanceSettings: View {
         }
     }
 
+    private func tiles(_ presets: [Paint.Preset]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 12) {
+            ForEach(presets) { p in
+                PresetTile(preset: p, chosen: look.paint == p.paint) { look.apply(p.paint) }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
     private func choosePicture() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
@@ -425,25 +477,25 @@ private struct BrowserPreview: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 4).frame(height: row)
-                .background { if i == 0 { RoundedRectangle(cornerRadius: 3).fill(.white.opacity(paint.scheme(scheme) == .dark ? SidebarChip.dark : 0.92)) } }
+                .background { if i == 0 { RoundedRectangle(cornerRadius: 3).fill(.white.opacity(SidebarChip.lit(dark: paint.scheme(scheme) == .dark, ink: paint.ink != nil))) } }
             }
             Spacer(minLength: 0)
         }
         .padding(8).frame(width: width * k)
         .background { SidebarArt(scale: 0.4) }
-        .environment(\.colorScheme, paint.scheme(scheme))
+        .onPaint(paint, scheme)
 
         let strip = HStack(spacing: 4) {
             ForEach(0..<3, id: \.self) { _ in Circle().fill(.primary.opacity(0.2)).frame(width: 5, height: 5) }
             ForEach(Array(["Blue", "Yves Klein", "Monochrome"].enumerated()), id: \.offset) { i, name in
                 HStack(spacing: 4) { AgentMark(size: 6).opacity(1 - Double(i) * 0.22); Text(name).font(.system(size: look.text * k * 1.15)).lineLimit(1); Spacer(minLength: 0) }
                     .padding(.horizontal, 4).frame(width: 76, height: 12)
-                    .background { if i == 0 { RoundedRectangle(cornerRadius: 3).fill(.white.opacity(paint.scheme(scheme) == .dark ? SidebarChip.dark : 0.92)) } }
+                    .background { if i == 0 { RoundedRectangle(cornerRadius: 3).fill(.white.opacity(SidebarChip.lit(dark: paint.scheme(scheme) == .dark, ink: paint.ink != nil))) } }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8).padding(.top, 5)
-        .environment(\.colorScheme, paint.scheme(scheme))
+        .onPaint(paint, scheme)
 
         VStack(spacing: 0) {
             if look.onTop { strip }
@@ -484,6 +536,15 @@ struct PresetTile: View {
                     .overlay(alignment: .trailing) {
                         UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 3, topTrailingRadius: 3)
                             .fill(.background).padding(3).padding(.leading, 20)
+                    }
+                    .overlay(alignment: .topLeading) {
+                        if let ink = preset.ink {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Capsule().fill(Color(ink.lesser)).frame(width: 7, height: 2.5)
+                                ForEach([11.0, 8], id: \.self) { Capsule().fill(Color(ink.words)).frame(width: $0, height: 2.5) }
+                            }
+                            .padding(.leading, 5).padding(.top, 9)
+                        }
                     }
                     .frame(height: 42)
                     .clipShape(.rect(cornerRadius: 7))
